@@ -62,6 +62,7 @@ export class QuotationsComponent implements OnInit {
   // Detail Drawer & Revision Dropdown
   protected readonly selected = signal<QuotationRecord | null>(null);
   protected readonly selectedEditionNo = signal<number | null>(null);
+  protected readonly revisionMenuOpen = signal(false);
   protected readonly lostPromptOpen = signal(false);
   protected readonly lostReason = signal('');
 
@@ -115,9 +116,21 @@ export class QuotationsComponent implements OnInit {
       .sort((a, b) => b.version - a.version)
       .map((ver) => ({
         version: ver.version,
+        title: this.editionName(ver.version, q.currentVersion),
+        dateLabel: this.dateTimeFmt(ver.savedAt),
+        total: ver.totals.grandTotal,
+        isCurrent: ver.version === q.currentVersion,
         label: this.editionOptionLabel(ver, q),
         record: ver,
       }));
+  });
+
+  protected readonly selectedRevisionOption = computed(() => {
+    const q = this.selected();
+    const opts = this.revisionOptions();
+    if (!q || opts.length === 0) return null;
+    const chosenNo = this.selectedEditionNo() ?? q.currentVersion;
+    return opts.find((o) => o.version === chosenNo) ?? opts[0];
   });
 
   protected readonly displayedSnapshot = computed(() => {
@@ -158,6 +171,10 @@ export class QuotationsComponent implements OnInit {
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.deleteTarget()) return;
+    if (this.revisionMenuOpen()) {
+      this.revisionMenuOpen.set(false);
+      return;
+    }
     if (this.editorOpen() && !this.saving()) {
       this.editorOpen.set(false);
     } else if (this.selected()) {
@@ -349,6 +366,7 @@ export class QuotationsComponent implements OnInit {
     event?.stopPropagation();
     this.selected.set(q);
     this.selectedEditionNo.set(q.currentVersion);
+    this.revisionMenuOpen.set(false);
     this.lostPromptOpen.set(false);
     this.lostReason.set('');
   }
@@ -356,16 +374,23 @@ export class QuotationsComponent implements OnInit {
   protected closeDetail(): void {
     this.selected.set(null);
     this.selectedEditionNo.set(null);
+    this.revisionMenuOpen.set(false);
     this.lostPromptOpen.set(false);
+  }
+
+  protected toggleRevisionMenu(): void {
+    this.revisionMenuOpen.update((open) => !open);
   }
 
   protected selectEdition(versionNumber: number): void {
     this.selectedEditionNo.set(Number(versionNumber));
+    this.revisionMenuOpen.set(false);
   }
 
   protected backToCurrentVersion(): void {
     const q = this.selected();
     if (q) this.selectedEditionNo.set(q.currentVersion);
+    this.revisionMenuOpen.set(false);
   }
 
   protected changeStatus(q: QuotationRecord, status: 'sent' | 'approved' | 'lost'): void {

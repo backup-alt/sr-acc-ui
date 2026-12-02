@@ -17,23 +17,54 @@ import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
 
 const db = createDemoDatabase();
 
-const DEMO_USER: SessionUser = {
-  _id: 'demo-admin',
-  name: 'Sherwin Admin',
-  mobile: '9840011223',
-  email: 'sherwin@srresins.in',
-  s: 'A',
-  createdAt: new Date().toISOString(),
-  role: {
-    _id: 'role-sales-admin',
-    name: 'sales_admin',
-    label: 'Sales Admin (Demo)',
-    scopes: ['sales:read', 'sales:write'],
-    s: 'A',
-  },
-};
+const DEMO_SESSION_KEY = 'sr_resins_demo_session';
 
-let activeSession: SessionUser | null = DEMO_USER;
+const DEMO_ACCOUNTS: Array<{
+  identifiers: string[];
+  password: string;
+  user: SessionUser;
+}> = [
+  {
+    identifiers: ['admin@srresins.in', '9840000000'],
+    password: 'Admin@123',
+    user: {
+      _id: 'demo-admin',
+      name: 'Administrator',
+      mobile: '9840000000',
+      email: 'admin@srresins.in',
+      s: 'A',
+      createdAt: new Date().toISOString(),
+      role: {
+        _id: 'role-admin',
+        name: 'admin',
+        label: 'Administrator',
+        scopes: ['sales:read', 'sales:write'],
+        s: 'A',
+      },
+    },
+  },
+];
+
+function readSession(): SessionUser | null {
+  try {
+    const raw = sessionStorage.getItem(DEMO_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as SessionUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(user: SessionUser | null): void {
+  try {
+    if (user) {
+      sessionStorage.setItem(DEMO_SESSION_KEY, JSON.stringify(user));
+    } else {
+      sessionStorage.removeItem(DEMO_SESSION_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
 
 function nextId(prefix: string): string {
   db.counters[prefix] = (db.counters[prefix] ?? 0) + 1;
@@ -86,21 +117,29 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
 
   // ── Session / Auth ─────────────────────────────────────────────────────────
   if (path === '/api/user/profile' && method === 'GET') {
-    if (!activeSession) activeSession = DEMO_USER;
-    return ok(activeSession);
+    const session = readSession();
+    if (!session) return fail(401, 'Authentication required');
+    return ok(session);
   }
   if (path === '/api/auth/password/login' && method === 'POST') {
-    const id = String(body['identifier'] ?? '').trim();
-    activeSession = {
-      ...DEMO_USER,
-      name: id && id.includes('@') ? id.split('@')[0] : DEMO_USER.name,
-      email: id.includes('@') ? id : DEMO_USER.email,
-    };
-    return ok({ user: activeSession });
+    const identifier = String(body['identifier'] ?? '').trim().toLowerCase();
+    const password = String(body['password'] ?? '');
+    const match = DEMO_ACCOUNTS.find(
+      (acc) => acc.identifiers.includes(identifier) && acc.password === password,
+    );
+    if (!match) {
+      return fail(401, 'Invalid credentials');
+    }
+    writeSession(match.user);
+    return ok({ user: match.user });
   }
   if (path === '/api/security/logout' && method === 'POST') {
-    activeSession = null;
+    writeSession(null);
     return ok({ ok: true });
+  }
+
+  if (!readSession()) {
+    return fail(401, 'Authentication required');
   }
 
   // ── Catalog ────────────────────────────────────────────────────────────────
@@ -194,7 +233,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
         {
           version: 1,
           savedAt: now,
-          savedBy: activeSession?.name ?? 'Demo User',
+          savedBy: readSession()?.name ?? 'Administrator',
           subject: String(body['subject'] ?? ''),
           validUntil: body['validUntil'] ? String(body['validUntil']) : undefined,
           placeOfSupply: resolveStateName(placeCode),
@@ -239,7 +278,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     q.versions.push({
       version: nextVer,
       savedAt: now,
-      savedBy: activeSession?.name ?? 'Demo User',
+      savedBy: readSession()?.name ?? 'Administrator',
       subject: q.subject,
       validUntil: q.validUntil,
       placeOfSupply: q.placeOfSupply,
@@ -567,7 +606,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
       mode: (body['mode'] as SalesInvoiceRecord['payments'][number]['mode']) || 'neft',
       referenceNumber: String(body['referenceNumber'] ?? ''),
       notes: String(body['notes'] ?? ''),
-      recordedBy: activeSession?.name ?? 'Demo User',
+      recordedBy: readSession()?.name ?? 'Administrator',
     });
     inv.amountPaid = round2(inv.amountPaid + amt);
     inv.balanceDue = Math.max(0, round2(inv.totals.grandTotal - inv.amountPaid - inv.creditedAmount));

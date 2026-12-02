@@ -302,19 +302,77 @@
       <div class="pp-drawer-body">
         @if (revisionOptions().length > 1) {
           <div class="drawer-section">
-            <div class="drawer-section-title">Revision History</div>
-            <div class="revision-dropdown-bar">
-              <label>
-                Select Saved Edition
-                <select
-                  [ngModel]="selectedEditionNo() ?? q.currentVersion"
-                  (ngModelChange)="selectEdition(+$event)"
-                >
-                  @for (opt of revisionOptions(); track opt.version) {
-                    <option [value]="opt.version">{{ opt.label }}</option>
-                  }
-                </select>
-              </label>
+            <div class="rev-section-head">
+              <div class="drawer-section-title">Revision History</div>
+              <span class="pp-pill">{{ revisionOptions().length }} saved editions</span>
+            </div>
+            <div class="rev-dropdown-bar">
+              <div class="rev-dropdown">
+                @if (selectedRevisionOption(); as currentOpt) {
+                  <button
+                    type="button"
+                    class="rev-trigger"
+                    [class.open]="revisionMenuOpen()"
+                    aria-haspopup="listbox"
+                    [attr.aria-expanded]="revisionMenuOpen()"
+                    aria-label="Select Saved Edition"
+                    (click)="toggleRevisionMenu()"
+                  >
+                    <div class="rev-trigger-main">
+                      <div class="rev-trigger-top">
+                        <strong class="rev-trigger-title">{{ currentOpt.title }}</strong>
+                        <span
+                          class="pp-pill"
+                          [class.accent]="currentOpt.isCurrent"
+                          [class.warn]="!currentOpt.isCurrent"
+                        >
+                          {{ currentOpt.isCurrent ? 'Current' : 'Archived' }}
+                        </span>
+                      </div>
+                      <div class="rev-trigger-sub">
+                        <span class="tnum">{{ currentOpt.dateLabel }}</span>
+                        <span class="rev-dot" aria-hidden="true">·</span>
+                        <span class="tnum">{{ money(currentOpt.total) }}</span>
+                      </div>
+                    </div>
+                    <span class="rev-caret" aria-hidden="true">▾</span>
+                  </button>
+                }
+
+                @if (revisionMenuOpen()) {
+                  <div class="rev-backdrop" (click)="revisionMenuOpen.set(false)"></div>
+                  <div class="rev-menu" role="listbox" aria-label="Saved quotation editions">
+                    @for (opt of revisionOptions(); track opt.version) {
+                      <button
+                        type="button"
+                        class="rev-option"
+                        role="option"
+                        [class.selected]="(selectedEditionNo() ?? q.currentVersion) === opt.version"
+                        [attr.aria-selected]="(selectedEditionNo() ?? q.currentVersion) === opt.version"
+                        (click)="selectEdition(opt.version)"
+                      >
+                        <div class="rev-option-main">
+                          <div class="rev-option-top">
+                            <strong>{{ opt.title }}</strong>
+                            <span class="pp-pill" [class.accent]="opt.isCurrent">
+                              {{ opt.isCurrent ? 'Current' : 'Saved' }}
+                            </span>
+                          </div>
+                          <div class="rev-option-sub">
+                            <span class="tnum">{{ opt.dateLabel }}</span>
+                            <span class="rev-dot" aria-hidden="true">·</span>
+                            <strong class="tnum">{{ money(opt.total) }}</strong>
+                          </div>
+                        </div>
+                        @if ((selectedEditionNo() ?? q.currentVersion) === opt.version) {
+                          <span class="rev-check" aria-hidden="true">✓</span>
+                        }
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+
               @if (snap?.isHistorical) {
                 <button type="button" class="btn sm" (click)="backToCurrentVersion()">
                   Switch to Latest Revision
