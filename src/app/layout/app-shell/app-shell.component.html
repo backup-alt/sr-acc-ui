@@ -1,0 +1,219 @@
+<div class="shell" [class.collapsed]="collapsed()">
+  @if (mobileOpen()) {
+    <button
+      type="button"
+      class="scrim"
+      aria-label="Close navigation"
+      (click)="mobileOpen.set(false)"
+    ></button>
+  }
+
+  <aside id="workspace-nav" class="sidebar" [class.mobile-open]="mobileOpen()">
+    <div class="brand-row">
+      <a
+        class="brand"
+        routerLink="/sales/quotations"
+        (click)="mobileOpen.set(false)"
+        title="SR Resins and Chemicals Industries — Sales"
+      >
+        @if (!collapsed()) {
+          <img
+            src="sr-logo-full.png"
+            alt="SR Resins and Chemicals Industries"
+            class="brand-logo-full"
+          />
+        } @else {
+          <img src="sr-logo-icon.png" alt="SR Resins" class="brand-logo-icon" />
+        }
+      </a>
+      <button
+        type="button"
+        class="collapse-btn"
+        (click)="collapsed.set(!collapsed())"
+        [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+        [title]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+      >
+        {{ collapsed() ? '»' : '«' }}
+      </button>
+    </div>
+
+    <nav class="nav-list" aria-label="Sales navigation">
+      @if (!collapsed()) {
+        <div class="nav-group-surface">
+          <button
+            type="button"
+            class="nav-section-btn"
+            [attr.aria-expanded]="salesOpen()"
+            (click)="toggleSales()"
+          >
+            <span>Sales</span>
+            <span class="section-caret" aria-hidden="true">{{ salesOpen() ? '▾' : '▸' }}</span>
+          </button>
+
+          @if (salesOpen()) {
+            <div class="nav-group-rail">
+              @for (item of salesItems; track item.route) {
+                <a
+                  [routerLink]="item.route"
+                  routerLinkActive="active"
+                  ariaCurrentWhenActive="page"
+                  class="nav-item"
+                  [title]="item.label"
+                  (click)="mobileOpen.set(false)"
+                >
+                  <span class="nav-ico" aria-hidden="true">{{ item.icon }}</span>
+                  <span class="nav-label">{{ item.label }}</span>
+                </a>
+              }
+            </div>
+          }
+        </div>
+      } @else {
+        @for (item of salesItems; track item.route) {
+          <a
+            [routerLink]="item.route"
+            routerLinkActive="active"
+            ariaCurrentWhenActive="page"
+            class="nav-item"
+            [title]="item.label"
+            (click)="mobileOpen.set(false)"
+          >
+            <span class="nav-ico" aria-hidden="true">{{ item.icon }}</span>
+          </a>
+        }
+      }
+    </nav>
+
+    <div class="sidebar-foot">
+      <span class="status-dot" aria-hidden="true"></span>
+      @if (!collapsed()) {
+        <span>{{ session.user()?.role?.label || 'Sales' }}</span>
+      }
+    </div>
+  </aside>
+
+  <div class="workarea">
+    <header class="topbar">
+      <button
+        type="button"
+        class="menu-toggle"
+        aria-label="Toggle navigation"
+        aria-controls="workspace-nav"
+        [attr.aria-expanded]="mobileOpen()"
+        (click)="mobileOpen.set(!mobileOpen())"
+      >
+        ☰
+      </button>
+
+      <div class="crumbs" aria-label="Breadcrumb">
+        <span class="muted">{{ breadcrumb().group }}</span>
+        <span class="sep" aria-hidden="true">/</span>
+        <strong>{{ breadcrumb().page }}</strong>
+      </div>
+
+      <div class="topbar-spacer"></div>
+
+      <span class="pp-date-badge tnum" title="Current operating date">{{ todayLabel }}</span>
+
+      <button
+        type="button"
+        class="button sm search-trigger"
+        (click)="focusSearch()"
+        title="Jump to search (Ctrl+K)"
+      >
+        <span>Search</span>
+        <kbd>Ctrl+K</kbd>
+      </button>
+
+      @if (session.user(); as account) {
+        <div class="pp-pop-anchor">
+          <button
+            type="button"
+            class="pp-user-chip"
+            [attr.aria-expanded]="accountMenuOpen()"
+            aria-label="Account menu and switcher"
+            (click)="toggleAccountMenu()"
+          >
+            <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+            <span class="pp-user-meta">
+              <strong>{{ account.name }}</strong>
+              <small>{{ account.role.label }}</small>
+            </span>
+            <span class="caret" aria-hidden="true">▾</span>
+          </button>
+
+          @if (accountMenuOpen()) {
+            <div class="pp-pop-backdrop" (click)="closeMenus()"></div>
+            <div class="pp-popover account-pop" role="dialog" aria-label="Account switcher">
+              <div class="pp-pop-head">
+                <strong>{{ account.name }}</strong>
+                <span class="pp-pill accent">{{ account.role.label }}</span>
+              </div>
+              <div class="pp-pop-sub muted">{{ account.email || account.mobile }}</div>
+
+              @if (switchMode()) {
+                <form class="switch-form" [formGroup]="switchForm" (ngSubmit)="submitSwitch()">
+                  <label>
+                    Email or mobile
+                    <input
+                      type="text"
+                      formControlName="identifier"
+                      placeholder="1234567890 or admin@example.com"
+                      autocomplete="username"
+                    />
+                  </label>
+                  <label>
+                    Password
+                    <input
+                      type="password"
+                      formControlName="password"
+                      placeholder="Enter password"
+                      autocomplete="current-password"
+                    />
+                  </label>
+                  @if (switchError()) {
+                    <p class="notice error" role="alert">{{ switchError() }}</p>
+                  }
+                  <div class="pp-pop-actions">
+                    <button type="button" class="button sm" (click)="switchMode.set(false)">
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      class="button sm primary"
+                      [disabled]="switchForm.invalid || switching()"
+                    >
+                      {{ switching() ? 'Switching…' : 'Confirm switch' }}
+                    </button>
+                  </div>
+                </form>
+              } @else {
+                <div class="pp-pop-actions">
+                  <button type="button" class="button sm" (click)="openSwitchForm()">
+                    Switch account
+                  </button>
+                  <button
+                    type="button"
+                    class="button sm danger"
+                    [disabled]="signingOut()"
+                    (click)="signOut()"
+                  >
+                    {{ signingOut() ? 'Signing out…' : 'Sign out' }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      }
+    </header>
+
+    @if (error()) {
+      <p class="notice error shell-error" role="alert">{{ error() }}</p>
+    }
+
+    <main class="workspace-main">
+      <ng-content />
+    </main>
+  </div>
+</div>

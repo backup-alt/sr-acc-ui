@@ -1,0 +1,421 @@
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
+import { finalize, forkJoin } from 'rxjs';
+import {
+  INDIAN_GST_STATES,
+  type CatalogItemRecord,
+  type CreditNoteReason,
+  type CreditNoteRecord,
+  type CreditNoteStatus,
+  type CustomerRecord,
+  type SalesInvoiceRecord,
+  type SalesReturnRecord,
+  type TaxLineItemInput,
+} from '../../../interface/sales';
+import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+
+@Component({
+  selector: 'app-credit-notes',
+  standalone: false,
+  templateUrl: './credit-notes.component.html',
+  styleUrl: './credit-notes.component.scss',
+})
+export class CreditNotesComponent implements OnInit {
+  private readonly api = inject(SalesApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly states = INDIAN_GST_STATES;
+  protected readonly money = formatMoney;
+  protected readonly dateFmt = formatDate;
+
+  protected readonly loading = signal(true);
+  protected readonly saving = signal(false);
+  protected readonly error = signal('');
+  protected readonly notice = signal('');
+
+  protected readonly creditNotes = signal<CreditNoteRecord[]>([]);
+  protected readonly customers = signal<CustomerRecord[]>([]);
+  protected readonly invoices = signal<SalesInvoiceRecord[]>([]);
+  protected readonly returns = signal<SalesReturnRecord[]>([]);
+  protected readonly catalog = signal<CatalogItemRecord[]>([]);
+
+  protected readonly statusFilter = signal('all');
+  protected readonly searchTerm = signal('');
+  protected readonly selected = signal<CreditNoteRecord | null>(null);
+  protected readonly deleteTarget = signal<CreditNoteRecord | null>(null);
+
+  protected readonly editorOpen = signal(false);
+  protected readonly editingId = signal<string | null>(null);
+  protected readonly editingNumber = signal('');
+  protected readonly formReturnId = signal('');
+  protected readonly formInvoiceId = signal('');
+  protected readonly formCustomerId = signal('');
+  protected readonly formDate = signal(todayIsoDate());
+  protected readonly formPlaceCode = signal('33');
+  protected readonly formReason = signal<CreditNoteReason>('sales_return');
+  protected readonly formReasonDetails = signal('');
+  protected readonly formIrn = signal('');
+  protected readonly formNotes = signal('');
+  protected readonly formStatus = signal<'draft' | 'issued'>('issued');
+  protected readonly formItems = signal<TaxLineItemInput[]>([]);
+
+  protected readonly statusTabs = computed(() => {
+    const rows = this.creditNotes();
+    const count = (s: CreditNoteStatus) => rows.filter((r) => r.status === s).length;
+    return [
+      { key: 'all', label: 'All', count: rows.length },
+      { key: 'draft', label: 'Draft', count: count('draft') },
+      { key: 'issued', label: 'Issued', count: count('issued') },
+      { key: 'applied', label: 'Applied', count: count('applied') },
+      { key: 'cancelled', label: 'Cancelled', count: count('cancelled') },
+    ];
+  });
+
+  protected readonly filtered = computed(() => {
+    const st = this.statusFilter();
+    const q = this.searchTerm().trim().toLowerCase();
+    return this.creditNotes().filter((cn) => {
+      if (st !== 'all' && cn.status !== st) return false;
+      if (!q) return true;
+      return (
+        cn.creditNoteNumber.toLowerCase().includes(q) ||
+        cn.salesInvoiceNumber.toLowerCase().includes(q) ||
+        cn.salesReturnNumber.toLowerCase().includes(q) ||
+        cn.customerSnapshot.name.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  protected readonly kpis = computed(() => {
+    const active = this.creditNotes().filter((c) => c.status !== 'cancelled');
+    return {
+      totalCredit: active.reduce((s, c) => s + c.totals.grandTotal, 0),
+      appliedValue: active.reduce((s, c) => s + c.appliedAmount, 0),
+      draftCount: active.filter((c) => c.status === 'draft').length,
+      count: active.length,
+    };
+  });
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.deleteTarget()) return;
+    if (this.editorOpen() && !this.saving()) {
+      this.editorOpen.set(false);
+    } else if (this.selected()) {
+      this.selected.set(null);
+    }
+  }
+
+  ngOnInit(): void {
+    this.loadAll();
+  }
+
+  protected loadAll(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      creditNotes: this.api.listCreditNotes(),
+      customers: this.api.listCustomers(),
+      invoices: this.api.listInvoices(),
+      returns: this.api.listReturns(),
+      catalog: this.api.listCatalog(),
+    })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe({
+        next: ({ creditNotes, customers, invoices, returns, catalog }) => {
+          this.creditNotes.set(creditNotes);
+          this.customers.set(customers);
+          this.invoices.set(invoices);
+          this.returns.set(returns);
+          this.catalog.set(catalog);
+
+          const fromInvoiceId = this.route.snapshot.queryParamMap.get('fromInvoiceId');
+          const fromReturnId = this.route.snapshot.queryParamMap.get('fromReturnId');
+          if ((fromInvoiceId || fromReturnId) && !this.editorOpen()) {
+            this.openCreate(fromInvoiceId ?? '', fromReturnId ?? '');
+          } else if (this.selected()) {
+            this.selected.set(creditNotes.find((c) => c._id === this.selected()?._id) ?? null);
+          }
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected openCreate(prefillInvoiceId = '', prefillReturnId = ''): void {
+    this.editingId.set(null);
+    this.editingNumber.set('');
+    this.formInvoiceId.set(prefillInvoiceId);
+    this.formReturnId.set(prefillReturnId);
+    this.formDate.set(todayIsoDate());
+    this.formReasonDetails.set('');
+    this.formIrn.set('');
+    this.formNotes.set('');
+    this.formStatus.set('issued');
+
+    if (prefillReturnId) {
+      this.onReturnPicked(prefillReturnId);
+    } else if (prefillInvoiceId) {
+      this.onInvoicePicked(prefillInvoiceId);
+    } else {
+      const cust = this.customers()[0];
+      const cat = this.catalog()[0];
+      this.formCustomerId.set(cust?._id ?? '');
+      this.formPlaceCode.set(cust?.billingAddress?.stateCode || '33');
+      this.formReason.set('rate_difference');
+      this.formItems.set([
+        {
+          catalogItemId: cat?._id,
+          sku: cat?.sku ?? '',
+          itemName: cat?.name ?? '',
+          description: '',
+          hsnCode: cat?.hsnCode ?? '39073010',
+          unit: cat?.unit ?? 'kg',
+          quantity: 100,
+          unitPrice: 10,
+          discountPercent: 0,
+          gstRate: cat?.gstRate ?? 18,
+        },
+      ]);
+    }
+    this.editorOpen.set(true);
+  }
+
+  protected openEdit(cn: CreditNoteRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.editingId.set(cn._id);
+    this.editingNumber.set(cn.creditNoteNumber);
+    this.formReturnId.set(cn.salesReturnId || '');
+    this.formInvoiceId.set(cn.salesInvoiceId || '');
+    this.formCustomerId.set(cn.customerId);
+    this.formDate.set(cn.creditNoteDate.slice(0, 10));
+    this.formPlaceCode.set(cn.placeOfSupplyCode || '33');
+    this.formReason.set(cn.reason);
+    this.formReasonDetails.set(cn.reasonDetails);
+    this.formIrn.set(cn.irn);
+    this.formNotes.set(cn.notes);
+    this.formItems.set(
+      cn.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.description,
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+    this.selected.set(null);
+    this.editorOpen.set(true);
+  }
+
+  protected onReturnPicked(returnId: string): void {
+    this.formReturnId.set(returnId);
+    const sr = this.returns().find((r) => r._id === returnId);
+    if (!sr) return;
+    this.formInvoiceId.set(sr.salesInvoiceId || '');
+    this.formCustomerId.set(sr.customerId);
+    this.formPlaceCode.set(sr.placeOfSupplyCode || '33');
+    this.formReason.set('sales_return');
+    this.formReasonDetails.set(sr.reasonDetails || `Against Sales Return ${sr.returnNumber}`);
+    this.formItems.set(
+      sr.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.description,
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+  }
+
+  protected onInvoicePicked(invId: string): void {
+    this.formInvoiceId.set(invId);
+    const inv = this.invoices().find((i) => i._id === invId);
+    if (!inv) return;
+    this.formCustomerId.set(inv.customerId);
+    this.formPlaceCode.set(inv.placeOfSupplyCode || '33');
+    this.formReason.set('rate_difference');
+    this.formItems.set(
+      inv.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.description,
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+  }
+
+  protected saveCreditNote(): void {
+    if (this.saving()) return;
+    if (!this.formCustomerId() || this.formItems().length === 0) {
+      this.error.set('Select a customer and include at least one credit line item.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set('');
+    const editId = this.editingId();
+    const req$ = editId
+      ? this.api.updateCreditNote(editId, {
+          creditNoteDate: this.formDate(),
+          placeOfSupplyCode: this.formPlaceCode(),
+          reason: this.formReason(),
+          reasonDetails: this.formReasonDetails().trim(),
+          items: this.formItems(),
+          freightCharges: 0,
+          packingCharges: 0,
+          irn: this.formIrn().trim(),
+          notes: this.formNotes().trim(),
+        })
+      : this.api.createCreditNote({
+          salesInvoiceId: this.formInvoiceId() || undefined,
+          salesReturnId: this.formReturnId() || undefined,
+          customerId: this.formCustomerId(),
+          creditNoteDate: this.formDate(),
+          placeOfSupplyCode: this.formPlaceCode(),
+          reason: this.formReason(),
+          reasonDetails: this.formReasonDetails().trim(),
+          items: this.formItems(),
+          freightCharges: 0,
+          packingCharges: 0,
+          irn: this.formIrn().trim(),
+          notes: this.formNotes().trim(),
+          status: this.formStatus(),
+        });
+
+    req$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (saved) => {
+          this.editorOpen.set(false);
+          this.editingId.set(null);
+          this.notice.set(
+            editId
+              ? `Updated Credit Note ${saved.creditNoteNumber}.`
+              : `Created Credit Note ${saved.creditNoteNumber} (${saved.status}).`,
+          );
+          this.selected.set(saved);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected applyNote(cn: CreditNoteRecord): void {
+    this.saving.set(true);
+    this.api
+      .applyCreditNote(cn._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.notice.set(`Credit Note ${updated.creditNoteNumber} applied.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected cancelNote(cn: CreditNoteRecord): void {
+    this.saving.set(true);
+    this.api
+      .updateCreditNoteStatus(cn._id, 'cancelled')
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.notice.set(`Credit Note ${updated.creditNoteNumber} cancelled.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected requestDelete(cn: CreditNoteRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.deleteTarget.set(cn);
+  }
+
+  protected confirmDelete(): void {
+    const target = this.deleteTarget();
+    if (!target || this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .deleteCreditNote(target._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.deleteTarget.set(null);
+          if (this.selected()?._id === target._id) this.selected.set(null);
+          this.notice.set(`Deleted Credit Note ${target.creditNoteNumber}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => {
+          this.deleteTarget.set(null);
+          this.error.set(salesError(err));
+        },
+      });
+  }
+
+  protected exportCsv(): void {
+    downloadCsv(
+      `credit-notes-${todayIsoDate()}.csv`,
+      ['Credit Note #', 'Customer', 'Invoice #', 'Return #', 'Date', 'Reason', 'Grand Total', 'Applied', 'Status'],
+      this.filtered().map((c) => [
+        c.creditNoteNumber,
+        c.customerSnapshot.name,
+        c.salesInvoiceNumber || '—',
+        c.salesReturnNumber || '—',
+        this.dateFmt(c.creditNoteDate),
+        c.reason,
+        c.totals.grandTotal,
+        c.appliedAmount,
+        c.status,
+      ]),
+    );
+  }
+
+  protected pillClass(status: CreditNoteStatus): string {
+    switch (status) {
+      case 'applied':
+        return 'pill green';
+      case 'issued':
+        return 'pill blue';
+      case 'cancelled':
+        return 'pill red';
+      default:
+        return 'pill';
+    }
+  }
+}

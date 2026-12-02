@@ -1,0 +1,480 @@
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { finalize, forkJoin } from 'rxjs';
+import {
+  INDIAN_GST_STATES,
+  type CatalogItemRecord,
+  type CustomerRecord,
+  type DeliveryChallanRecord,
+  type PaymentMode,
+  type SalesInvoiceRecord,
+  type SalesInvoiceStatus,
+  type SalesOrderRecord,
+  type TaxLineItemInput,
+} from '../../../interface/sales';
+import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+
+@Component({
+  selector: 'app-sales-invoices',
+  standalone: false,
+  templateUrl: './sales-invoices.component.html',
+  styleUrl: './sales-invoices.component.scss',
+})
+export class SalesInvoicesComponent implements OnInit {
+  private readonly api = inject(SalesApiService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly states = INDIAN_GST_STATES;
+  protected readonly money = formatMoney;
+  protected readonly dateFmt = formatDate;
+
+  protected readonly loading = signal(true);
+  protected readonly saving = signal(false);
+  protected readonly error = signal('');
+  protected readonly notice = signal('');
+
+  protected readonly invoices = signal<SalesInvoiceRecord[]>([]);
+  protected readonly customers = signal<CustomerRecord[]>([]);
+  protected readonly orders = signal<SalesOrderRecord[]>([]);
+  protected readonly challans = signal<DeliveryChallanRecord[]>([]);
+  protected readonly catalog = signal<CatalogItemRecord[]>([]);
+
+  protected readonly statusFilter = signal('all');
+  protected readonly searchTerm = signal('');
+  protected readonly selected = signal<SalesInvoiceRecord | null>(null);
+  protected readonly deleteTarget = signal<SalesInvoiceRecord | null>(null);
+
+  // Create / Edit modal
+  protected readonly editorOpen = signal(false);
+  protected readonly editingId = signal<string | null>(null);
+  protected readonly editingNumber = signal('');
+  protected readonly editingLockedAmounts = signal(false);
+  protected readonly formSalesOrderId = signal('');
+  protected readonly formChallanId = signal('');
+  protected readonly formCustomerId = signal('');
+  protected readonly formDate = signal(todayIsoDate());
+  protected readonly formDueDate = signal('');
+  protected readonly formPlaceCode = signal('33');
+  protected readonly formCustomerPo = signal('');
+  protected readonly formEwayBill = signal('');
+  protected readonly formIrn = signal('');
+  protected readonly formAckNo = signal('');
+  protected readonly formNotes = signal('');
+  protected readonly formFreight = signal(0);
+  protected readonly formPacking = signal(0);
+  protected readonly formItems = signal<TaxLineItemInput[]>([]);
+
+  // Payment form inside drawer
+  protected readonly payOpen = signal(false);
+  protected readonly payDate = signal(todayIsoDate());
+  protected readonly payAmount = signal(0);
+  protected readonly payMode = signal<PaymentMode>('neft');
+  protected readonly payRef = signal('');
+  protected readonly payNotes = signal('');
+
+  protected readonly statusTabs = computed(() => {
+    const rows = this.invoices();
+    const count = (s: SalesInvoiceStatus) => rows.filter((r) => r.status === s).length;
+    return [
+      { key: 'all', label: 'All', count: rows.length },
+      { key: 'issued', label: 'Issued', count: count('issued') },
+      { key: 'partially_paid', label: 'Partial Paid', count: count('partially_paid') },
+      { key: 'overdue', label: 'Overdue', count: count('overdue') },
+      { key: 'paid', label: 'Paid', count: count('paid') },
+      { key: 'draft', label: 'Draft', count: count('draft') },
+    ];
+  });
+
+  protected readonly filtered = computed(() => {
+    const st = this.statusFilter();
+    const q = this.searchTerm().trim().toLowerCase();
+    return this.invoices().filter((inv) => {
+      if (st !== 'all' && inv.status !== st) return false;
+      if (!q) return true;
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        inv.customerSnapshot.name.toLowerCase().includes(q) ||
+        inv.salesOrderNumber.toLowerCase().includes(q) ||
+        inv.ewayBillNumber.toLowerCase().includes(q) ||
+        inv.irn.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  protected readonly kpis = computed(() => {
+    const active = this.invoices().filter((i) => i.status !== 'cancelled');
+    const totalBilled = active.reduce((s, i) => s + i.totals.grandTotal, 0);
+    const collected = active.reduce((s, i) => s + i.amountPaid, 0);
+    const outstanding = active.reduce((s, i) => s + i.balanceDue, 0);
+    const overdue = active
+      .filter((i) => i.status === 'overdue')
+      .reduce((s, i) => s + i.balanceDue, 0);
+    return { totalBilled, collected, outstanding, overdue };
+  });
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.deleteTarget()) return;
+    if (this.editorOpen() && !this.saving()) {
+      this.editorOpen.set(false);
+    } else if (this.selected()) {
+      this.selected.set(null);
+    }
+  }
+
+  ngOnInit(): void {
+    this.loadAll();
+  }
+
+  protected loadAll(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      invoices: this.api.listInvoices(),
+      customers: this.api.listCustomers({ status: 'active' }),
+      orders: this.api.listOrders(),
+      challans: this.api.listDeliveryChallans(),
+      catalog: this.api.listCatalog(),
+    })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe({
+        next: ({ invoices, customers, orders, challans, catalog }) => {
+          this.invoices.set(invoices);
+          this.customers.set(customers);
+          this.orders.set(orders);
+          this.challans.set(challans);
+          this.catalog.set(catalog);
+
+          const fromOrderId = this.route.snapshot.queryParamMap.get('fromOrderId');
+          const fromChallanId = this.route.snapshot.queryParamMap.get('fromChallanId');
+          if ((fromOrderId || fromChallanId) && !this.editorOpen()) {
+            this.openCreate(fromOrderId ?? '', fromChallanId ?? '');
+          } else if (this.selected()) {
+            this.selected.set(invoices.find((i) => i._id === this.selected()?._id) ?? null);
+          }
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected openCreate(prefillOrderId = '', prefillChallanId = ''): void {
+    this.editingId.set(null);
+    this.editingNumber.set('');
+    this.editingLockedAmounts.set(false);
+    this.formSalesOrderId.set(prefillOrderId);
+    this.formChallanId.set(prefillChallanId);
+    this.formDate.set(todayIsoDate());
+    this.formDueDate.set('');
+    this.formEwayBill.set('');
+    this.formIrn.set('');
+    this.formAckNo.set('');
+    this.formNotes.set('');
+    this.formFreight.set(0);
+    this.formPacking.set(0);
+
+    if (prefillChallanId) {
+      this.onChallanPicked(prefillChallanId);
+    } else if (prefillOrderId) {
+      this.onOrderPicked(prefillOrderId);
+    } else {
+      const cust = this.customers()[0];
+      const cat = this.catalog()[0];
+      this.formCustomerId.set(cust?._id ?? '');
+      this.formPlaceCode.set(cust?.billingAddress?.stateCode || '33');
+      this.formCustomerPo.set('');
+      this.formItems.set([
+        {
+          catalogItemId: cat?._id,
+          sku: cat?.sku ?? '',
+          itemName: cat?.name ?? '',
+          description: '',
+          hsnCode: cat?.hsnCode ?? '39073010',
+          unit: cat?.unit ?? 'kg',
+          quantity: 1000,
+          unitPrice: cat?.defaultPrice ?? 0,
+          discountPercent: 0,
+          gstRate: cat?.gstRate ?? 18,
+        },
+      ]);
+    }
+    this.editorOpen.set(true);
+  }
+
+  protected openEdit(inv: SalesInvoiceRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.editingId.set(inv._id);
+    this.editingNumber.set(inv.invoiceNumber);
+    this.editingLockedAmounts.set(inv.amountPaid > 0 || inv.creditedAmount > 0);
+    this.formSalesOrderId.set(inv.salesOrderId || '');
+    this.formChallanId.set('');
+    this.formCustomerId.set(inv.customerId);
+    this.formDate.set(inv.invoiceDate.slice(0, 10));
+    this.formDueDate.set(inv.dueDate ? inv.dueDate.slice(0, 10) : '');
+    this.formPlaceCode.set(inv.placeOfSupplyCode || '33');
+    this.formCustomerPo.set(inv.customerPoNumber);
+    this.formEwayBill.set(inv.ewayBillNumber);
+    this.formIrn.set(inv.irn);
+    this.formAckNo.set(inv.ackNumber);
+    this.formNotes.set(inv.notes);
+    this.formFreight.set(inv.totals.freightCharges ?? 0);
+    this.formPacking.set(inv.totals.packingCharges ?? 0);
+    this.formItems.set(
+      inv.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.description,
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+    this.selected.set(null);
+    this.editorOpen.set(true);
+  }
+
+  protected onOrderPicked(orderId: string): void {
+    this.formSalesOrderId.set(orderId);
+    const so = this.orders().find((o) => o._id === orderId);
+    if (!so) return;
+    this.formCustomerId.set(so.customerId);
+    this.formPlaceCode.set(so.placeOfSupplyCode || '33');
+    this.formCustomerPo.set(so.customerPoNumber);
+    this.formFreight.set(so.totals.freightCharges ?? 0);
+    this.formPacking.set(so.totals.packingCharges ?? 0);
+    this.formItems.set(
+      so.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.description,
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: Math.max(1, i.quantity - (i.invoicedQty ?? 0)),
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+  }
+
+  protected onChallanPicked(challanId: string): void {
+    this.formChallanId.set(challanId);
+    const dc = this.challans().find((c) => c._id === challanId);
+    if (!dc) return;
+    this.formSalesOrderId.set(dc.salesOrderId || '');
+    this.formCustomerId.set(dc.customerId);
+    this.formPlaceCode.set(dc.customerSnapshot.stateCode || '33');
+    this.formEwayBill.set(dc.ewayBillNumber);
+    this.formItems.set(
+      dc.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.batchNumber ? `Batch ${i.batchNumber}` : '',
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: i.dispatchedQty,
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+  }
+
+  protected onCustomerChange(customerId: string): void {
+    this.formCustomerId.set(customerId);
+    const cust = this.customers().find((c) => c._id === customerId);
+    if (cust?.billingAddress?.stateCode) {
+      this.formPlaceCode.set(cust.billingAddress.stateCode);
+    }
+  }
+
+  protected saveInvoice(): void {
+    if (this.saving()) return;
+    if (!this.formCustomerId() || this.formItems().length === 0) {
+      this.error.set('Select a customer and include at least one invoice line item.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set('');
+    const editId = this.editingId();
+
+    const req$ = editId
+      ? this.api.updateInvoice(editId, {
+          invoiceDate: this.formDate(),
+          dueDate: this.formDueDate() || undefined,
+          placeOfSupplyCode: this.formPlaceCode(),
+          customerPoNumber: this.formCustomerPo().trim(),
+          items: this.editingLockedAmounts() ? undefined : this.formItems(),
+          freightCharges: this.editingLockedAmounts() ? undefined : this.formFreight(),
+          packingCharges: this.editingLockedAmounts() ? undefined : this.formPacking(),
+          ewayBillNumber: this.formEwayBill().trim(),
+          irn: this.formIrn().trim(),
+          ackNumber: this.formAckNo().trim(),
+          notes: this.formNotes().trim(),
+        })
+      : this.api.createInvoice({
+          salesOrderId: this.formSalesOrderId() || undefined,
+          deliveryChallanIds: this.formChallanId() ? [this.formChallanId()] : [],
+          customerId: this.formCustomerId(),
+          invoiceDate: this.formDate(),
+          dueDate: this.formDueDate() || undefined,
+          placeOfSupplyCode: this.formPlaceCode(),
+          customerPoNumber: this.formCustomerPo().trim(),
+          items: this.formItems(),
+          freightCharges: this.formFreight(),
+          packingCharges: this.formPacking(),
+          ewayBillNumber: this.formEwayBill().trim(),
+          irn: this.formIrn().trim(),
+          ackNumber: this.formAckNo().trim(),
+          notes: this.formNotes().trim(),
+          status: 'issued',
+        });
+
+    req$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (saved) => {
+          this.editorOpen.set(false);
+          this.editingId.set(null);
+          this.notice.set(
+            editId
+              ? `Updated Sales Invoice ${saved.invoiceNumber}.`
+              : `Issued GST Sales Invoice ${saved.invoiceNumber}.`,
+          );
+          this.openDetail(saved);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected openDetail(inv: SalesInvoiceRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.selected.set(inv);
+    this.payOpen.set(false);
+    this.payAmount.set(inv.balanceDue);
+    this.payDate.set(todayIsoDate());
+    this.payMode.set('neft');
+    this.payRef.set('');
+    this.payNotes.set('');
+  }
+
+  protected submitPayment(inv: SalesInvoiceRecord): void {
+    if (this.saving()) return;
+    if (this.payAmount() <= 0) {
+      this.error.set('Enter a positive payment amount.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .recordInvoicePayment(inv._id, {
+        paymentDate: this.payDate(),
+        amount: Number(this.payAmount()),
+        mode: this.payMode(),
+        referenceNumber: this.payRef().trim(),
+        notes: this.payNotes().trim(),
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.payOpen.set(false);
+          this.notice.set(`Recorded payment on ${updated.invoiceNumber}. Balance due: ${this.money(updated.balanceDue)}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected requestDelete(inv: SalesInvoiceRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.deleteTarget.set(inv);
+  }
+
+  protected confirmDelete(): void {
+    const target = this.deleteTarget();
+    if (!target || this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .deleteInvoice(target._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.deleteTarget.set(null);
+          if (this.selected()?._id === target._id) this.selected.set(null);
+          this.notice.set(`Deleted Sales Invoice ${target.invoiceNumber}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => {
+          this.deleteTarget.set(null);
+          this.error.set(salesError(err));
+        },
+      });
+  }
+
+  protected createReturn(inv: SalesInvoiceRecord): void {
+    void this.router.navigate(['/sales/returns'], { queryParams: { fromInvoiceId: inv._id } });
+  }
+
+  protected createCreditNote(inv: SalesInvoiceRecord): void {
+    void this.router.navigate(['/sales/credit-notes'], { queryParams: { fromInvoiceId: inv._id } });
+  }
+
+  protected exportCsv(): void {
+    downloadCsv(
+      `sales-invoices-${todayIsoDate()}.csv`,
+      ['Invoice #', 'Customer', 'Invoice Date', 'Due Date', 'Grand Total', 'Paid', 'Credited', 'Balance Due', 'Status'],
+      this.filtered().map((i) => [
+        i.invoiceNumber,
+        i.customerSnapshot.name,
+        this.dateFmt(i.invoiceDate),
+        this.dateFmt(i.dueDate),
+        i.totals.grandTotal,
+        i.amountPaid,
+        i.creditedAmount,
+        i.balanceDue,
+        i.status,
+      ]),
+    );
+  }
+
+  protected pillClass(status: SalesInvoiceStatus): string {
+    switch (status) {
+      case 'paid':
+        return 'pill green';
+      case 'partially_paid':
+        return 'pill amber';
+      case 'issued':
+        return 'pill blue';
+      case 'overdue':
+      case 'cancelled':
+        return 'pill red';
+      default:
+        return 'pill';
+    }
+  }
+}

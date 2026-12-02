@@ -1,0 +1,35 @@
+.ml-pill {
+  margin-left: 8px;
+}
+.item-name-input {
+  margin-top: 5px;
+}
+.line-items-table td {
+  vertical-align: top;
+  padding: 8px 7px;
+}
+.line-items-table input,
+.line-items-table select {
+  min-height: 33px;
+  padding: 4px 8px;
+  font-size: 0.82rem;
+}
+.editor-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.charges-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(140px, 180px));
+  gap: 10px;
+}
+.summary-box {
+  min-width: 260px;
+  margin-left: auto;
+}

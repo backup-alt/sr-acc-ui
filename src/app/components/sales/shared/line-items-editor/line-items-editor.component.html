@@ -1,0 +1,204 @@
+<div class="line-items-box">
+  <div class="line-items-header">
+    <div>
+      <strong>Line Items &amp; GST Breakdown</strong>
+      <span class="pill blue ml-pill">
+        {{ preview().totals.supplyType === 'intra_state' ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)' }}
+      </span>
+    </div>
+    <button type="button" class="btn sm" (click)="addLine()">+ Add Item</button>
+  </div>
+
+  <div class="table-wrap">
+    <table class="line-items-table">
+      <thead>
+        <tr>
+          <th style="min-width: 195px">Product / Custom Item</th>
+          <th style="width: 96px">HSN</th>
+          <th style="width: 82px">Qty</th>
+          <th style="width: 72px">Unit</th>
+          <th style="width: 100px">Rate (₹)</th>
+          <th style="width: 74px">Disc %</th>
+          <th style="width: 74px">GST %</th>
+          <th class="num" style="width: 112px">Line Total</th>
+          <th style="width: 46px"></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (item of currentItems(); track $index; let idx = $index) {
+          @let computedLine = preview().items[idx];
+          <tr>
+            <td>
+              <select
+                [ngModel]="item.catalogItemId || ''"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="pickCatalog(idx, $event)"
+                aria-label="Select catalog grade"
+              >
+                <option value="">Custom item…</option>
+                @for (cat of catalog; track cat._id) {
+                  <option [value]="cat._id">{{ cat.sku }} — {{ cat.name }}</option>
+                }
+              </select>
+              <input
+                type="text"
+                class="item-name-input"
+                placeholder="Item / resin grade name"
+                [ngModel]="item.itemName"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'itemName', $event)"
+                required
+              />
+            </td>
+            <td>
+              <input
+                type="text"
+                [ngModel]="item.hsnCode"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'hsnCode', $event)"
+                placeholder="39073010"
+              />
+            </td>
+            <td>
+              <input
+                type="number"
+                min="0.001"
+                step="any"
+                [ngModel]="item.quantity"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'quantity', +$event)"
+              />
+            </td>
+            <td>
+              <input
+                type="text"
+                [ngModel]="item.unit"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'unit', $event)"
+              />
+            </td>
+            <td>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                [ngModel]="item.unitPrice"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'unitPrice', +$event)"
+              />
+            </td>
+            <td>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                [ngModel]="item.discountPercent"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'discountPercent', +$event)"
+              />
+            </td>
+            <td>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                [ngModel]="item.gstRate"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="updateField(idx, 'gstRate', +$event)"
+              />
+            </td>
+            <td class="num">
+              <strong>{{ money(computedLine?.lineTotal ?? 0) }}</strong>
+            </td>
+            <td>
+              <button
+                type="button"
+                class="btn sm ghost"
+                title="Remove line"
+                [disabled]="currentItems().length <= 1"
+                (click)="removeLine(idx)"
+              >
+                ✕
+              </button>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <div class="editor-footer">
+    @if (showFreightPacking) {
+      <div class="charges-grid">
+        <label>
+          Freight Charges (₹)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            [ngModel]="currentFreight()"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="setFreight(+$event)"
+          />
+        </label>
+        <label>
+          Packing Charges (₹)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            [ngModel]="currentPacking()"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="setPacking(+$event)"
+          />
+        </label>
+      </div>
+    }
+
+    <div class="gst-box summary-box">
+      <div class="gst-row">
+        <span class="muted">Taxable Value</span>
+        <span class="tnum">{{ money(preview().totals.taxableTotal) }}</span>
+      </div>
+      @if (preview().totals.discountTotal > 0) {
+        <div class="gst-row">
+          <span class="muted">Discount</span>
+          <span class="tnum">− {{ money(preview().totals.discountTotal) }}</span>
+        </div>
+      }
+      @if (preview().totals.supplyType === 'intra_state') {
+        <div class="gst-row">
+          <span class="muted">CGST</span>
+          <span class="tnum">{{ money(preview().totals.cgstTotal) }}</span>
+        </div>
+        <div class="gst-row">
+          <span class="muted">SGST</span>
+          <span class="tnum">{{ money(preview().totals.sgstTotal) }}</span>
+        </div>
+      } @else {
+        <div class="gst-row">
+          <span class="muted">IGST</span>
+          <span class="tnum">{{ money(preview().totals.igstTotal) }}</span>
+        </div>
+      }
+      @if (currentFreight() > 0 || currentPacking() > 0) {
+        <div class="gst-row">
+          <span class="muted">Freight &amp; Packing</span>
+          <span class="tnum">{{ money(currentFreight() + currentPacking()) }}</span>
+        </div>
+      }
+      @if (preview().totals.roundOff !== 0) {
+        <div class="gst-row">
+          <span class="muted">Round Off</span>
+          <span class="tnum">{{ preview().totals.roundOff }}</span>
+        </div>
+      }
+      <div class="gst-row grand">
+        <span>Grand Total</span>
+        <span class="tnum">{{ money(preview().totals.grandTotal) }}</span>
+      </div>
+    </div>
+  </div>
+</div>

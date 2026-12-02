@@ -1,0 +1,340 @@
+<div class="page-header">
+  <div>
+    <h1>Sales Orders</h1>
+    <p class="subtitle">
+      Track confirmed customer orders, production progress, dispatches via delivery challans, and invoicing.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Order</button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Open Order Book</div>
+    <div class="stat-value">{{ money(kpis().openValue) }}</div>
+    <div class="stat-hint">{{ kpis().openCount }} active orders</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">In Production</div>
+    <div class="stat-value">{{ kpis().inProd }}</div>
+    <div class="stat-hint">Linked to kettle work orders</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Pending Dispatch</div>
+    <div class="stat-value">{{ kpis().pendingDispatch }}</div>
+    <div class="stat-hint">Ready for delivery challan</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search SO #, PO #, customer…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No sales orders found</h3>
+      <p>Create a sales order directly or convert an approved quotation.</p>
+      <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Order</button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Order #</th>
+            <th>Customer</th>
+            <th>PO / Quote Ref</th>
+            <th>Order Date</th>
+            <th>Expected</th>
+            <th class="num">Grand Total</th>
+            <th>Priority</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (o of filtered(); track o._id) {
+            <tr class="clickable-row" (click)="selected.set(o)">
+              <td><strong class="mono">{{ o.orderNumber }}</strong></td>
+              <td>
+                <div><strong>{{ o.customerSnapshot.name }}</strong></div>
+                <small class="muted">{{ o.placeOfSupply }}</small>
+              </td>
+              <td>
+                <div class="mono">{{ o.customerPoNumber || '—' }}</div>
+                @if (o.quotationNumber) {
+                  <small class="muted">{{ o.quotationNumber }}</small>
+                }
+              </td>
+              <td class="tnum">{{ dateFmt(o.orderDate) }}</td>
+              <td class="tnum">{{ dateFmt(o.expectedDeliveryDate) }}</td>
+              <td class="num"><strong>{{ money(o.totals.grandTotal) }}</strong></td>
+              <td>
+                <span class="pill" [class.red]="o.priority === 'urgent'" [class.amber]="o.priority === 'high'">
+                  {{ o.priority }}
+                </span>
+              </td>
+              <td><span [class]="pillClass(o.status)">{{ o.status.replace('_', ' ') }}</span></td>
+              <td class="num">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="selected.set(o); $event.stopPropagation()">View</button>
+                  @if (canEdit(o)) {
+                    <button type="button" class="btn sm" (click)="openEdit(o, $event)">Edit</button>
+                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(o, $event)">Delete</button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Blurred Create / Edit Sales Order Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'New Sales Order' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Sales Order' : 'Create Sales Order' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Customer
+              <select [ngModel]="formCustomerId()" (ngModelChange)="onCustomerChange($event)">
+                <option value="">Select customer…</option>
+                @for (c of customers(); track c._id) {
+                  <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
+                }
+              </select>
+            </label>
+            <label>
+              Customer PO #
+              <input
+                type="text"
+                [ngModel]="formCustomerPo()"
+                (ngModelChange)="formCustomerPo.set($event)"
+                placeholder="PO-2026-..."
+              />
+            </label>
+            <label>
+              Order Date
+              <input type="date" [ngModel]="formOrderDate()" (ngModelChange)="formOrderDate.set($event)" />
+            </label>
+            <label>
+              Expected Delivery
+              <input type="date" [ngModel]="formExpectedDate()" (ngModelChange)="formExpectedDate.set($event)" />
+            </label>
+            <label>
+              Place of Supply
+              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
+                @for (s of states; track s.code) {
+                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Priority
+              <select [ngModel]="formPriority()" (ngModelChange)="formPriority.set($event)">
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <app-line-items-editor
+          [catalog]="catalog()"
+          [items]="formItems()"
+          [placeOfSupplyCode]="formPlaceCode()"
+          [freightCharges]="formFreight()"
+          [packingCharges]="formPacking()"
+          (itemsChange)="formItems.set($event)"
+          (freightChargesChange)="formFreight.set($event)"
+          (packingChargesChange)="formPacking.set($event)"
+        />
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Delivery Terms
+              <textarea [ngModel]="formDeliveryTerms()" (ngModelChange)="formDeliveryTerms.set($event)" rows="2"></textarea>
+            </label>
+            <label>
+              Order Notes
+              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveOrder()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Confirm Sales Order' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Blurred View Detail Drawer -->
+@if (selected(); as o) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Sales order details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Viewing Order</span>
+            <h2 class="mono">{{ o.orderNumber }}</h2>
+            <span [class]="pillClass(o.status)">{{ o.status.replace('_', ' ') }}</span>
+          </div>
+          <p class="muted">{{ o.customerSnapshot.companyName || o.customerSnapshot.name }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Customer PO</small>
+              <strong class="mono">{{ o.customerPoNumber || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Source Quotation</small>
+              <strong class="mono">
+                {{ o.quotationNumber ? o.quotationNumber + (o.quotationVersion && o.quotationVersion > 1 ? ' (Revised Edition)' : ' (Original)') : 'Direct Order' }}
+              </strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Order Date</small>
+              <strong class="tnum">{{ dateFmt(o.orderDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Expected Delivery</small>
+              <strong class="tnum">{{ dateFmt(o.expectedDeliveryDate) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Line Items &amp; Fulfillment Progress</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th class="num">Ordered</th>
+                  <th class="num">Produced</th>
+                  <th class="num">Dispatched</th>
+                  <th class="num">Invoiced</th>
+                  <th class="num">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of o.items; track $index) {
+                  <tr>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                      <div class="fulfill-track">
+                        <div
+                          class="fulfill-fill"
+                          [class.ok]="item.dispatchedQty >= item.quantity"
+                          [style.width.%]="pct(item.dispatchedQty, item.quantity)"
+                        ></div>
+                      </div>
+                    </td>
+                    <td class="num">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num">{{ item.producedQty }}</td>
+                    <td class="num">{{ item.dispatchedQty }}</td>
+                    <td class="num">{{ item.invoicedQty }}</td>
+                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="gst-box">
+            <div class="gst-row grand">
+              <span>Order Grand Total</span>
+              <span class="tnum">{{ money(o.totals.grandTotal) }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (canEdit(o)) {
+          <button type="button" class="btn danger-ghost" (click)="requestDelete(o)">Delete</button>
+          <button type="button" class="btn" (click)="openEdit(o)">Edit</button>
+        }
+        @if (o.status !== 'cancelled' && o.status !== 'closed') {
+          <button type="button" class="btn" [disabled]="saving()" (click)="setStatus(o, 'closed')">Close Order</button>
+          <button type="button" class="btn" (click)="launchWorkOrder(o)">+ Work Order</button>
+          <button type="button" class="btn" (click)="launchDeliveryChallan(o)">+ Delivery Challan</button>
+          <button type="button" class="btn primary" (click)="launchInvoice(o)">+ Sales Invoice</button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Sales Order ' + (deleteTarget()?.orderNumber || '')"
+  [message]="'Delete sales order ' + (deleteTarget()?.orderNumber || '') + '? Orders with linked work orders, challans, or invoices cannot be deleted.'"
+  confirmLabel="Delete Order"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: sr-resins-sales-demo
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist/rs-resins-and-chemicals/browser
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

@@ -1,0 +1,334 @@
+<div class="page-header">
+  <div>
+    <h1>Sales Returns</h1>
+    <p class="subtitle">
+      Record customer material returns, batch &amp; condition QC inspection, and issue linked credit notes.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button type="button" class="btn primary" (click)="openCreate()">+ Log Sales Return</button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total Return Value</div>
+    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
+    <div class="stat-hint">{{ returns().length }} return entries</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Pending QC</div>
+    <div class="stat-value">{{ kpis().pendingQc }}</div>
+    <div class="stat-hint">Awaiting lab check</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Approved Restock</div>
+    <div class="stat-value">{{ kpis().approvedRestock }}</div>
+    <div class="stat-hint">Cleared for re-drumming/stock</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Credited</div>
+    <div class="stat-value">{{ kpis().credited }}</div>
+    <div class="stat-hint">Linked to credit note</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search SR #, invoice #, customer…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No sales returns found</h3>
+      <p>Log a customer sales return from an issued invoice or create one directly.</p>
+      <button type="button" class="btn primary" (click)="openCreate()">+ Log Sales Return</button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Return #</th>
+            <th>Customer</th>
+            <th>Invoice #</th>
+            <th>Date</th>
+            <th>Reason</th>
+            <th>QC Status</th>
+            <th class="num">Total</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of filtered(); track r._id) {
+            <tr class="clickable-row" (click)="selected.set(r)">
+              <td><strong class="mono">{{ r.returnNumber }}</strong></td>
+              <td><strong>{{ r.customerSnapshot.name }}</strong></td>
+              <td class="mono">{{ r.salesInvoiceNumber || 'Standalone' }}</td>
+              <td class="tnum">{{ dateFmt(r.returnDate) }}</td>
+              <td>{{ r.reason.replaceAll('_', ' ') }}</td>
+              <td>
+                <span class="pill" [class.green]="r.qcInspectionStatus === 'approved_restock'" [class.amber]="r.qcInspectionStatus === 'pending'">
+                  {{ r.qcInspectionStatus.replaceAll('_', ' ') }}
+                </span>
+              </td>
+              <td class="num"><strong>{{ money(r.totals.grandTotal) }}</strong></td>
+              <td><span [class]="pillClass(r.status)">{{ r.status }}</span></td>
+              <td class="num">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="selected.set(r); $event.stopPropagation()">View</button>
+                  @if (r.status !== 'credited' && !r.creditNoteId) {
+                    <button type="button" class="btn sm" (click)="openEdit(r, $event)">Edit</button>
+                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(r, $event)">Delete</button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Blurred Create / Edit Sales Return Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'New Sales Return' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Sales Return' : 'Log Customer Sales Return' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label>
+                Reference Sales Invoice (optional)
+                <select [ngModel]="formInvoiceId()" (ngModelChange)="onInvoicePicked($event)">
+                  <option value="">Standalone Return</option>
+                  @for (inv of invoices(); track inv._id) {
+                    <option [value]="inv._id">{{ inv.invoiceNumber }} — {{ inv.customerSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Customer
+                <select [ngModel]="formCustomerId()" (ngModelChange)="formCustomerId.set($event)">
+                  <option value="">Select customer…</option>
+                  @for (c of customers(); track c._id) {
+                    <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
+                  }
+                </select>
+              </label>
+            }
+            <label>
+              Return Date
+              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" />
+            </label>
+            <label>
+              Return Reason
+              <select [ngModel]="formReason()" (ngModelChange)="formReason.set($event)">
+                <option value="damaged_in_transit">Damaged in Transit</option>
+                <option value="quality_off_spec">Quality Off-Spec</option>
+                <option value="excess_quantity">Excess Quantity</option>
+                <option value="wrong_grade">Wrong Grade Supplied</option>
+                <option value="customer_cancellation">Customer Cancellation</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>
+              Returned Condition
+              <select [ngModel]="formCondition()" (ngModelChange)="formCondition.set($event)">
+                <option value="good">Good / Sealed</option>
+                <option value="damaged">Damaged Packaging</option>
+                <option value="off_spec">Off-Spec / Contaminated</option>
+              </select>
+            </label>
+            <label>
+              Batch #
+              <input type="text" [ngModel]="formBatch()" (ngModelChange)="formBatch.set($event)" placeholder="B-2026-..." />
+            </label>
+          </div>
+        </div>
+
+        <app-line-items-editor
+          [catalog]="catalog()"
+          [items]="formItems()"
+          [placeOfSupplyCode]="formPlaceCode()"
+          [showFreightPacking]="false"
+          (itemsChange)="formItems.set($event)"
+        />
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Reason Details
+              <textarea [ngModel]="formReasonDetails()" (ngModelChange)="formReasonDetails.set($event)" rows="2"></textarea>
+            </label>
+            <label>
+              Warehouse / QC Notes
+              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveReturn()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Sales Return' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Blurred Detail Drawer -->
+@if (selected(); as r) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Sales return details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Viewing Return</span>
+            <h2 class="mono">{{ r.returnNumber }}</h2>
+            <span [class]="pillClass(r.status)">{{ r.status }}</span>
+          </div>
+          <p class="muted">{{ r.customerSnapshot.companyName || r.customerSnapshot.name }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Sales Invoice</small>
+              <strong class="mono">{{ r.salesInvoiceNumber || 'Standalone' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Return Date</small>
+              <strong class="tnum">{{ dateFmt(r.returnDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Reason</small>
+              <strong>{{ r.reason.replaceAll('_', ' ') }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Credit Note</small>
+              <strong class="mono">{{ r.creditNoteNumber || 'Not yet issued' }}</strong>
+            </div>
+          </div>
+          @if (r.reasonDetails) {
+            <p class="muted">{{ r.reasonDetails }}</p>
+          }
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Returned Items</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Batch / Condition</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of r.items; track $index) {
+                  <tr>
+                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td>{{ item.batchNumber || '—' }} · {{ item.condition }}</td>
+                    <td class="num">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">QC Inspection Disposition</div>
+          <div class="action-row">
+            <button type="button" class="btn sm success" [disabled]="saving()" (click)="updateQc(r, 'approved_restock')">
+              Approve Restock
+            </button>
+            <button type="button" class="btn sm" [disabled]="saving()" (click)="updateQc(r, 'rework_required')">
+              Rework Required
+            </button>
+            <button type="button" class="btn sm danger" [disabled]="saving()" (click)="updateQc(r, 'scrap')">
+              Scrap
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (r.status !== 'credited' && !r.creditNoteId) {
+          <button type="button" class="btn danger-ghost" (click)="requestDelete(r)">Delete</button>
+          <button type="button" class="btn" (click)="openEdit(r)">Edit</button>
+        }
+        @if (!r.creditNoteId && r.status !== 'rejected') {
+          <button type="button" class="btn primary" (click)="issueCreditNote(r)">
+            + Issue Credit Note
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Sales Return ' + (deleteTarget()?.returnNumber || '')"
+  [message]="'Remove sales return ' + (deleteTarget()?.returnNumber || '') + '? Returns with issued credit notes cannot be deleted.'"
+  confirmLabel="Delete Return"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

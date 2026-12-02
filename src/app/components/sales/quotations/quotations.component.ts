@@ -1,0 +1,482 @@
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { finalize, forkJoin } from 'rxjs';
+import {
+  INDIAN_GST_STATES,
+  type CatalogItemRecord,
+  type CustomerRecord,
+  type QuotationRecord,
+  type QuotationStatus,
+  type QuotationVersionRecord,
+  type TaxLineItemInput,
+} from '../../../interface/sales';
+import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { downloadCsv, formatDate, formatDateTime, formatMoney, todayIsoDate } from '../../../utils/format';
+
+@Component({
+  selector: 'app-quotations',
+  standalone: false,
+  templateUrl: './quotations.component.html',
+  styleUrl: './quotations.component.scss',
+})
+export class QuotationsComponent implements OnInit {
+  private readonly api = inject(SalesApiService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly states = INDIAN_GST_STATES;
+  protected readonly money = formatMoney;
+  protected readonly dateFmt = formatDate;
+  protected readonly dateTimeFmt = formatDateTime;
+
+  protected readonly loading = signal(true);
+  protected readonly saving = signal(false);
+  protected readonly error = signal('');
+  protected readonly notice = signal('');
+
+  protected readonly quotations = signal<QuotationRecord[]>([]);
+  protected readonly customers = signal<CustomerRecord[]>([]);
+  protected readonly catalog = signal<CatalogItemRecord[]>([]);
+
+  protected readonly statusFilter = signal<string>('all');
+  protected readonly searchTerm = signal('');
+
+  // Blurred Modal Create / Revise state
+  protected readonly editorOpen = signal(false);
+  protected readonly revisingId = signal<string | null>(null);
+  protected readonly revisingNumber = signal('');
+  protected readonly formCustomerId = signal('');
+  protected readonly formSubject = signal('');
+  protected readonly formEnquiryRef = signal('');
+  protected readonly formDate = signal(todayIsoDate());
+  protected readonly formValidUntil = signal('');
+  protected readonly formPlaceCode = signal('33');
+  protected readonly formTerms = signal('Payment 30 days net. Prices ex-Chennai plant.');
+  protected readonly formNotes = signal('');
+  protected readonly formStatus = signal<'draft' | 'sent' | 'approved'>('sent');
+  protected readonly formFreight = signal(0);
+  protected readonly formPacking = signal(0);
+  protected readonly formItems = signal<TaxLineItemInput[]>([]);
+
+  // Detail Drawer & Revision Dropdown
+  protected readonly selected = signal<QuotationRecord | null>(null);
+  protected readonly selectedEditionNo = signal<number | null>(null);
+  protected readonly lostPromptOpen = signal(false);
+  protected readonly lostReason = signal('');
+
+  // Delete Confirmation Modal
+  protected readonly deleteTarget = signal<QuotationRecord | null>(null);
+
+  protected readonly statusTabs = computed(() => {
+    const rows = this.quotations();
+    const count = (s: QuotationStatus) => rows.filter((r) => r.status === s).length;
+    return [
+      { key: 'all', label: 'All', count: rows.length },
+      { key: 'draft', label: 'Draft', count: count('draft') },
+      { key: 'sent', label: 'Sent', count: count('sent') },
+      { key: 'revised', label: 'Revised', count: count('revised') },
+      { key: 'approved', label: 'Approved', count: count('approved') },
+      { key: 'converted', label: 'Converted', count: count('converted') },
+      { key: 'lost', label: 'Lost', count: count('lost') },
+    ];
+  });
+
+  protected readonly filtered = computed(() => {
+    const status = this.statusFilter();
+    const q = this.searchTerm().trim().toLowerCase();
+    return this.quotations().filter((row) => {
+      if (status !== 'all' && row.status !== status) return false;
+      if (!q) return true;
+      return (
+        row.quotationNumber.toLowerCase().includes(q) ||
+        row.subject.toLowerCase().includes(q) ||
+        row.customerSnapshot.name.toLowerCase().includes(q) ||
+        row.enquiryRef.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  protected readonly kpis = computed(() => {
+    const rows = this.quotations();
+    const activeRows = rows.filter((r) => r.status !== 'lost' && r.status !== 'expired');
+    const totalValue = activeRows.reduce((s, r) => s + r.totals.grandTotal, 0);
+    const revisedCount = rows.filter((r) => r.isRevised).length;
+    const convertedCount = rows.filter((r) => r.status === 'converted').length;
+    const conversionRate = rows.length ? Math.round((convertedCount / rows.length) * 100) : 0;
+    return { totalValue, revisedCount, convertedCount, conversionRate };
+  });
+
+  protected readonly revisionOptions = computed(() => {
+    const q = this.selected();
+    if (!q || q.versions.length === 0) return [];
+    return q.versions
+      .slice()
+      .sort((a, b) => b.version - a.version)
+      .map((ver) => ({
+        version: ver.version,
+        label: this.editionOptionLabel(ver, q),
+        record: ver,
+      }));
+  });
+
+  protected readonly displayedSnapshot = computed(() => {
+    const q = this.selected();
+    if (!q) return null;
+    const chosenNo = this.selectedEditionNo() ?? q.currentVersion;
+    const hist = chosenNo !== q.currentVersion ? q.versions.find((v) => v.version === chosenNo) : null;
+    if (hist) {
+      return {
+        editionLabel: this.editionName(hist.version, q.currentVersion),
+        savedAt: hist.savedAt,
+        subject: hist.subject,
+        validUntil: hist.validUntil,
+        placeOfSupply: hist.placeOfSupply,
+        placeOfSupplyCode: hist.placeOfSupplyCode,
+        items: hist.items,
+        totals: hist.totals,
+        termsAndConditions: hist.termsAndConditions,
+        notes: hist.notes,
+        isHistorical: true,
+      };
+    }
+    return {
+      editionLabel: q.isRevised ? 'Latest Revision' : 'Original Quotation',
+      savedAt: q.updatedAt ?? q.quotationDate,
+      subject: q.subject,
+      validUntil: q.validUntil,
+      placeOfSupply: q.placeOfSupply,
+      placeOfSupplyCode: q.placeOfSupplyCode,
+      items: q.items,
+      totals: q.totals,
+      termsAndConditions: q.termsAndConditions,
+      notes: q.notes,
+      isHistorical: false,
+    };
+  });
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.deleteTarget()) return;
+    if (this.editorOpen() && !this.saving()) {
+      this.editorOpen.set(false);
+    } else if (this.selected()) {
+      this.closeDetail();
+    }
+  }
+
+  ngOnInit(): void {
+    this.loadAll();
+  }
+
+  protected loadAll(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      quotations: this.api.listQuotations(),
+      customers: this.api.listCustomers({ status: 'active' }),
+      catalog: this.api.listCatalog(),
+    })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe({
+        next: ({ quotations, customers, catalog }) => {
+          this.quotations.set(quotations);
+          this.customers.set(customers);
+          this.catalog.set(catalog);
+          const sel = this.selected();
+          if (sel) {
+            const refreshed = quotations.find((q) => q._id === sel._id) ?? null;
+            this.selected.set(refreshed);
+            if (refreshed) {
+              this.selectedEditionNo.set(refreshed.currentVersion);
+            }
+          }
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected editionName(version: number, currentVersion: number): string {
+    if (version === currentVersion) {
+      return currentVersion > 1 ? 'Latest Revision' : 'Original Quotation';
+    }
+    if (version === 1) return 'Original Quotation';
+    return 'Revised Edition';
+  }
+
+  protected editionOptionLabel(ver: QuotationVersionRecord, q: QuotationRecord): string {
+    return `${this.editionName(ver.version, q.currentVersion)} — ${this.dateTimeFmt(ver.savedAt)}`;
+  }
+
+  protected openCreate(): void {
+    this.revisingId.set(null);
+    this.revisingNumber.set('');
+    const firstCust = this.customers()[0];
+    const firstCat = this.catalog()[0];
+    this.formCustomerId.set(firstCust?._id ?? '');
+    this.formPlaceCode.set(firstCust?.billingAddress?.stateCode || '33');
+    this.formSubject.set('');
+    this.formEnquiryRef.set('');
+    this.formDate.set(todayIsoDate());
+    this.formValidUntil.set('');
+    this.formTerms.set('Payment 30 days net. Delivery ex-Chennai plant.');
+    this.formNotes.set('');
+    this.formStatus.set('sent');
+    this.formFreight.set(0);
+    this.formPacking.set(0);
+    this.formItems.set([
+      {
+        catalogItemId: firstCat?._id,
+        sku: firstCat?.sku ?? '',
+        itemName: firstCat?.name ?? '',
+        description: '',
+        hsnCode: firstCat?.hsnCode ?? '39073010',
+        unit: firstCat?.unit ?? 'kg',
+        quantity: 500,
+        unitPrice: firstCat?.defaultPrice ?? 0,
+        discountPercent: 0,
+        gstRate: firstCat?.gstRate ?? 18,
+      },
+    ]);
+    this.editorOpen.set(true);
+  }
+
+  protected openRevise(q: QuotationRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.revisingId.set(q._id);
+    this.revisingNumber.set(q.quotationNumber);
+    this.formCustomerId.set(q.customerId);
+    this.formPlaceCode.set(q.placeOfSupplyCode || '33');
+    this.formSubject.set(q.subject);
+    this.formEnquiryRef.set(q.enquiryRef);
+    this.formDate.set(q.quotationDate.slice(0, 10));
+    this.formValidUntil.set(q.validUntil ? q.validUntil.slice(0, 10) : '');
+    this.formTerms.set(q.termsAndConditions);
+    this.formNotes.set(q.notes);
+    this.formFreight.set(q.totals.freightCharges ?? 0);
+    this.formPacking.set(q.totals.packingCharges ?? 0);
+    this.formItems.set(
+      q.items.map((i) => ({
+        catalogItemId: i.catalogItemId,
+        sku: i.sku,
+        itemName: i.itemName,
+        description: i.description,
+        hsnCode: i.hsnCode,
+        unit: i.unit,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        discountPercent: i.discountPercent,
+        gstRate: i.gstRate,
+      })),
+    );
+    this.selected.set(null);
+    this.selectedEditionNo.set(null);
+    this.editorOpen.set(true);
+  }
+
+  protected onCustomerChange(customerId: string): void {
+    this.formCustomerId.set(customerId);
+    const found = this.customers().find((c) => c._id === customerId);
+    if (found?.billingAddress?.stateCode) {
+      this.formPlaceCode.set(found.billingAddress.stateCode);
+    }
+  }
+
+  protected saveQuotation(): void {
+    if (this.saving()) return;
+    if (!this.formCustomerId() || !this.formSubject().trim() || this.formItems().length === 0) {
+      this.error.set('Select a customer, enter a subject, and include at least one item.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set('');
+    this.notice.set('');
+
+    const revId = this.revisingId();
+    const request$ = revId
+      ? this.api.reviseQuotation(revId, {
+          subject: this.formSubject().trim(),
+          validUntil: this.formValidUntil() || undefined,
+          placeOfSupplyCode: this.formPlaceCode(),
+          items: this.formItems(),
+          freightCharges: this.formFreight(),
+          packingCharges: this.formPacking(),
+          termsAndConditions: this.formTerms(),
+          notes: this.formNotes(),
+        })
+      : this.api.createQuotation({
+          customerId: this.formCustomerId(),
+          subject: this.formSubject().trim(),
+          enquiryRef: this.formEnquiryRef().trim(),
+          quotationDate: this.formDate(),
+          validUntil: this.formValidUntil() || undefined,
+          placeOfSupplyCode: this.formPlaceCode(),
+          items: this.formItems(),
+          freightCharges: this.formFreight(),
+          packingCharges: this.formPacking(),
+          termsAndConditions: this.formTerms(),
+          notes: this.formNotes(),
+          status: this.formStatus(),
+        });
+
+    request$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (saved) => {
+          this.editorOpen.set(false);
+          this.revisingId.set(null);
+          this.revisingNumber.set('');
+          this.notice.set(
+            revId
+              ? `Saved Revised Quotation ${saved.quotationNumber}.`
+              : `Created Quotation ${saved.quotationNumber}.`,
+          );
+          this.loadAll();
+          this.openDetail(saved);
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected openDetail(q: QuotationRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.selected.set(q);
+    this.selectedEditionNo.set(q.currentVersion);
+    this.lostPromptOpen.set(false);
+    this.lostReason.set('');
+  }
+
+  protected closeDetail(): void {
+    this.selected.set(null);
+    this.selectedEditionNo.set(null);
+    this.lostPromptOpen.set(false);
+  }
+
+  protected selectEdition(versionNumber: number): void {
+    this.selectedEditionNo.set(Number(versionNumber));
+  }
+
+  protected backToCurrentVersion(): void {
+    const q = this.selected();
+    if (q) this.selectedEditionNo.set(q.currentVersion);
+  }
+
+  protected changeStatus(q: QuotationRecord, status: 'sent' | 'approved' | 'lost'): void {
+    if (status === 'lost' && !this.lostReason().trim()) {
+      this.error.set('Please enter a reason before marking the quotation as lost.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .updateQuotationStatus(q._id, status, this.lostReason().trim())
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.lostPromptOpen.set(false);
+          this.notice.set(`Quotation ${updated.quotationNumber} marked as ${updated.status}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected convertToOrder(q: QuotationRecord): void {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .convertQuotationToOrder(q._id, {
+        orderDate: todayIsoDate(),
+        priority: 'normal',
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: ({ salesOrder }) => {
+          this.notice.set(`Converted ${q.quotationNumber} into Sales Order ${salesOrder.orderNumber}.`);
+          this.closeDetail();
+          void this.router.navigate(['/sales/orders'], {
+            queryParams: { highlightId: salesOrder._id },
+          });
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected requestDelete(q: QuotationRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.deleteTarget.set(q);
+  }
+
+  protected confirmDelete(): void {
+    const target = this.deleteTarget();
+    if (!target || this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .deleteQuotation(target._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.deleteTarget.set(null);
+          if (this.selected()?._id === target._id) this.closeDetail();
+          this.notice.set(`Deleted Quotation ${target.quotationNumber}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => {
+          this.deleteTarget.set(null);
+          this.error.set(salesError(err));
+        },
+      });
+  }
+
+  protected exportCsv(): void {
+    downloadCsv(
+      `quotations-${todayIsoDate()}.csv`,
+      ['Quotation No', 'Edition', 'Customer', 'Subject', 'Date', 'Valid Until', 'Grand Total', 'Status'],
+      this.filtered().map((q) => [
+        q.quotationNumber,
+        q.isRevised ? 'Revised' : 'Original',
+        q.customerSnapshot.name,
+        q.subject,
+        this.dateFmt(q.quotationDate),
+        this.dateFmt(q.validUntil),
+        q.totals.grandTotal,
+        q.status,
+      ]),
+    );
+  }
+
+  protected pillClass(status: QuotationStatus): string {
+    switch (status) {
+      case 'approved':
+      case 'converted':
+        return 'pill green';
+      case 'revised':
+        return 'pill amber';
+      case 'sent':
+        return 'pill blue';
+      case 'lost':
+      case 'expired':
+        return 'pill red';
+      default:
+        return 'pill';
+    }
+  }
+}

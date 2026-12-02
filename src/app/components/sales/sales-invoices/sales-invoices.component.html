@@ -1,0 +1,442 @@
+<div class="page-header">
+  <div>
+    <h1>Sales Invoices</h1>
+    <p class="subtitle">
+      GST tax invoices with CGST/SGST &amp; IGST calculation, e-Invoice IRN &amp; e-Way bill references, and payment collection.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Invoice</button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total Billed</div>
+    <div class="stat-value">{{ money(kpis().totalBilled) }}</div>
+    <div class="stat-hint">{{ invoices().length }} invoices</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Collected</div>
+    <div class="stat-value">{{ money(kpis().collected) }}</div>
+    <div class="stat-hint">Received via bank / NEFT / RTGS</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Outstanding Receivables</div>
+    <div class="stat-value">{{ money(kpis().outstanding) }}</div>
+    <div class="stat-hint">Net of payments &amp; credit notes</div>
+  </div>
+  <div class="stat-card negative">
+    <div class="stat-label">Overdue</div>
+    <div class="stat-value">{{ money(kpis().overdue) }}</div>
+    <div class="stat-hint">Past due date</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search invoice #, customer, IRN, e-Way…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No sales invoices found</h3>
+      <p>Create an invoice directly or convert a dispatched delivery challan.</p>
+      <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Invoice</button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Invoice #</th>
+            <th>Customer</th>
+            <th>Invoice Date</th>
+            <th>Due Date</th>
+            <th class="num">Grand Total</th>
+            <th class="num">Balance Due</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (inv of filtered(); track inv._id) {
+            <tr class="clickable-row" (click)="openDetail(inv)">
+              <td>
+                <strong class="mono">{{ inv.invoiceNumber }}</strong>
+                @if (inv.salesOrderNumber) {
+                  <div class="mono muted">{{ inv.salesOrderNumber }}</div>
+                }
+              </td>
+              <td>
+                <div><strong>{{ inv.customerSnapshot.name }}</strong></div>
+                <small class="muted">{{ inv.totals.supplyType === 'intra_state' ? 'CGST+SGST' : 'IGST' }} · {{ inv.placeOfSupply }}</small>
+              </td>
+              <td class="tnum">{{ dateFmt(inv.invoiceDate) }}</td>
+              <td class="tnum">{{ dateFmt(inv.dueDate) }}</td>
+              <td class="num"><strong>{{ money(inv.totals.grandTotal) }}</strong></td>
+              <td class="num">
+                <strong [class.danger-text]="inv.balanceDue > 0">{{ money(inv.balanceDue) }}</strong>
+              </td>
+              <td><span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span></td>
+              <td class="num">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="openDetail(inv, $event)">View</button>
+                  @if (inv.status !== 'cancelled') {
+                    <button type="button" class="btn sm" (click)="openEdit(inv, $event)">Edit</button>
+                  }
+                  @if (inv.amountPaid === 0 && inv.creditedAmount === 0) {
+                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(inv, $event)">Delete</button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Blurred Create / Edit Sales Invoice Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'New GST Sales Invoice' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Sales Invoice' : 'Issue GST Sales Invoice' }}</h2>
+          @if (editingLockedAmounts()) {
+            <p class="muted">Payments or credit notes exist on this invoice — statutory references, due date, and notes can still be updated.</p>
+          }
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label>
+                From Delivery Challan (optional)
+                <select [ngModel]="formChallanId()" (ngModelChange)="onChallanPicked($event)">
+                  <option value="">None / Direct</option>
+                  @for (dc of challans(); track dc._id) {
+                    <option [value]="dc._id">{{ dc.challanNumber }} — {{ dc.customerSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                From Sales Order (optional)
+                <select [ngModel]="formSalesOrderId()" (ngModelChange)="onOrderPicked($event)">
+                  <option value="">None / Direct</option>
+                  @for (so of orders(); track so._id) {
+                    <option [value]="so._id">{{ so.orderNumber }} — {{ so.customerSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Customer
+                <select [ngModel]="formCustomerId()" (ngModelChange)="onCustomerChange($event)">
+                  <option value="">Select customer…</option>
+                  @for (c of customers(); track c._id) {
+                    <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
+                  }
+                </select>
+              </label>
+            }
+            <label>
+              Invoice Date
+              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" [disabled]="editingLockedAmounts()" />
+            </label>
+            <label>
+              Due Date
+              <input type="date" [ngModel]="formDueDate()" (ngModelChange)="formDueDate.set($event)" />
+            </label>
+            <label>
+              Place of Supply
+              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)" [disabled]="editingLockedAmounts()">
+                @for (s of states; track s.code) {
+                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Customer PO #
+              <input type="text" [ngModel]="formCustomerPo()" (ngModelChange)="formCustomerPo.set($event)" />
+            </label>
+            <label>
+              e-Way Bill #
+              <input type="text" [ngModel]="formEwayBill()" (ngModelChange)="formEwayBill.set($event)" />
+            </label>
+            <label>
+              e-Invoice IRN
+              <input type="text" [ngModel]="formIrn()" (ngModelChange)="formIrn.set($event)" />
+            </label>
+            <label>
+              e-Invoice Ack #
+              <input type="text" [ngModel]="formAckNo()" (ngModelChange)="formAckNo.set($event)" />
+            </label>
+          </div>
+        </div>
+
+        @if (!editingLockedAmounts()) {
+          <app-line-items-editor
+            [catalog]="catalog()"
+            [items]="formItems()"
+            [placeOfSupplyCode]="formPlaceCode()"
+            [freightCharges]="formFreight()"
+            [packingCharges]="formPacking()"
+            (itemsChange)="formItems.set($event)"
+            (freightChargesChange)="formFreight.set($event)"
+            (packingChargesChange)="formPacking.set($event)"
+          />
+        }
+
+        <div class="modal-card-section">
+          <label>
+            Invoice Notes
+            <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveInvoice()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Issue Sales Invoice' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Blurred Detail Drawer -->
+@if (selected(); as inv) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Sales invoice details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Viewing Invoice</span>
+            <h2 class="mono">{{ inv.invoiceNumber }}</h2>
+            <span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span>
+          </div>
+          <p class="muted">{{ inv.customerSnapshot.companyName || inv.customerSnapshot.name }} · GSTIN {{ inv.customerSnapshot.gstin || 'Unregistered' }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Invoice Date</small>
+              <strong class="tnum">{{ dateFmt(inv.invoiceDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Due Date</small>
+              <strong class="tnum">{{ dateFmt(inv.dueDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked SO / DC</small>
+              <strong class="mono">
+                {{ inv.salesOrderNumber || 'Direct' }}
+                {{ inv.deliveryChallanNumbers.length ? '· ' + inv.deliveryChallanNumbers.join(', ') : '' }}
+              </strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>e-Way Bill #</small>
+              <strong class="mono">{{ inv.ewayBillNumber || '—' }}</strong>
+            </div>
+            @if (inv.irn) {
+              <div class="detail-meta-item">
+                <small>e-Invoice IRN</small>
+                <strong class="mono">{{ inv.irn.slice(0, 18) }}…</strong>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Tax Invoice Summary</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>HSN</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Rate</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of inv.items; track $index) {
+                  <tr>
+                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td class="mono">{{ item.hsnCode }}</td>
+                    <td class="num">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num">{{ money(item.unitPrice) }}</td>
+                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          <div class="gst-box">
+            <div class="gst-row">
+              <span class="muted">Taxable Total</span>
+              <span class="tnum">{{ money(inv.totals.taxableTotal) }}</span>
+            </div>
+            <div class="gst-row">
+              <span class="muted">GST ({{ inv.totals.supplyType === 'intra_state' ? 'CGST + SGST' : 'IGST' }})</span>
+              <span class="tnum">{{ money(inv.totals.taxTotal) }}</span>
+            </div>
+            <div class="gst-row grand">
+              <span>Invoice Total</span>
+              <span class="tnum">{{ money(inv.totals.grandTotal) }}</span>
+            </div>
+            <div class="gst-row">
+              <span class="muted">Paid / Credited</span>
+              <span class="tnum">{{ money(inv.amountPaid) }} / {{ money(inv.creditedAmount) }}</span>
+            </div>
+            <div class="gst-row">
+              <strong>Balance Due</strong>
+              <strong class="tnum">{{ money(inv.balanceDue) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        @if (payOpen()) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Record Customer Payment</div>
+            <div class="form-grid">
+              <label>
+                Payment Date
+                <input type="date" [ngModel]="payDate()" (ngModelChange)="payDate.set($event)" />
+              </label>
+              <label>
+                Amount (₹)
+                <input type="number" min="1" [max]="inv.balanceDue" [ngModel]="payAmount()" (ngModelChange)="payAmount.set(+$event)" />
+              </label>
+              <label>
+                Mode
+                <select [ngModel]="payMode()" (ngModelChange)="payMode.set($event)">
+                  <option value="neft">NEFT</option>
+                  <option value="rtgs">RTGS</option>
+                  <option value="imps">IMPS</option>
+                  <option value="upi">UPI</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="cash">Cash</option>
+                </select>
+              </label>
+              <label>
+                UTR / Cheque Reference
+                <input type="text" [ngModel]="payRef()" (ngModelChange)="payRef.set($event)" />
+              </label>
+            </div>
+            <div class="action-row">
+              <button type="button" class="btn sm" (click)="payAmount.set(inv.balanceDue)">Full Balance</button>
+              <button type="button" class="btn sm primary" [disabled]="saving()" (click)="submitPayment(inv)">
+                Save Payment
+              </button>
+              <button type="button" class="btn sm" (click)="payOpen.set(false)">Cancel</button>
+            </div>
+          </div>
+        }
+
+        @if (inv.payments.length > 0) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Payment History</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Mode</th>
+                    <th>Reference</th>
+                    <th class="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (p of inv.payments; track $index) {
+                    <tr>
+                      <td class="tnum">{{ dateFmt(p.paymentDate) }}</td>
+                      <td>{{ p.mode.toUpperCase() }}</td>
+                      <td class="mono">{{ p.referenceNumber || '—' }}</td>
+                      <td class="num"><strong>{{ money(p.amount) }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (inv.amountPaid === 0 && inv.creditedAmount === 0) {
+          <button type="button" class="btn danger-ghost" (click)="requestDelete(inv)">Delete</button>
+        }
+        @if (inv.status !== 'cancelled') {
+          <button type="button" class="btn" (click)="openEdit(inv)">Edit</button>
+        }
+        @if (inv.balanceDue > 0 && inv.status !== 'cancelled' && inv.status !== 'draft') {
+          <button type="button" class="btn success" (click)="payOpen.set(true)">Record Payment</button>
+        }
+        @if (inv.status !== 'cancelled') {
+          <button type="button" class="btn" (click)="createReturn(inv)">+ Sales Return</button>
+          <button type="button" class="btn primary" (click)="createCreditNote(inv)">+ Issue Credit Note</button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Sales Invoice ' + (deleteTarget()?.invoiceNumber || '')"
+  [message]="'Remove sales invoice ' + (deleteTarget()?.invoiceNumber || '') + '? Invoices with recorded payments or linked returns/credit notes cannot be deleted.'"
+  confirmLabel="Delete Invoice"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

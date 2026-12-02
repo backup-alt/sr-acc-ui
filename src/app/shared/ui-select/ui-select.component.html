@@ -1,0 +1,91 @@
+<div class="ui-select">
+  <button
+    type="button"
+    class="ui-select-trigger"
+    [class.open]="open()"
+    [disabled]="isDisabled()"
+    [attr.aria-expanded]="open()"
+    (click)="toggle($event)"
+  >
+    <span class="ui-select-value">
+      @if (selectedOption(); as sel) {
+        <span class="ui-select-label">{{ sel.label }}</span>
+        @if (sel.badge) {
+          <span
+            class="pill ui-select-badge"
+            [class.blue]="sel.badgeTone === 'blue' || !sel.badgeTone"
+            [class.amber]="sel.badgeTone === 'amber'"
+            [class.green]="sel.badgeTone === 'green'"
+          >
+            {{ sel.badge }}
+          </span>
+        }
+      } @else {
+        <span class="ui-select-placeholder">{{ placeholder }}</span>
+      }
+    </span>
+    <svg
+      class="ui-select-chevron"
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="6 9 12 15 18 9"></polyline>
+    </svg>
+  </button>
+
+  @if (open()) {
+    <div class="ui-select-menu" role="listbox" (click)="$event.stopPropagation()">
+      @if (groupTabs().length > 0) {
+        <div class="ui-select-tabs">
+          @for (tab of groupTabs(); track tab.key) {
+            <button
+              type="button"
+              [class.active]="activeGroup() === tab.key"
+              (click)="setGroup($event, tab.key)"
+            >
+              {{ tab.label }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (showSearch()) {
+        <div class="ui-select-search">
+          <input
+            type="search"
+            [value]="search()"
+            (click)="$event.stopPropagation()"
+            (input)="search.set($any($event.target).value)"
+            [placeholder]="searchPlaceholder"
+            autofocus
+          />
+        </div>
+      }
+
+      <div class="ui-select-list">
+        @for (opt of filteredOptions(); track opt.value) {
+          <button
+            type="button"
+            class="ui-select-option"
+            [class.selected]="currentValue() === opt.value"
+            (click)="pick($event, opt)"
+          >
+            <span class="ui-select-opt-label">{{ opt.label }}</span>
+            @if (currentValue() === opt.value) {
+              <span class="ui-select-check" aria-hidden="true">✓</span>
+            }
+          </button>
+        } @empty {
+          <div class="ui-select-empty">No matching options.</div>
+        }
+      </div>
+    </div>
+  }
+</div>

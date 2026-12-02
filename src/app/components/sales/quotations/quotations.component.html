@@ -1,0 +1,504 @@
+<div class="page-header">
+  <div>
+    <h1>Quotations</h1>
+    <p class="subtitle">
+      Create customer quotes, issue revised editions in a focused modal, browse dated revision history, and convert approved offers to sales orders.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button type="button" class="btn primary" (click)="openCreate()">+ New Quotation</button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Active Pipeline</div>
+    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
+    <div class="stat-hint">{{ quotations().length }} total quotations</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Revised Quotations</div>
+    <div class="stat-value">{{ kpis().revisedCount }}</div>
+    <div class="stat-hint">Saved with dated edition history</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Converted to Order</div>
+    <div class="stat-value">{{ kpis().convertedCount }}</div>
+    <div class="stat-hint">{{ kpis().conversionRate }}% conversion rate</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search quote #, customer, subject…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No quotations match</h3>
+      <p>Create a new customer quotation or clear your active search and status filters.</p>
+      <button type="button" class="btn primary" (click)="openCreate()">+ New Quotation</button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Quotation #</th>
+            <th>Edition</th>
+            <th>Customer</th>
+            <th>Subject</th>
+            <th>Date</th>
+            <th>Valid Until</th>
+            <th class="num">Grand Total</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (q of filtered(); track q._id) {
+            <tr class="clickable-row" (click)="openDetail(q)">
+              <td><strong class="mono">{{ q.quotationNumber }}</strong></td>
+              <td>
+                <span class="pill" [class.amber]="q.isRevised">
+                  {{ q.isRevised ? 'Latest Revision' : 'Original' }}
+                </span>
+              </td>
+              <td>
+                <div><strong>{{ q.customerSnapshot.name }}</strong></div>
+                <small class="muted">{{ q.placeOfSupply }}</small>
+              </td>
+              <td>{{ q.subject }}</td>
+              <td class="tnum">{{ dateFmt(q.quotationDate) }}</td>
+              <td class="tnum">{{ dateFmt(q.validUntil) }}</td>
+              <td class="num"><strong>{{ money(q.totals.grandTotal) }}</strong></td>
+              <td><span [class]="pillClass(q.status)">{{ q.status }}</span></td>
+              <td class="num">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="openDetail(q, $event)">View</button>
+                  @if (q.status !== 'converted' && q.status !== 'lost') {
+                    <button type="button" class="btn sm" (click)="openRevise(q, $event)">Revise</button>
+                  }
+                  @if (q.status !== 'converted') {
+                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(q, $event)">
+                      Delete
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Blurred Create / Revise Quotation Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      role="dialog"
+      aria-modal="true"
+      [attr.aria-label]="revisingId() ? 'Revise Quotation' : 'New Quotation'"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!revisingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!revisingId()" [class.edit]="!!revisingId()">
+            {{ revisingId() ? 'Revising ' + revisingNumber() : 'New Quotation' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ revisingId() ? 'Edit & Issue Revised Quotation' : 'Create Customer Quotation' }}
+          </h2>
+          @if (revisingId()) {
+            <p class="muted">
+              The current quotation will be preserved with its date and time in Revision History.
+            </p>
+          }
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Customer
+              <select
+                [ngModel]="formCustomerId()"
+                (ngModelChange)="onCustomerChange($event)"
+                [disabled]="!!revisingId()"
+              >
+                <option value="">Select customer…</option>
+                @for (c of customers(); track c._id) {
+                  <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
+                }
+              </select>
+            </label>
+
+            <label class="span-2">
+              Quotation Subject / Reference Title
+              <input
+                type="text"
+                [ngModel]="formSubject()"
+                (ngModelChange)="formSubject.set($event)"
+                placeholder="e.g. Annual Rate Contract — Epoxy SR-128"
+              />
+            </label>
+
+            <label>
+              Enquiry Reference
+              <input
+                type="text"
+                [ngModel]="formEnquiryRef()"
+                (ngModelChange)="formEnquiryRef.set($event)"
+                [disabled]="!!revisingId()"
+                placeholder="ENQ-2026-104"
+              />
+            </label>
+
+            <label>
+              Quotation Date
+              <input
+                type="date"
+                [ngModel]="formDate()"
+                (ngModelChange)="formDate.set($event)"
+                [disabled]="!!revisingId()"
+              />
+            </label>
+
+            <label>
+              Valid Until
+              <input
+                type="date"
+                [ngModel]="formValidUntil()"
+                (ngModelChange)="formValidUntil.set($event)"
+              />
+            </label>
+
+            <label>
+              Place of Supply (GST State)
+              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
+                @for (s of states; track s.code) {
+                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                }
+              </select>
+            </label>
+
+            @if (!revisingId()) {
+              <label>
+                Initial Status
+                <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
+                  <option value="draft">Draft</option>
+                  <option value="sent">Sent to Customer</option>
+                  <option value="approved">Approved</option>
+                </select>
+              </label>
+            }
+          </div>
+        </div>
+
+        <app-line-items-editor
+          [catalog]="catalog()"
+          [items]="formItems()"
+          [placeOfSupplyCode]="formPlaceCode()"
+          [freightCharges]="formFreight()"
+          [packingCharges]="formPacking()"
+          (itemsChange)="formItems.set($event)"
+          (freightChargesChange)="formFreight.set($event)"
+          (packingChargesChange)="formPacking.set($event)"
+        />
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Commercial Terms &amp; Conditions
+              <textarea
+                [ngModel]="formTerms()"
+                (ngModelChange)="formTerms.set($event)"
+                rows="2"
+              ></textarea>
+            </label>
+            <label>
+              Internal / Revision Notes
+              <textarea
+                [ngModel]="formNotes()"
+                (ngModelChange)="formNotes.set($event)"
+                rows="2"
+              ></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveQuotation()">
+          {{ saving() ? 'Saving…' : revisingId() ? 'Save Revised Quotation' : 'Create Quotation' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Blurred Detail Drawer with Professional Revision Dropdown -->
+@if (selected(); as q) {
+  @let snap = displayedSnapshot();
+  <div class="pp-drawer-backdrop" (click)="closeDetail()">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Quotation details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Viewing Quotation</span>
+            <h2 class="mono">{{ q.quotationNumber }}</h2>
+            <span [class]="pillClass(q.status)">{{ q.status }}</span>
+          </div>
+          <p class="muted">{{ q.customerSnapshot.companyName || q.customerSnapshot.name }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="closeDetail()">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        @if (revisionOptions().length > 1) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Revision History</div>
+            <div class="revision-dropdown-bar">
+              <label>
+                Select Saved Edition
+                <select
+                  [ngModel]="selectedEditionNo() ?? q.currentVersion"
+                  (ngModelChange)="selectEdition(+$event)"
+                >
+                  @for (opt of revisionOptions(); track opt.version) {
+                    <option [value]="opt.version">{{ opt.label }}</option>
+                  }
+                </select>
+              </label>
+              @if (snap?.isHistorical) {
+                <button type="button" class="btn sm" (click)="backToCurrentVersion()">
+                  Switch to Latest Revision
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        @if (snap?.isHistorical) {
+          <div class="version-banner">
+            <span>
+              Viewing {{ snap?.editionLabel }} — saved on {{ dateTimeFmt(snap?.savedAt) }}
+            </span>
+            <button type="button" class="btn sm" (click)="backToCurrentVersion()">
+              Back to Latest Revision
+            </button>
+          </div>
+        }
+
+        @if (snap) {
+          <div class="drawer-section">
+            <div class="detail-meta-grid">
+              <div class="detail-meta-item">
+                <small>Edition</small>
+                <strong>{{ snap.editionLabel }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Subject</small>
+                <strong>{{ snap.subject }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Quotation Date</small>
+                <strong class="tnum">{{ dateFmt(q.quotationDate) }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Valid Until</small>
+                <strong class="tnum">{{ dateFmt(snap.validUntil) }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Place of Supply</small>
+                <strong>{{ snap.placeOfSupply }} ({{ snap.placeOfSupplyCode }})</strong>
+              </div>
+              @if (q.convertedSalesOrderNumber) {
+                <div class="detail-meta-item">
+                  <small>Sales Order</small>
+                  <strong class="mono">{{ q.convertedSalesOrderNumber }}</strong>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="drawer-section-title">Quoted Items</div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th>HSN</th>
+                    <th class="num">Qty</th>
+                    <th class="num">Rate</th>
+                    <th class="num">GST</th>
+                    <th class="num">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of snap.items; track $index) {
+                    <tr>
+                      <td>
+                        <strong>{{ item.itemName }}</strong>
+                        @if (item.sku) {
+                          <div class="muted mono">{{ item.sku }}</div>
+                        }
+                      </td>
+                      <td class="mono">{{ item.hsnCode }}</td>
+                      <td class="num">{{ item.quantity }} {{ item.unit }}</td>
+                      <td class="num">{{ money(item.unitPrice) }}</td>
+                      <td class="num">{{ item.gstRate }}%</td>
+                      <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <div class="gst-box">
+              <div class="gst-row">
+                <span class="muted">Taxable Value</span>
+                <span class="tnum">{{ money(snap.totals.taxableTotal) }}</span>
+              </div>
+              @if (snap.totals.supplyType === 'intra_state') {
+                <div class="gst-row">
+                  <span class="muted">CGST + SGST</span>
+                  <span class="tnum">{{ money(snap.totals.cgstTotal + snap.totals.sgstTotal) }}</span>
+                </div>
+              } @else {
+                <div class="gst-row">
+                  <span class="muted">IGST</span>
+                  <span class="tnum">{{ money(snap.totals.igstTotal) }}</span>
+                </div>
+              }
+              <div class="gst-row grand">
+                <span>Grand Total</span>
+                <span class="tnum">{{ money(snap.totals.grandTotal) }}</span>
+              </div>
+            </div>
+          </div>
+
+          @if (snap.termsAndConditions || snap.notes) {
+            <div class="drawer-section">
+              <div class="drawer-section-title">Terms &amp; Notes</div>
+              @if (snap.termsAndConditions) {
+                <p>{{ snap.termsAndConditions }}</p>
+              }
+              @if (snap.notes) {
+                <p class="muted">{{ snap.notes }}</p>
+              }
+            </div>
+          }
+        }
+
+        @if (lostPromptOpen()) {
+          <div class="drawer-section">
+            <label>
+              Lost Reason
+              <input
+                type="text"
+                [ngModel]="lostReason()"
+                (ngModelChange)="lostReason.set($event)"
+                placeholder="e.g. Price undercut by competitor"
+              />
+            </label>
+            <div class="action-row">
+              <button type="button" class="btn sm danger" (click)="changeStatus(q, 'lost')">
+                Confirm Lost
+              </button>
+              <button type="button" class="btn sm" (click)="lostPromptOpen.set(false)">Cancel</button>
+            </div>
+          </div>
+        }
+      </div>
+
+      @if (!snap?.isHistorical) {
+        <div class="pp-drawer-foot">
+          @if (q.status !== 'converted') {
+            <button type="button" class="btn danger-ghost" (click)="requestDelete(q)">Delete</button>
+          }
+          @if (q.status !== 'converted' && q.status !== 'lost') {
+            <button type="button" class="btn" (click)="openRevise(q)">Edit / Revise</button>
+            @if (q.status === 'draft') {
+              <button type="button" class="btn" [disabled]="saving()" (click)="changeStatus(q, 'sent')">
+                Mark Sent
+              </button>
+            }
+            @if (q.status !== 'approved') {
+              <button type="button" class="btn" [disabled]="saving()" (click)="changeStatus(q, 'approved')">
+                Approve
+              </button>
+            }
+            <button
+              type="button"
+              class="btn ghost"
+              [disabled]="saving()"
+              (click)="lostPromptOpen.set(true)"
+            >
+              Mark Lost
+            </button>
+            <button type="button" class="btn primary" [disabled]="saving()" (click)="convertToOrder(q)">
+              Convert to Sales Order
+            </button>
+          }
+        </div>
+      }
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Quotation ' + (deleteTarget()?.quotationNumber || '')"
+  [message]="'This will permanently remove quotation ' + (deleteTarget()?.quotationNumber || '') + ' and all its saved revisions. Continue?'"
+  confirmLabel="Delete Quotation"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

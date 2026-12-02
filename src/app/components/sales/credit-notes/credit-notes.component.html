@@ -1,0 +1,349 @@
+<div class="page-header">
+  <div>
+    <h1>Credit Notes</h1>
+    <p class="subtitle">
+      Issue GST credit notes against sales returns, rate differences, or rebates and automatically adjust invoice balances.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button type="button" class="btn primary" (click)="openCreate()">+ New Credit Note</button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total Credit Value</div>
+    <div class="stat-value">{{ money(kpis().totalCredit) }}</div>
+    <div class="stat-hint">{{ kpis().count }} active credit notes</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Applied to Invoices</div>
+    <div class="stat-value">{{ money(kpis().appliedValue) }}</div>
+    <div class="stat-hint">Adjusted against receivables</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Draft Credit Notes</div>
+    <div class="stat-value">{{ kpis().draftCount }}</div>
+    <div class="stat-hint">Awaiting issue &amp; application</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search CN #, invoice #, return #, customer…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No credit notes found</h3>
+      <p>Issue a GST credit note against a sales return or invoice.</p>
+      <button type="button" class="btn primary" (click)="openCreate()">+ New Credit Note</button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Credit Note #</th>
+            <th>Customer</th>
+            <th>Linked Invoice / Return</th>
+            <th>Date</th>
+            <th>Reason</th>
+            <th class="num">Total</th>
+            <th class="num">Applied</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (cn of filtered(); track cn._id) {
+            <tr class="clickable-row" (click)="selected.set(cn)">
+              <td><strong class="mono">{{ cn.creditNoteNumber }}</strong></td>
+              <td><strong>{{ cn.customerSnapshot.name }}</strong></td>
+              <td>
+                <div class="mono">{{ cn.salesInvoiceNumber || 'Unlinked' }}</div>
+                @if (cn.salesReturnNumber) {
+                  <small class="mono muted">{{ cn.salesReturnNumber }}</small>
+                }
+              </td>
+              <td class="tnum">{{ dateFmt(cn.creditNoteDate) }}</td>
+              <td>{{ cn.reason.replaceAll('_', ' ') }}</td>
+              <td class="num"><strong>{{ money(cn.totals.grandTotal) }}</strong></td>
+              <td class="num">{{ money(cn.appliedAmount) }}</td>
+              <td><span [class]="pillClass(cn.status)">{{ cn.status }}</span></td>
+              <td class="num">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="selected.set(cn); $event.stopPropagation()">View</button>
+                  @if (cn.status === 'draft') {
+                    <button type="button" class="btn sm" (click)="openEdit(cn, $event)">Edit</button>
+                  }
+                  @if (cn.status !== 'applied') {
+                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(cn, $event)">Delete</button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Blurred Create / Edit Credit Note Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'New GST Credit Note' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Credit Note' : 'Create GST Credit Note' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label>
+                From Sales Return (optional)
+                <select [ngModel]="formReturnId()" (ngModelChange)="onReturnPicked($event)">
+                  <option value="">None</option>
+                  @for (sr of returns(); track sr._id) {
+                    <option [value]="sr._id">{{ sr.returnNumber }} — {{ sr.customerSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Reference Sales Invoice (optional)
+                <select [ngModel]="formInvoiceId()" (ngModelChange)="onInvoicePicked($event)">
+                  <option value="">None / Unlinked</option>
+                  @for (inv of invoices(); track inv._id) {
+                    <option [value]="inv._id">{{ inv.invoiceNumber }} — {{ inv.customerSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Customer
+                <select [ngModel]="formCustomerId()" (ngModelChange)="formCustomerId.set($event)">
+                  <option value="">Select customer…</option>
+                  @for (c of customers(); track c._id) {
+                    <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
+                  }
+                </select>
+              </label>
+            }
+            <label>
+              Credit Note Date
+              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" />
+            </label>
+            <label>
+              Reason
+              <select [ngModel]="formReason()" (ngModelChange)="formReason.set($event)">
+                <option value="sales_return">Sales Return</option>
+                <option value="rate_difference">Rate Difference</option>
+                <option value="quantity_shortage">Quantity Shortage</option>
+                <option value="quality_claim">Quality Claim</option>
+                <option value="post_sale_discount">Post-Sale Rebate / Discount</option>
+                <option value="tax_correction">GST Tax Correction</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            @if (!editingId()) {
+              <label>
+                Save Action
+                <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
+                  <option value="issued">Issue &amp; Apply Immediately</option>
+                  <option value="draft">Save as Draft</option>
+                </select>
+              </label>
+            }
+            <label>
+              e-Invoice IRN (optional)
+              <input type="text" [ngModel]="formIrn()" (ngModelChange)="formIrn.set($event)" />
+            </label>
+          </div>
+        </div>
+
+        <app-line-items-editor
+          [catalog]="catalog()"
+          [items]="formItems()"
+          [placeOfSupplyCode]="formPlaceCode()"
+          [showFreightPacking]="false"
+          (itemsChange)="formItems.set($event)"
+        />
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Reason Details
+              <textarea [ngModel]="formReasonDetails()" (ngModelChange)="formReasonDetails.set($event)" rows="2"></textarea>
+            </label>
+            <label>
+              Notes
+              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveCreditNote()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Credit Note' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Blurred Detail Drawer -->
+@if (selected(); as cn) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Credit note details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Viewing Credit Note</span>
+            <h2 class="mono">{{ cn.creditNoteNumber }}</h2>
+            <span [class]="pillClass(cn.status)">{{ cn.status }}</span>
+          </div>
+          <p class="muted">{{ cn.customerSnapshot.companyName || cn.customerSnapshot.name }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Linked Invoice</small>
+              <strong class="mono">{{ cn.salesInvoiceNumber || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked Return</small>
+              <strong class="mono">{{ cn.salesReturnNumber || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Date</small>
+              <strong class="tnum">{{ dateFmt(cn.creditNoteDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Applied Amount</small>
+              <strong class="tnum">{{ money(cn.appliedAmount) }}</strong>
+            </div>
+          </div>
+          @if (cn.reasonDetails) {
+            <p class="muted">{{ cn.reasonDetails }}</p>
+          }
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Credit Note Breakdown</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Rate</th>
+                  <th class="num">GST</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of cn.items; track $index) {
+                  <tr>
+                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td class="num">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num">{{ money(item.unitPrice) }}</td>
+                    <td class="num">{{ item.gstRate }}%</td>
+                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="gst-box">
+            <div class="gst-row">
+              <span class="muted">Taxable Credit</span>
+              <span class="tnum">{{ money(cn.totals.taxableTotal) }}</span>
+            </div>
+            <div class="gst-row">
+              <span class="muted">GST Reversal</span>
+              <span class="tnum">{{ money(cn.totals.taxTotal) }}</span>
+            </div>
+            <div class="gst-row grand">
+              <span>Credit Note Total</span>
+              <span class="tnum">{{ money(cn.totals.grandTotal) }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (cn.status !== 'applied') {
+          <button type="button" class="btn danger-ghost" (click)="requestDelete(cn)">Delete</button>
+        }
+        @if (cn.status === 'draft') {
+          <button type="button" class="btn" (click)="openEdit(cn)">Edit</button>
+          <button type="button" class="btn primary" [disabled]="saving()" (click)="applyNote(cn)">
+            Issue &amp; Apply to Invoice
+          </button>
+        }
+        @if (cn.status !== 'cancelled') {
+          <button type="button" class="btn danger" [disabled]="saving()" (click)="cancelNote(cn)">
+            Cancel Note
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Credit Note ' + (deleteTarget()?.creditNoteNumber || '')"
+  [message]="'Remove credit note ' + (deleteTarget()?.creditNoteNumber || '') + '? Applied credit notes must be cancelled first.'"
+  confirmLabel="Delete Credit Note"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
