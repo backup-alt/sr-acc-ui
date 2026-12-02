@@ -1,3 +1,4 @@
+import { CommonModule } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { RouterModule } from '@angular/router';
@@ -6,13 +7,13 @@ import { AppShellComponent } from './app-shell.component';
 describe('AppShellComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [RouterModule.forRoot([])],
+      imports: [CommonModule, RouterModule.forRoot([])],
       declarations: [AppShellComponent],
       providers: [provideHttpClient()],
     }).compileComponents();
   });
 
-  it('renders only the Sales module with all 8 sales categories in the side navigation', () => {
+  it('renders only the Sales module with all 8 sales categories and SVG icons in the side navigation', () => {
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
 
@@ -36,5 +37,6 @@ describe('AppShellComponent', () => {
       'Credit Note',
       'Customers',
     ]);
+    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(8);
   });
 });

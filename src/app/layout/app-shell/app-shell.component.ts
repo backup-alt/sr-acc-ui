@@ -6,21 +6,31 @@ import { filter, finalize } from 'rxjs';
 import { accessError } from '../../services/access-api.service';
 import { SessionService } from '../../services/session.service';
 
+export type SalesNavIcon =
+  | 'quotation'
+  | 'sales-order'
+  | 'work-order'
+  | 'delivery-challan'
+  | 'sales-invoice'
+  | 'sales-return'
+  | 'credit-note'
+  | 'customers';
+
 export interface SalesNavItem {
   route: string;
   label: string;
-  icon: string;
+  icon: SalesNavIcon;
 }
 
 const SALES_NAV_ITEMS: readonly SalesNavItem[] = [
-  { route: '/sales/quotations', label: 'Quotation', icon: '◫' },
-  { route: '/sales/orders', label: 'Sales Order', icon: '▤' },
-  { route: '/sales/work-orders', label: 'Work Order', icon: '⚙' },
-  { route: '/sales/delivery-challans', label: 'Delivery Challan', icon: '⇄' },
-  { route: '/sales/invoices', label: 'Sales Invoice', icon: '₹' },
-  { route: '/sales/returns', label: 'Sales Return', icon: '↩' },
-  { route: '/sales/credit-notes', label: 'Credit Note', icon: '−' },
-  { route: '/sales/customers', label: 'Customers', icon: '◎' },
+  { route: '/sales/quotations', label: 'Quotation', icon: 'quotation' },
+  { route: '/sales/orders', label: 'Sales Order', icon: 'sales-order' },
+  { route: '/sales/work-orders', label: 'Work Order', icon: 'work-order' },
+  { route: '/sales/delivery-challans', label: 'Delivery Challan', icon: 'delivery-challan' },
+  { route: '/sales/invoices', label: 'Sales Invoice', icon: 'sales-invoice' },
+  { route: '/sales/returns', label: 'Sales Return', icon: 'sales-return' },
+  { route: '/sales/credit-notes', label: 'Credit Note', icon: 'credit-note' },
+  { route: '/sales/customers', label: 'Customers', icon: 'customers' },
 ];
 
 @Component({
