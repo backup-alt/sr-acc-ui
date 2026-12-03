@@ -36,8 +36,11 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   });
 }
 
-export function todayIsoDate(): string {
+export function todayIsoDate(offsetDays = 0): string {
   const now = new Date();
+  if (offsetDays) {
+    now.setDate(now.getDate() + offsetDays);
+  }
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');

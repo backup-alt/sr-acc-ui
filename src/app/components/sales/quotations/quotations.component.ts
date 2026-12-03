@@ -46,6 +46,7 @@ export class QuotationsComponent implements OnInit {
   protected readonly editorOpen = signal(false);
   protected readonly revisingId = signal<string | null>(null);
   protected readonly revisingNumber = signal('');
+  protected readonly revisingVersion = signal(1);
   protected readonly formCustomerId = signal('');
   protected readonly formSubject = signal('');
   protected readonly formEnquiryRef = signal('');
@@ -54,7 +55,7 @@ export class QuotationsComponent implements OnInit {
   protected readonly formPlaceCode = signal('33');
   protected readonly formTerms = signal('Payment 30 days net. Prices ex-Chennai plant.');
   protected readonly formNotes = signal('');
-  protected readonly formStatus = signal<'draft' | 'sent' | 'approved'>('sent');
+  protected readonly formStatus = signal<'sent' | 'approved'>('sent');
   protected readonly formFreight = signal(0);
   protected readonly formPacking = signal(0);
   protected readonly formItems = signal<TaxLineItemInput[]>([]);
@@ -66,15 +67,15 @@ export class QuotationsComponent implements OnInit {
   protected readonly lostPromptOpen = signal(false);
   protected readonly lostReason = signal('');
 
-  // Delete Confirmation Modal
+  // Delete & Convert Confirmation Modals
   protected readonly deleteTarget = signal<QuotationRecord | null>(null);
+  protected readonly convertTarget = signal<QuotationRecord | null>(null);
 
   protected readonly statusTabs = computed(() => {
     const rows = this.quotations();
     const count = (s: QuotationStatus) => rows.filter((r) => r.status === s).length;
     return [
       { key: 'all', label: 'All', count: rows.length },
-      { key: 'draft', label: 'Draft', count: count('draft') },
       { key: 'sent', label: 'Sent', count: count('sent') },
       { key: 'revised', label: 'Revised', count: count('revised') },
       { key: 'approved', label: 'Approved', count: count('approved') },
@@ -265,6 +266,7 @@ export class QuotationsComponent implements OnInit {
     event?.stopPropagation();
     this.revisingId.set(q._id);
     this.revisingNumber.set(q.quotationNumber);
+    this.revisingVersion.set(q.currentVersion);
     this.formCustomerId.set(q.customerId);
     this.formPlaceCode.set(q.placeOfSupplyCode || '33');
     this.formSubject.set(q.subject);
@@ -316,6 +318,7 @@ export class QuotationsComponent implements OnInit {
     const revId = this.revisingId();
     const request$ = revId
       ? this.api.reviseQuotation(revId, {
+          expectedVersion: this.revisingVersion(),
           subject: this.formSubject().trim(),
           validUntil: this.formValidUntil() || undefined,
           placeOfSupplyCode: this.formPlaceCode(),
@@ -401,7 +404,7 @@ export class QuotationsComponent implements OnInit {
     this.saving.set(true);
     this.error.set('');
     this.api
-      .updateQuotationStatus(q._id, status, this.lostReason().trim())
+      .updateQuotationStatus(q._id, q.currentVersion, status, this.lostReason().trim())
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.saving.set(false)),
@@ -416,12 +419,18 @@ export class QuotationsComponent implements OnInit {
       });
   }
 
-  protected convertToOrder(q: QuotationRecord): void {
-    if (this.saving()) return;
+  protected requestConvertToOrder(q: QuotationRecord): void {
+    this.convertTarget.set(q);
+  }
+
+  protected confirmConvertToOrder(): void {
+    const q = this.convertTarget();
+    if (!q || this.saving()) return;
     this.saving.set(true);
     this.error.set('');
     this.api
       .convertQuotationToOrder(q._id, {
+        expectedVersion: q.currentVersion,
         orderDate: todayIsoDate(),
         priority: 'normal',
       })
@@ -431,13 +440,17 @@ export class QuotationsComponent implements OnInit {
       )
       .subscribe({
         next: ({ salesOrder }) => {
+          this.convertTarget.set(null);
           this.notice.set(`Converted ${q.quotationNumber} into Sales Order ${salesOrder.orderNumber}.`);
           this.closeDetail();
           void this.router.navigate(['/sales/orders'], {
             queryParams: { highlightId: salesOrder._id },
           });
         },
-        error: (err: unknown) => this.error.set(salesError(err)),
+        error: (err: unknown) => {
+          this.convertTarget.set(null);
+          this.error.set(salesError(err));
+        },
       });
   }
 

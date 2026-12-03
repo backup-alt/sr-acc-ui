@@ -6,12 +6,10 @@ import type {
   CustomerDetailResponse,
   CustomerPayload,
   CustomerRecord,
-  DeliveryChallanRecord,
   QuotationRecord,
   SalesInvoiceRecord,
   SalesOrderRecord,
   SalesReturnRecord,
-  WorkOrderRecord,
 } from '../interface/sales';
 
 export function salesError(error: unknown): string {
@@ -100,8 +98,9 @@ export class SalesApiService {
     return this.http.put<QuotationRecord>(`${this.base}/quotations/${id}/revise`, payload);
   }
 
-  updateQuotationStatus(id: string, status: string, lostReason = '') {
+  updateQuotationStatus(id: string, expectedVersion: number, status: string, lostReason = '') {
     return this.http.patch<QuotationRecord>(`${this.base}/quotations/${id}/status`, {
+      expectedVersion,
       status,
       lostReason,
     });
@@ -144,72 +143,6 @@ export class SalesApiService {
 
   deleteOrder(id: string) {
     return this.http.delete<{ deleted: boolean }>(`${this.base}/orders/${id}`);
-  }
-
-  // ── Work Orders ────────────────────────────────────────────────────────────
-
-  listWorkOrders(query?: { search?: string; status?: string; customerId?: string }) {
-    return this.http.get<WorkOrderRecord[]>(`${this.base}/work-orders`, {
-      params: this.buildParams(query),
-    });
-  }
-
-  getWorkOrder(id: string) {
-    return this.http.get<WorkOrderRecord>(`${this.base}/work-orders/${id}`);
-  }
-
-  createWorkOrder(payload: Record<string, unknown>) {
-    return this.http.post<WorkOrderRecord>(`${this.base}/work-orders`, payload);
-  }
-
-  updateWorkOrder(id: string, payload: Record<string, unknown>) {
-    return this.http.put<WorkOrderRecord>(`${this.base}/work-orders/${id}`, payload);
-  }
-
-  updateWorkOrderStatus(id: string, payload: Record<string, unknown>) {
-    return this.http.patch<WorkOrderRecord>(`${this.base}/work-orders/${id}/status`, payload);
-  }
-
-  updateWorkOrderQc(id: string, qcStatus: string, notes?: string) {
-    return this.http.patch<WorkOrderRecord>(`${this.base}/work-orders/${id}/qc`, {
-      qcStatus,
-      notes,
-    });
-  }
-
-  deleteWorkOrder(id: string) {
-    return this.http.delete<{ deleted: boolean }>(`${this.base}/work-orders/${id}`);
-  }
-
-  // ── Delivery Challans ──────────────────────────────────────────────────────
-
-  listDeliveryChallans(query?: { search?: string; status?: string; customerId?: string }) {
-    return this.http.get<DeliveryChallanRecord[]>(`${this.base}/delivery-challans`, {
-      params: this.buildParams(query),
-    });
-  }
-
-  getDeliveryChallan(id: string) {
-    return this.http.get<DeliveryChallanRecord>(`${this.base}/delivery-challans/${id}`);
-  }
-
-  createDeliveryChallan(payload: Record<string, unknown>) {
-    return this.http.post<DeliveryChallanRecord>(`${this.base}/delivery-challans`, payload);
-  }
-
-  updateDeliveryChallan(id: string, payload: Record<string, unknown>) {
-    return this.http.put<DeliveryChallanRecord>(`${this.base}/delivery-challans/${id}`, payload);
-  }
-
-  updateDeliveryChallanStatus(id: string, payload: Record<string, unknown>) {
-    return this.http.patch<DeliveryChallanRecord>(
-      `${this.base}/delivery-challans/${id}/status`,
-      payload,
-    );
-  }
-
-  deleteDeliveryChallan(id: string) {
-    return this.http.delete<{ deleted: boolean }>(`${this.base}/delivery-challans/${id}`);
   }
 
   // ── Sales Invoices ─────────────────────────────────────────────────────────

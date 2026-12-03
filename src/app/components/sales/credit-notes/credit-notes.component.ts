@@ -1,6 +1,6 @@
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import {
   INDIAN_GST_STATES,
@@ -24,8 +24,10 @@ import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../uti
 })
 export class CreditNotesComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
   protected readonly money = formatMoney;
@@ -46,6 +48,16 @@ export class CreditNotesComponent implements OnInit {
   protected readonly searchTerm = signal('');
   protected readonly selected = signal<CreditNoteRecord | null>(null);
   protected readonly deleteTarget = signal<CreditNoteRecord | null>(null);
+  protected readonly conversionSource = signal<{
+    sourceLabel: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
+  protected readonly transitionBanner = signal<{
+    message: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
@@ -137,7 +149,13 @@ export class CreditNotesComponent implements OnInit {
 
           const fromInvoiceId = this.route.snapshot.queryParamMap.get('fromInvoiceId');
           const fromReturnId = this.route.snapshot.queryParamMap.get('fromReturnId');
-          if ((fromInvoiceId || fromReturnId) && !this.editorOpen()) {
+          if ((fromInvoiceId || fromReturnId) && !this.prefillHandled) {
+            this.prefillHandled = true;
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
             this.openCreate(fromInvoiceId ?? '', fromReturnId ?? '');
           } else if (this.selected()) {
             this.selected.set(creditNotes.find((c) => c._id === this.selected()?._id) ?? null);
@@ -160,9 +178,22 @@ export class CreditNotesComponent implements OnInit {
 
     if (prefillReturnId) {
       this.onReturnPicked(prefillReturnId);
+      const sr = this.returns().find((r) => r._id === prefillReturnId);
+      this.conversionSource.set({
+        sourceLabel: sr ? `Sales Return · ${sr.returnNumber}` : 'Sales Return',
+        backLabel: 'Back to Sales Returns',
+        backRoute: '/sales/returns',
+      });
     } else if (prefillInvoiceId) {
       this.onInvoicePicked(prefillInvoiceId);
+      const inv = this.invoices().find((i) => i._id === prefillInvoiceId);
+      this.conversionSource.set({
+        sourceLabel: inv ? `Sales Invoice · ${inv.invoiceNumber}` : 'Sales Invoice',
+        backLabel: 'Back to Sales Invoices',
+        backRoute: '/sales/invoices',
+      });
     } else {
+      this.conversionSource.set(null);
       const cust = this.customers()[0];
       const cat = this.catalog()[0];
       this.formCustomerId.set(cust?._id ?? '');
@@ -310,13 +341,24 @@ export class CreditNotesComponent implements OnInit {
       )
       .subscribe({
         next: (saved) => {
+          const src = this.conversionSource();
           this.editorOpen.set(false);
           this.editingId.set(null);
-          this.notice.set(
-            editId
-              ? `Updated Credit Note ${saved.creditNoteNumber}.`
-              : `Created Credit Note ${saved.creditNoteNumber} (${saved.status}).`,
-          );
+          this.conversionSource.set(null);
+          if (!editId && src) {
+            this.transitionBanner.set({
+              message: `You are now in Credit Notes — Created ${saved.creditNoteNumber} from ${src.sourceLabel}.`,
+              backLabel: src.backLabel,
+              backRoute: src.backRoute,
+            });
+            this.notice.set('');
+          } else {
+            this.notice.set(
+              editId
+                ? `Updated Credit Note ${saved.creditNoteNumber}.`
+                : `Created Credit Note ${saved.creditNoteNumber} (${saved.status}).`,
+            );
+          }
           this.selected.set(saved);
           this.loadAll();
         },

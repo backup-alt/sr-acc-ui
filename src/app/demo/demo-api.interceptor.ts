@@ -13,6 +13,7 @@ import type {
   WorkOrderRecord,
 } from '../interface/sales';
 import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
+import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
 import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
 
 const db = createDemoDatabase();
@@ -38,7 +39,18 @@ const DEMO_ACCOUNTS: Array<{
         _id: 'role-admin',
         name: 'admin',
         label: 'Administrator',
-        scopes: ['sales:read', 'sales:write'],
+        scopes: [
+          'sales:read',
+          'sales:write',
+          'sales:update',
+          'sales:delete',
+          'purchase:read',
+          'purchase:write',
+          'purchase:update',
+          'purchase:delete',
+          'user:read',
+          'role:read',
+        ],
         s: 'A',
       },
     },
@@ -111,7 +123,10 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     return next(req);
   }
 
-  const path = req.url.split('?')[0];
+  const rawPath = req.url.split('?')[0];
+  const path = rawPath
+    .replace('/api/others/work-orders', '/api/sales/work-orders')
+    .replace('/api/others/delivery-challans', '/api/sales/delivery-challans');
   const method = req.method.toUpperCase();
   const body = (req.body ?? {}) as Record<string, unknown>;
 
@@ -317,7 +332,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
       placeOfSupply: q.placeOfSupply,
       placeOfSupplyCode: q.placeOfSupplyCode,
       priority: 'normal',
-      status: 'confirmed',
+      status: 'in_production',
       items: q.items.map((i) => ({ ...i, producedQty: 0, dispatchedQty: 0, invoicedQty: 0 })),
       totals: q.totals,
       paymentTermsDays: 30,
@@ -365,7 +380,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
       placeOfSupply: resolveStateName(placeCode),
       placeOfSupplyCode: placeCode,
       priority: (body['priority'] as SalesOrderRecord['priority']) || 'normal',
-      status: 'confirmed',
+      status: 'in_production',
       items: calc.items.map((i) => ({ ...i, producedQty: 0, dispatchedQty: 0, invoicedQty: 0 })),
       totals: calc.totals,
       paymentTermsDays: cust.paymentTermsDays,
@@ -586,7 +601,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
       creditedAmount: 0,
       balanceDue: calc.totals.grandTotal,
       payments: [],
-      status: 'issued',
+      status: 'unpaid',
       notes: String(body['notes'] ?? ''),
     };
     db.invoices.unshift(created);
@@ -803,6 +818,15 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     db.creditNotes = db.creditNotes.filter((x) => x._id !== id);
     return ok({ deleted: true });
   }
+
+  const purchaseOrStocks = handlePurchaseAndStocksDemoRoute(path, method, body, db, {
+    ok,
+    fail,
+    nextId,
+    nextCode,
+    actorName: () => readSession()?.name ?? 'Administrator',
+  });
+  if (purchaseOrStocks) return purchaseOrStocks;
 
   return fail(404, `Demo endpoint not implemented: ${method} ${path}`);
 };

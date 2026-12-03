@@ -1,0 +1,532 @@
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { finalize, forkJoin } from 'rxjs';
+import type {
+  PurchaseInvoiceRecord,
+  PurchaseReturnItemInput,
+  PurchaseReturnPayload,
+  PurchaseReturnQcStatus,
+  PurchaseReturnReason,
+  PurchaseReturnRecord,
+  PurchaseReturnStatus,
+  VendorRecord,
+} from '../../../interface/purchase';
+import {
+  INDIAN_GST_STATES,
+  type CatalogItemRecord,
+  type ReturnItemCondition,
+  type TaxLineItemInput,
+} from '../../../interface/sales';
+import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
+import { SalesApiService } from '../../../services/sales-api.service';
+import { hasCompleteBillingLines } from '../../../shared/billing-lines';
+import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+
+interface PendingReturnAction {
+  kind: 'create_debit_note' | 'mark_dispatched' | 'approve_qc' | 'reject_qc';
+  ret: PurchaseReturnRecord;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  flowFrom?: string;
+  flowTo?: string;
+  tone: 'primary' | 'danger';
+}
+
+interface ConversionSource {
+  sourceLabel: string;
+  backLabel: string;
+  backRoute: string;
+}
+
+interface TransitionBanner {
+  message: string;
+  backLabel: string;
+  backRoute: string;
+}
+
+@Component({
+  selector: 'app-purchase-returns',
+  standalone: false,
+  templateUrl: './purchase-returns.component.html',
+  styleUrl: './purchase-returns.component.scss',
+})
+export class PurchaseReturnsComponent implements OnInit {
+  private readonly api = inject(PurchaseApiService);
+  private readonly salesApi = inject(SalesApiService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private prefillHandled = false;
+
+  protected readonly states = INDIAN_GST_STATES;
+  protected readonly money = formatMoney;
+  protected readonly dateFmt = formatDate;
+
+  protected readonly loading = signal(true);
+  protected readonly saving = signal(false);
+  protected readonly error = signal('');
+  protected readonly modalError = signal('');
+  protected readonly notice = signal('');
+  protected readonly conversionSource = signal<ConversionSource | null>(null);
+  protected readonly transitionBanner = signal<TransitionBanner | null>(null);
+
+  protected readonly returns = signal<PurchaseReturnRecord[]>([]);
+  protected readonly vendors = signal<VendorRecord[]>([]);
+  protected readonly invoices = signal<PurchaseInvoiceRecord[]>([]);
+  protected readonly catalog = signal<CatalogItemRecord[]>([]);
+  protected readonly statusFilter = signal('all');
+  protected readonly searchTerm = signal('');
+
+  protected readonly selected = signal<PurchaseReturnRecord | null>(null);
+  protected readonly deleteTarget = signal<PurchaseReturnRecord | null>(null);
+  protected readonly pendingAction = signal<PendingReturnAction | null>(null);
+
+  // Create / Edit Modal
+  protected readonly editorOpen = signal(false);
+  protected readonly editingId = signal<string | null>(null);
+  protected readonly editingNumber = signal('');
+  protected readonly formInvoiceId = signal('');
+  protected readonly formVendorId = signal('');
+  protected readonly formReturnDate = signal(todayIsoDate());
+  protected readonly formPlaceCode = signal('33');
+  protected readonly formReason = signal<PurchaseReturnReason>('quality_off_spec');
+  protected readonly formReasonDetails = signal('');
+  protected readonly formQcStatus = signal<PurchaseReturnQcStatus>('pending');
+  protected readonly formFreight = signal(0);
+  protected readonly formPacking = signal(0);
+  protected readonly formNotes = signal('');
+  protected readonly formItems = signal<TaxLineItemInput[]>([]);
+  protected readonly itemMeta = signal<Array<{ batchNumber: string; condition: ReturnItemCondition }>>([]);
+
+  protected readonly statusTabs = computed(() => {
+    const rows = this.returns();
+    const count = (s: PurchaseReturnStatus) => rows.filter((r) => r.status === s).length;
+    return [
+      { key: 'all', label: 'All', count: rows.length },
+      { key: 'initiated', label: 'Initiated', count: count('initiated') },
+      { key: 'dispatched', label: 'Dispatched', count: count('dispatched') },
+      { key: 'debited', label: 'Debited', count: count('debited') },
+      { key: 'closed', label: 'Closed', count: count('closed') },
+      { key: 'rejected', label: 'Rejected', count: count('rejected') },
+    ];
+  });
+
+  protected readonly filtered = computed(() => {
+    const st = this.statusFilter();
+    const q = this.searchTerm().trim().toLowerCase();
+    return this.returns().filter((r) => {
+      if (st !== 'all' && r.status !== st) return false;
+      if (!q) return true;
+      return (
+        r.returnNumber.toLowerCase().includes(q) ||
+        r.vendorSnapshot.name.toLowerCase().includes(q) ||
+        (r.purchaseInvoiceNumber || '').toLowerCase().includes(q) ||
+        (r.debitNoteNumber || '').toLowerCase().includes(q)
+      );
+    });
+  });
+
+  protected readonly kpis = computed(() => {
+    const rows = this.returns();
+    const totalValue = rows.reduce((s, r) => s + r.totals.grandTotal, 0);
+    const pendingQc = rows.filter((r) => r.qcStatus === 'pending').length;
+    const readyDebit = rows.filter((r) => !r.debitNoteId && r.status !== 'rejected').length;
+    const debited = rows.filter((r) => r.status === 'debited').length;
+    return { totalValue, pendingQc, readyDebit, debited };
+  });
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.deleteTarget() || this.pendingAction()) return;
+    if (this.editorOpen() && !this.saving()) {
+      this.editorOpen.set(false);
+    } else if (this.selected()) {
+      this.selected.set(null);
+    }
+  }
+
+  ngOnInit(): void {
+    this.loadAll();
+  }
+
+  protected loadAll(): void {
+    this.loading.set(true);
+    this.error.set('');
+    forkJoin({
+      returns: this.api.listPurchaseReturns(),
+      vendors: this.api.listVendors({ status: 'active' }),
+      invoices: this.api.listPurchaseInvoices(),
+      catalog: this.salesApi.listCatalog(),
+    })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe({
+        next: ({ returns, vendors, invoices, catalog }) => {
+          this.returns.set(returns);
+          this.vendors.set(vendors);
+          this.invoices.set(invoices);
+          this.catalog.set(catalog);
+
+          const fromInvoiceId = this.route.snapshot.queryParamMap.get('fromInvoiceId');
+          if (fromInvoiceId && !this.prefillHandled) {
+            this.prefillHandled = true;
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
+            this.openCreate(fromInvoiceId);
+          } else if (this.selected()) {
+            this.selected.set(returns.find((r) => r._id === this.selected()?._id) ?? null);
+          }
+        },
+        error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected openCreate(fromInvoiceId = ''): void {
+    this.editingId.set(null);
+    this.editingNumber.set('');
+    this.modalError.set('');
+    this.conversionSource.set(null);
+    this.formReturnDate.set(todayIsoDate());
+    this.formReason.set('quality_off_spec');
+    this.formReasonDetails.set('');
+    this.formQcStatus.set('pending');
+    this.formFreight.set(0);
+    this.formPacking.set(0);
+    this.formNotes.set('');
+
+    if (fromInvoiceId) {
+      const inv = this.invoices().find((i) => i._id === fromInvoiceId);
+      if (inv) {
+        this.formInvoiceId.set(inv._id);
+        this.formVendorId.set(inv.vendorId);
+        this.formPlaceCode.set(inv.placeOfSupplyCode);
+        this.formItems.set(
+          inv.items.map((item) => ({
+            catalogItemId: item.catalogItemId,
+            sku: item.sku,
+            itemName: item.itemName,
+            description: item.description,
+            hsnCode: item.hsnCode,
+            unit: item.unit,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            discountPercent: item.discountPercent,
+            gstRate: item.gstRate,
+          })),
+        );
+        this.itemMeta.set(inv.items.map(() => ({ batchNumber: '', condition: 'off_spec' as ReturnItemCondition })));
+        this.conversionSource.set({
+          sourceLabel: `Bill ${inv.invoiceNumber}`,
+          backLabel: 'Back to Purchase Invoices',
+          backRoute: '/purchase/invoices',
+        });
+        this.editorOpen.set(true);
+        return;
+      }
+    }
+
+    const v = this.vendors()[0];
+    this.formInvoiceId.set('');
+    this.formVendorId.set(v?._id ?? '');
+    this.formPlaceCode.set(v?.billingAddress.stateCode || '33');
+    this.formItems.set([
+      {
+        sku: '',
+        itemName: '',
+        description: '',
+        hsnCode: '29103000',
+        unit: 'kg',
+        quantity: 10,
+        unitPrice: 0,
+        discountPercent: 0,
+        gstRate: 18,
+      },
+    ]);
+    this.itemMeta.set([{ batchNumber: '', condition: 'off_spec' }]);
+    this.editorOpen.set(true);
+  }
+
+  protected openEdit(r: PurchaseReturnRecord): void {
+    this.editingId.set(r._id);
+    this.editingNumber.set(r.returnNumber);
+    this.modalError.set('');
+    this.conversionSource.set(null);
+    this.formInvoiceId.set(r.purchaseInvoiceId || '');
+    this.formVendorId.set(r.vendorId);
+    this.formReturnDate.set(r.returnDate.slice(0, 10));
+    this.formPlaceCode.set(r.placeOfSupplyCode);
+    this.formReason.set(r.reason);
+    this.formReasonDetails.set(r.reasonDetails || '');
+    this.formQcStatus.set(r.qcStatus);
+    this.formFreight.set(r.totals.freightCharges);
+    this.formPacking.set(r.totals.packingCharges);
+    this.formNotes.set(r.notes || '');
+    this.formItems.set(
+      r.items.map((item) => ({
+        catalogItemId: item.catalogItemId,
+        sku: item.sku,
+        itemName: item.itemName,
+        description: item.description,
+        hsnCode: item.hsnCode,
+        unit: item.unit,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        discountPercent: item.discountPercent,
+        gstRate: item.gstRate,
+      })),
+    );
+    this.itemMeta.set(
+      r.items.map((item) => ({ batchNumber: item.batchNumber || '', condition: item.condition })),
+    );
+    this.editorOpen.set(true);
+  }
+
+  protected onItemsChange(items: TaxLineItemInput[]): void {
+    this.formItems.set(items);
+    const current = this.itemMeta();
+    this.itemMeta.set(
+      items.map((_, idx) => current[idx] ?? { batchNumber: '', condition: 'off_spec' as ReturnItemCondition }),
+    );
+  }
+
+  protected updateItemBatch(index: number, batchNumber: string): void {
+    this.itemMeta.update((rows) =>
+      rows.map((r, i) => (i === index ? { ...r, batchNumber } : r)),
+    );
+  }
+
+  protected updateItemCondition(index: number, condition: ReturnItemCondition): void {
+    this.itemMeta.update((rows) =>
+      rows.map((r, i) => (i === index ? { ...r, condition } : r)),
+    );
+  }
+
+  protected onInvoicePicked(invoiceId: string): void {
+    this.formInvoiceId.set(invoiceId);
+    if (!invoiceId) return;
+    const inv = this.invoices().find((i) => i._id === invoiceId);
+    if (!inv) return;
+    this.formVendorId.set(inv.vendorId);
+    this.formPlaceCode.set(inv.placeOfSupplyCode);
+    this.onItemsChange(
+      inv.items.map((item) => ({
+        catalogItemId: item.catalogItemId,
+        sku: item.sku,
+        itemName: item.itemName,
+        description: item.description,
+        hsnCode: item.hsnCode,
+        unit: item.unit,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        discountPercent: item.discountPercent,
+        gstRate: item.gstRate,
+      })),
+    );
+  }
+
+  protected onVendorChange(vendorId: string): void {
+    this.formVendorId.set(vendorId);
+    const v = this.vendors().find((row) => row._id === vendorId);
+    if (v) {
+      this.formPlaceCode.set(v.billingAddress.stateCode || '33');
+    }
+  }
+
+  protected saveReturn(): void {
+    const id = this.editingId();
+    const vendorId = this.formVendorId();
+    if (!id && !vendorId) {
+      this.modalError.set('Select a vendor before saving the purchase return.');
+      return;
+    }
+    if (!hasCompleteBillingLines(this.formItems())) {
+      this.modalError.set('Every line item requires an item name, positive quantity, and positive rate.');
+      return;
+    }
+
+    const meta = this.itemMeta();
+    const items: PurchaseReturnItemInput[] = this.formItems().map((item, idx) => ({
+      ...item,
+      batchNumber: (meta[idx]?.batchNumber || '').trim(),
+      condition: meta[idx]?.condition ?? 'off_spec',
+    }));
+    const state = this.states.find((s) => s.code === this.formPlaceCode())?.name || 'Tamil Nadu';
+    const payload: PurchaseReturnPayload = {
+      purchaseInvoiceId: this.formInvoiceId() || undefined,
+      vendorId,
+      returnDate: this.formReturnDate(),
+      placeOfSupplyCode: this.formPlaceCode(),
+      placeOfSupply: state,
+      reason: this.formReason(),
+      reasonDetails: this.formReasonDetails().trim(),
+      qcStatus: this.formQcStatus(),
+      items,
+      freightCharges: Number(this.formFreight()) || 0,
+      packingCharges: Number(this.formPacking()) || 0,
+      notes: this.formNotes().trim(),
+    };
+
+    this.saving.set(true);
+    this.modalError.set('');
+    const source = this.conversionSource();
+    const req$ = id
+      ? this.api.updatePurchaseReturn(id, {
+          returnDate: payload.returnDate,
+          placeOfSupplyCode: payload.placeOfSupplyCode,
+          placeOfSupply: payload.placeOfSupply,
+          reason: payload.reason,
+          reasonDetails: payload.reasonDetails,
+          qcStatus: payload.qcStatus,
+          items: payload.items,
+          freightCharges: payload.freightCharges,
+          packingCharges: payload.packingCharges,
+          notes: payload.notes,
+        })
+      : this.api.createPurchaseReturn(payload);
+    req$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (saved) => {
+          this.editorOpen.set(false);
+          this.conversionSource.set(null);
+          if (!id && source) {
+            this.transitionBanner.set({
+              message: `Created Purchase Return ${saved.returnNumber} from ${source.sourceLabel}. You are now viewing Purchase Returns.`,
+              backLabel: source.backLabel,
+              backRoute: source.backRoute,
+            });
+          } else {
+            this.notice.set(`Purchase Return ${saved.returnNumber} saved.`);
+          }
+          this.loadAll();
+        },
+        error: (err: unknown) => this.modalError.set(purchaseError(err)),
+      });
+  }
+
+  protected requestDispatch(ret: PurchaseReturnRecord): void {
+    this.pendingAction.set({
+      kind: 'mark_dispatched',
+      ret,
+      title: `Dispatch Return ${ret.returnNumber}?`,
+      message: `Confirm physical return dispatch of ${ret.returnNumber} back to ${ret.vendorSnapshot.name}?`,
+      confirmLabel: 'Mark Dispatched',
+      tone: 'primary',
+    });
+  }
+
+  protected requestApproveQc(ret: PurchaseReturnRecord): void {
+    this.pendingAction.set({
+      kind: 'approve_qc',
+      ret,
+      title: `Approve QC Return ${ret.returnNumber}?`,
+      message: `Confirm QC approval for ${ret.returnNumber} so a Debit Note can be issued to vendor.`,
+      confirmLabel: 'Approve QC',
+      tone: 'primary',
+    });
+  }
+
+  protected requestIssueDebitNote(ret: PurchaseReturnRecord): void {
+    this.pendingAction.set({
+      kind: 'create_debit_note',
+      ret,
+      title: `Issue Debit Note from ${ret.returnNumber}?`,
+      message: `Are you sure you want to issue a Debit Note for ${ret.returnNumber} (${this.money(ret.totals.grandTotal)})? You will move to Debit Notes with prefilled items.`,
+      confirmLabel: 'Proceed to Debit Note',
+      flowFrom: `Return ${ret.returnNumber}`,
+      flowTo: 'Debit Notes',
+      tone: 'primary',
+    });
+  }
+
+  protected confirmPendingAction(): void {
+    const action = this.pendingAction();
+    if (!action) return;
+    if (action.kind === 'create_debit_note') {
+      const id = action.ret._id;
+      this.pendingAction.set(null);
+      this.selected.set(null);
+      void this.router.navigate(['/purchase/debit-notes'], { queryParams: { fromReturnId: id } });
+      return;
+    }
+    const patch =
+      action.kind === 'mark_dispatched'
+        ? { status: 'dispatched' as const }
+        : action.kind === 'approve_qc'
+          ? { qcStatus: 'approved_return' as const }
+          : { qcStatus: 'rejected' as const, status: 'rejected' as const };
+    this.saving.set(true);
+    this.api
+      .updatePurchaseReturnStatus(action.ret._id, patch)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.saving.set(false);
+          this.pendingAction.set(null);
+        }),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.notice.set(`Purchase Return ${updated.returnNumber} updated.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected confirmDelete(): void {
+    const target = this.deleteTarget();
+    if (!target) return;
+    this.saving.set(true);
+    this.api
+      .deletePurchaseReturn(target._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.saving.set(false);
+          this.deleteTarget.set(null);
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.notice.set(`Purchase Return ${target.returnNumber} deleted.`);
+          if (this.selected()?._id === target._id) this.selected.set(null);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected pillClass(status: string): string {
+    if (status === 'debited' || status === 'approved_return' || status === 'closed') return 'pill green';
+    if (status === 'dispatched') return 'pill blue';
+    if (status === 'initiated' || status === 'pending') return 'pill amber';
+    if (status === 'rejected') return 'pill red';
+    return 'pill neutral';
+  }
+
+  protected exportCsv(): void {
+    const headers = ['Return #', 'Vendor', 'Invoice #', 'Return Date', 'Reason', 'QC', 'Total', 'Status'];
+    const rows = this.filtered().map((r) => [
+      r.returnNumber,
+      r.vendorSnapshot.name,
+      r.purchaseInvoiceNumber || 'Direct',
+      this.dateFmt(r.returnDate),
+      r.reason,
+      r.qcStatus,
+      r.totals.grandTotal,
+      r.status,
+    ]);
+    downloadCsv(`purchase-returns-${todayIsoDate()}.csv`, headers, rows);
+  }
+}

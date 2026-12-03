@@ -10,6 +10,7 @@ import type {
   DeliveryChallanStatus,
   SalesOrderRecord,
 } from '../../../interface/sales';
+import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
@@ -35,9 +36,11 @@ interface ChallanLineForm {
 })
 export class DeliveryChallansComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  private readonly othersApi = inject(OthersApiService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private prefillHandled = false;
 
   protected readonly dateFmt = formatDate;
   protected readonly money = formatMoney;
@@ -56,6 +59,17 @@ export class DeliveryChallansComponent implements OnInit {
   protected readonly searchTerm = signal('');
   protected readonly selected = signal<DeliveryChallanRecord | null>(null);
   protected readonly deleteTarget = signal<DeliveryChallanRecord | null>(null);
+  protected readonly invoiceTarget = signal<DeliveryChallanRecord | null>(null);
+  protected readonly conversionSource = signal<{
+    sourceLabel: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
+  protected readonly transitionBanner = signal<{
+    message: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
@@ -142,7 +156,7 @@ export class DeliveryChallansComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
     forkJoin({
-      challans: this.api.listDeliveryChallans(),
+      challans: this.othersApi.listDeliveryChallans(),
       customers: this.api.listCustomers({ status: 'active' }),
       orders: this.api.listOrders(),
       catalog: this.api.listCatalog(),
@@ -159,7 +173,13 @@ export class DeliveryChallansComponent implements OnInit {
           this.catalog.set(catalog);
 
           const fromOrderId = this.route.snapshot.queryParamMap.get('fromOrderId');
-          if (fromOrderId && !this.editorOpen()) {
+          if (fromOrderId && !this.prefillHandled) {
+            this.prefillHandled = true;
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
             this.openCreate(fromOrderId);
           } else if (this.selected()) {
             this.selected.set(challans.find((c) => c._id === this.selected()?._id) ?? null);
@@ -190,7 +210,14 @@ export class DeliveryChallansComponent implements OnInit {
 
     if (prefillOrderId) {
       this.onOrderPicked(prefillOrderId);
+      const so = this.orders().find((o) => o._id === prefillOrderId);
+      this.conversionSource.set({
+        sourceLabel: so ? `Sales Order · ${so.orderNumber}` : 'Sales Order',
+        backLabel: 'Back to Sales Orders',
+        backRoute: '/sales/orders',
+      });
     } else {
+      this.conversionSource.set(null);
       const cust = this.customers()[0];
       const cat = this.catalog()[0];
       this.formCustomerId.set(cust?._id ?? '');
@@ -339,8 +366,8 @@ export class DeliveryChallansComponent implements OnInit {
     };
 
     const req$ = editId
-      ? this.api.updateDeliveryChallan(editId, payload)
-      : this.api.createDeliveryChallan({
+      ? this.othersApi.updateDeliveryChallan(editId, payload)
+      : this.othersApi.createDeliveryChallan({
           ...payload,
           salesOrderId: this.formSalesOrderId() || undefined,
           customerId: this.formCustomerId(),
@@ -355,13 +382,24 @@ export class DeliveryChallansComponent implements OnInit {
       )
       .subscribe({
         next: (saved) => {
+          const src = this.conversionSource();
           this.editorOpen.set(false);
           this.editingId.set(null);
-          this.notice.set(
-            editId
-              ? `Updated Delivery Challan ${saved.challanNumber}.`
-              : `Dispatched Delivery Challan ${saved.challanNumber}.`,
-          );
+          this.conversionSource.set(null);
+          if (!editId && src) {
+            this.transitionBanner.set({
+              message: `You are now in Delivery Challans — Issued ${saved.challanNumber} from ${src.sourceLabel}.`,
+              backLabel: src.backLabel,
+              backRoute: src.backRoute,
+            });
+            this.notice.set('');
+          } else {
+            this.notice.set(
+              editId
+                ? `Updated Delivery Challan ${saved.challanNumber}.`
+                : `Dispatched Delivery Challan ${saved.challanNumber}.`,
+            );
+          }
           this.selected.set(saved);
           this.loadAll();
         },
@@ -371,7 +409,7 @@ export class DeliveryChallansComponent implements OnInit {
 
   protected updateStatus(dc: DeliveryChallanRecord, status: DeliveryChallanStatus): void {
     this.saving.set(true);
-    this.api
+    this.othersApi
       .updateDeliveryChallanStatus(dc._id, {
         status,
         deliveredDate: status === 'delivered' ? todayIsoDate() : undefined,
@@ -399,7 +437,7 @@ export class DeliveryChallansComponent implements OnInit {
     if (!target || this.saving()) return;
     this.saving.set(true);
     this.error.set('');
-    this.api
+    this.othersApi
       .deleteDeliveryChallan(target._id)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -419,7 +457,15 @@ export class DeliveryChallansComponent implements OnInit {
       });
   }
 
-  protected convertToInvoice(dc: DeliveryChallanRecord): void {
+  protected requestConvertToInvoice(dc: DeliveryChallanRecord): void {
+    this.invoiceTarget.set(dc);
+  }
+
+  protected confirmConvertToInvoice(): void {
+    const dc = this.invoiceTarget();
+    if (!dc) return;
+    this.invoiceTarget.set(null);
+    this.selected.set(null);
     void this.router.navigate(['/sales/invoices'], { queryParams: { fromChallanId: dc._id } });
   }
 

@@ -1,7 +1,7 @@
 import { Component, computed, EventEmitter, Input, Output, signal } from '@angular/core';
-import type { CatalogItemRecord, TaxLineItemInput } from '../../../../interface/sales';
-import { computeGstPreview } from '../../../../utils/gst';
-import { formatMoney } from '../../../../utils/format';
+import type { CatalogItemRecord, TaxLineItemInput } from '../../interface/sales';
+import { computeGstPreview } from '../../utils/gst';
+import { formatMoney } from '../../utils/format';
 
 export interface LineItemsEditorValue {
   items: TaxLineItemInput[];
@@ -23,6 +23,7 @@ export class LineItemsEditorComponent {
 
   @Input() catalog: readonly CatalogItemRecord[] = [];
   @Input() showFreightPacking = true;
+  @Input() blankNewLines = false;
 
   @Input()
   set items(value: readonly TaxLineItemInput[] | null | undefined) {
@@ -62,6 +63,8 @@ export class LineItemsEditorComponent {
   );
 
   protected readonly money = formatMoney;
+  protected readonly blankRate = Number.NaN;
+  protected readonly hasRate = Number.isFinite;
 
   protected pickCatalog(index: number, catalogId: string): void {
     const next = this.itemsSig().map((item) => ({ ...item }));
@@ -69,6 +72,11 @@ export class LineItemsEditorComponent {
     if (!target) return;
 
     if (!catalogId) {
+      if (this.blankNewLines) {
+        target.sku = '';
+        target.itemName = '';
+        target.unitPrice = Number.NaN;
+      }
       target.catalogItemId = undefined;
       this.emitItems(next);
       return;
@@ -101,7 +109,7 @@ export class LineItemsEditorComponent {
   }
 
   protected addLine(): void {
-    const first = this.catalog[0];
+    const first = this.blankNewLines ? undefined : this.catalog[0];
     const next: TaxLineItemInput[] = [
       ...this.itemsSig(),
       {
@@ -111,8 +119,8 @@ export class LineItemsEditorComponent {
         description: '',
         hsnCode: first?.hsnCode ?? '39073010',
         unit: first?.unit ?? 'kg',
-        quantity: 100,
-        unitPrice: first?.defaultPrice ?? 0,
+        quantity: this.blankNewLines ? 0 : 100,
+        unitPrice: this.blankNewLines ? Number.NaN : (first?.defaultPrice ?? 0),
         discountPercent: 0,
         gstRate: first?.gstRate ?? 18,
       },
@@ -121,7 +129,7 @@ export class LineItemsEditorComponent {
   }
 
   protected removeLine(index: number): void {
-    if (this.itemsSig().length <= 1) return;
+    if (this.itemsSig().length <= 1 && !this.blankNewLines) return;
     const next = this.itemsSig().filter((_, idx) => idx !== index);
     this.emitItems(next);
   }

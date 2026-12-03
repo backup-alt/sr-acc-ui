@@ -1,3 +1,11 @@
+import type { StockItemRecord } from '../interface/others';
+import type {
+  DebitNoteRecord,
+  PurchaseInvoiceRecord,
+  PurchaseOrderRecord,
+  PurchaseReturnRecord,
+  VendorRecord,
+} from '../interface/purchase';
 import type {
   CatalogItemRecord,
   CreditNoteRecord,
@@ -11,6 +19,7 @@ import type {
   WorkOrderRecord,
 } from '../interface/sales';
 import { computeGstPreview, resolveStateName } from '../utils/gst';
+import { createPurchaseAndStocksSeed } from './demo-purchase-stocks-seed';
 
 function isoDaysOffset(days: number): string {
   const d = new Date();
@@ -49,6 +58,12 @@ export interface DemoDatabase {
   invoices: SalesInvoiceRecord[];
   returns: SalesReturnRecord[];
   creditNotes: CreditNoteRecord[];
+  vendors: VendorRecord[];
+  purchaseOrders: PurchaseOrderRecord[];
+  purchaseInvoices: PurchaseInvoiceRecord[];
+  purchaseReturns: PurchaseReturnRecord[];
+  debitNotes: DebitNoteRecord[];
+  stocks: StockItemRecord[];
   counters: Record<string, number>;
 }
 
@@ -568,7 +583,7 @@ export function createDemoDatabase(): DemoDatabase {
       placeOfSupplyCode: '29',
       currentVersion: 1,
       isRevised: false,
-      status: 'draft',
+      status: 'sent',
       lostReason: '',
       items: qt3Calc.items,
       totals: qt3Calc.totals,
@@ -696,7 +711,7 @@ export function createDemoDatabase(): DemoDatabase {
       placeOfSupply: 'Maharashtra',
       placeOfSupplyCode: '27',
       priority: 'urgent',
-      status: 'partially_dispatched',
+      status: 'dispatched',
       items: [
         { ...soDeccanCalc.items[0], producedQty: 6000, dispatchedQty: 6000, invoicedQty: 6000 },
         { ...soDeccanCalc.items[1], producedQty: 0, dispatchedQty: 0, invoicedQty: 0 },
@@ -1219,6 +1234,8 @@ export function createDemoDatabase(): DemoDatabase {
     },
   ];
 
+  const purchaseAndStocks = createPurchaseAndStocksSeed();
+
   return {
     catalog,
     customers,
@@ -1229,6 +1246,7 @@ export function createDemoDatabase(): DemoDatabase {
     invoices,
     returns,
     creditNotes,
+    ...purchaseAndStocks,
     counters: {
       CUST: 4,
       QT: 3,
@@ -1239,6 +1257,11 @@ export function createDemoDatabase(): DemoDatabase {
       INV: 3,
       SR: 1,
       CN: 2,
+      VEND: 3,
+      PO: 3,
+      PI: 3,
+      PR: 2,
+      DN: 2,
     },
   };
 }

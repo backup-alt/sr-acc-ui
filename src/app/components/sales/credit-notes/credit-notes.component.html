@@ -13,6 +13,18 @@
   </div>
 </div>
 
+@if (transitionBanner(); as tb) {
+  <div class="transition-banner" role="status">
+    <div class="transition-banner-main">
+      <span class="pill green">Credit Notes</span>
+      <span>{{ tb.message }}</span>
+    </div>
+    <div class="transition-banner-actions">
+      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
+    </div>
+  </div>
+}
 @if (error()) {
   <p class="notice error" role="alert">{{ error() }}</p>
 }
@@ -139,6 +151,19 @@
       </div>
 
       <div class="sales-modal-body">
+        @if (!editingId() && conversionSource(); as src) {
+          <div class="conversion-banner" role="status">
+            <div class="conversion-banner-copy">
+              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+                <span class="flow-chip">{{ src.sourceLabel }}</span>
+                <span class="flow-arrow" aria-hidden="true">→</span>
+                <span class="flow-chip target">New Credit Note</span>
+              </div>
+              <p>You are now in <strong>Credit Notes</strong>. Review the prefilled items and save to issue a new credit note.</p>
+            </div>
+            <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
+          </div>
+        }
         <div class="modal-card-section">
           <div class="form-grid">
             @if (!editingId()) {

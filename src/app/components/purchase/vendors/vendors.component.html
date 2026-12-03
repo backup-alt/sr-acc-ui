@@ -1,0 +1,562 @@
+<div class="page-header">
+  <div>
+    <h1>Vendors</h1>
+    <p class="subtitle">
+      Supplier master with GSTIN validation, state codes, payment terms, bank details, and payable exposure.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Add Vendor
+    </button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total Vendors</div>
+    <div class="stat-value">{{ kpis().total }}</div>
+    <div class="stat-hint">{{ kpis().active }} active suppliers</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total Billed</div>
+    <div class="stat-value">{{ money(kpis().totalBilled) }}</div>
+    <div class="stat-hint">Cumulative supplier purchases</div>
+  </div>
+  <div class="stat-card negative">
+    <div class="stat-label">Outstanding Payable</div>
+    <div class="stat-value">{{ money(kpis().totalPayable) }}</div>
+    <div class="stat-hint">Across open vendor bills</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Total Vendor Credit</div>
+    <div class="stat-value">{{ money(kpis().totalLimit) }}</div>
+    <div class="stat-hint">Sanctioned trade credit pool</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search code, vendor, GSTIN, city…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No vendors match the current filter</h3>
+      <p>Onboard raw material, drum packaging, or transporter suppliers to start raising Purchase Orders.</p>
+      <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+        + Add Vendor
+      </button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Vendor / Company</th>
+            <th>Category</th>
+            <th>GSTIN &amp; State</th>
+            <th class="num">Payable</th>
+            <th class="num">Credit Limit</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (v of filtered(); track v._id) {
+            <tr class="clickable-row" (click)="openDetail(v)">
+              <td class="mono">{{ v.vendorCode }}</td>
+              <td>
+                <strong>{{ v.name }}</strong>
+                <div class="muted">{{ v.contactPerson || '—' }} · {{ v.phone }}</div>
+              </td>
+              <td>{{ typeLabel(v.vendorType) }}</td>
+              <td>
+                <div class="mono">{{ v.gstin || 'Unregistered' }}</div>
+                <div class="muted">{{ v.billingAddress.city }}, {{ v.billingAddress.state }} ({{ v.billingAddress.stateCode }})</div>
+              </td>
+              <td class="num">
+                <strong>{{ money(v.outstandingPayable) }}</strong>
+                <div class="muted">{{ v.openOrdersCount }} open PO</div>
+              </td>
+              <td class="num">
+                {{ money(v.creditLimit) }}
+                <div class="muted">{{ v.creditUtilizationPercent }}% used</div>
+              </td>
+              <td><span [class]="pillClass(v.status)">{{ v.status.replace('_', ' ') }}</span></td>
+              <td class="num" (click)="$event.stopPropagation()">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="openDetail(v)">View</button>
+                  <button *purchaseScope="'update'" type="button" class="btn sm" (click)="openEdit(v)">Edit</button>
+                  <button *purchaseScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(v)">Delete</button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- 4-Step Wizard Create / Edit Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing Vendor ' + editingCode() : 'New Vendor Wizard' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Vendor Profile' : 'Onboard Supplier / Vendor' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="wizard-stepper" role="tablist" aria-label="Vendor onboarding steps">
+          @for (s of wizardSteps; track s.step) {
+            <button
+              type="button"
+              class="wizard-step"
+              [class.active]="currentStep() === s.step"
+              [class.completed]="currentStep() > s.step"
+              (click)="goToStep(s.step)"
+            >
+              <span class="step-index">{{ currentStep() > s.step ? '✓' : s.step }}</span>
+              <span class="step-meta">
+                <strong>{{ s.label }}</strong>
+                <small>{{ s.subtitle }}</small>
+              </span>
+            </button>
+          }
+        </div>
+
+        @if (stepError()) {
+          <p class="notice error" role="alert">{{ stepError() }}</p>
+        }
+
+        @if (currentStep() === 1) {
+          <div class="modal-card-section">
+            <div class="section-caption">Step 1 · Basic Identity &amp; Contact</div>
+            <div class="form-grid">
+              <label>
+                Vendor Display Name *
+                <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="e.g. Manali Petrochemicals" />
+              </label>
+              <label>
+                Legal / Company Name
+                <input type="text" [ngModel]="formCompany()" (ngModelChange)="formCompany.set($event)" placeholder="Registered entity name" />
+              </label>
+              <label>
+                Supplier Category
+                <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
+                  <option value="raw_material">Raw Material</option>
+                  <option value="packaging">Packaging &amp; Drums</option>
+                  <option value="transporter">Transporter / Logistics</option>
+                  <option value="service">Services / Job Work</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label>
+                Primary Contact Person
+                <input type="text" [ngModel]="formContact()" (ngModelChange)="formContact.set($event)" />
+              </label>
+              <label>
+                Primary Phone *
+                <input type="text" [ngModel]="formPhone()" (ngModelChange)="formPhone.set($event)" placeholder="10-digit mobile or landline" />
+              </label>
+              <label>
+                Alternate Phone
+                <input type="text" [ngModel]="formAltPhone()" (ngModelChange)="formAltPhone.set($event)" />
+              </label>
+              <label>
+                Email Address
+                <input type="email" [ngModel]="formEmail()" (ngModelChange)="formEmail.set($event)" />
+              </label>
+            </div>
+          </div>
+        }
+
+        @if (currentStep() === 2) {
+          <div class="modal-card-section">
+            <div class="section-caption">Step 2 · Tax Registration &amp; Account Status</div>
+            <div class="form-grid">
+              <label>
+                GST Treatment
+                <select [ngModel]="formGstTreatment()" (ngModelChange)="formGstTreatment.set($event)">
+                  <option value="registered">Registered Business (Regular)</option>
+                  <option value="composition">Composition Scheme</option>
+                  <option value="unregistered">Unregistered</option>
+                  <option value="import">Import / Overseas</option>
+                </select>
+              </label>
+              <label>
+                GSTIN (auto-fills PAN &amp; State)
+                <input
+                  type="text"
+                  maxlength="15"
+                  class="mono"
+                  [ngModel]="formGstin()"
+                  (ngModelChange)="onGstinInput($event)"
+                  placeholder="33AAACM1234A1Z5"
+                />
+              </label>
+              <label>
+                PAN
+                <input
+                  type="text"
+                  maxlength="10"
+                  class="mono"
+                  [ngModel]="formPan()"
+                  (ngModelChange)="formPan.set($event.toUpperCase())"
+                  placeholder="AAACM1234A"
+                />
+              </label>
+              <label>
+                Account Status
+                <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
+                  <option value="active">Active</option>
+                  <option value="on_hold">On Hold</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        }
+
+        @if (currentStep() === 3) {
+          <div class="modal-card-section">
+            <div class="section-caption">Step 3 · Billing &amp; Dispatch Warehouse Addresses</div>
+            <div class="form-grid">
+              <label>
+                Billing Address Line 1
+                <input type="text" [ngModel]="formBillLine1()" (ngModelChange)="formBillLine1.set($event)" />
+              </label>
+              <label>
+                Billing Address Line 2
+                <input type="text" [ngModel]="formBillLine2()" (ngModelChange)="formBillLine2.set($event)" />
+              </label>
+              <label>
+                City
+                <input type="text" [ngModel]="formBillCity()" (ngModelChange)="formBillCity.set($event)" />
+              </label>
+              <label>
+                Billing State
+                <select [ngModel]="formBillStateCode()" (ngModelChange)="formBillStateCode.set($event)">
+                  @for (s of states; track s.code) {
+                    <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Pincode
+                <input type="text" [ngModel]="formBillPin()" (ngModelChange)="formBillPin.set($event)" />
+              </label>
+            </div>
+
+            <label class="same-check">
+              <input
+                type="checkbox"
+                [ngModel]="formSameWarehouse()"
+                (ngModelChange)="formSameWarehouse.set($event)"
+              />
+              <span>Dispatch warehouse address same as billing address</span>
+            </label>
+
+            @if (!formSameWarehouse()) {
+              <div class="form-grid" style="margin-top: 12px;">
+                <label>
+                  Warehouse Address Line 1
+                  <input type="text" [ngModel]="formWareLine1()" (ngModelChange)="formWareLine1.set($event)" />
+                </label>
+                <label>
+                  Warehouse Address Line 2
+                  <input type="text" [ngModel]="formWareLine2()" (ngModelChange)="formWareLine2.set($event)" />
+                </label>
+                <label>
+                  Warehouse City
+                  <input type="text" [ngModel]="formWareCity()" (ngModelChange)="formWareCity.set($event)" />
+                </label>
+                <label>
+                  Warehouse State
+                  <select [ngModel]="formWareStateCode()" (ngModelChange)="formWareStateCode.set($event)">
+                    @for (s of states; track s.code) {
+                      <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                    }
+                  </select>
+                </label>
+                <label>
+                  Warehouse Pincode
+                  <input type="text" [ngModel]="formWarePin()" (ngModelChange)="formWarePin.set($event)" />
+                </label>
+              </div>
+            }
+          </div>
+        }
+
+        @if (currentStep() === 4) {
+          <div class="modal-card-section">
+            <div class="section-caption">Step 4 · Commercial Terms &amp; Bank Account</div>
+            <div class="form-grid">
+              <label>
+                Vendor Credit Limit (INR)
+                <input type="number" min="0" [ngModel]="formCreditLimit()" (ngModelChange)="formCreditLimit.set(+$event)" />
+              </label>
+              <label>
+                Payment Terms (Days)
+                <input type="number" min="0" max="365" [ngModel]="formPaymentTerms()" (ngModelChange)="formPaymentTerms.set(+$event)" />
+              </label>
+              <label>
+                Opening Balance Payable (INR)
+                <input type="number" [ngModel]="formOpeningBal()" (ngModelChange)="formOpeningBal.set(+$event)" />
+              </label>
+              <label>
+                Bank Name
+                <input type="text" [ngModel]="formBankName()" (ngModelChange)="formBankName.set($event)" />
+              </label>
+              <label>
+                Account Number
+                <input type="text" class="mono" [ngModel]="formBankAccount()" (ngModelChange)="formBankAccount.set($event)" />
+              </label>
+              <label>
+                IFSC Code
+                <input
+                  type="text"
+                  class="mono"
+                  [ngModel]="formBankIfsc()"
+                  (ngModelChange)="formBankIfsc.set($event.toUpperCase())"
+                />
+              </label>
+            </div>
+            <label class="notes-field">
+              Internal Notes / Material Specs
+              <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+            </label>
+          </div>
+        }
+      </div>
+
+      <div class="sales-modal-foot wizard-foot">
+        <div>
+          @if (currentStep() > 1) {
+            <button type="button" class="btn" [disabled]="saving()" (click)="prevStep()">← Previous</button>
+          }
+        </div>
+        <div class="action-row">
+          <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+          @if (currentStep() < 4) {
+            <button type="button" class="btn primary" (click)="nextStep()">Next Step →</button>
+          } @else {
+            <button type="button" class="btn primary" [disabled]="saving()" (click)="saveVendor()">
+              {{ saving() ? 'Saving…' : editingId() ? 'Save Vendor Changes' : 'Create Vendor' }}
+            </button>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Vendor 360 Detail Drawer -->
+@if (detail(); as d) {
+  <div class="pp-drawer-backdrop" (click)="detail.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Vendor profile details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Vendor 360°</span>
+            <h2 class="mono">{{ d.vendor.vendorCode }}</h2>
+            <span [class]="pillClass(d.vendor.status)">{{ d.vendor.status.replace('_', ' ') }}</span>
+          </div>
+          <p class="muted">{{ d.vendor.companyName || d.vendor.name }} · GSTIN {{ d.vendor.gstin || 'Unregistered' }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="detail.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Total Billed</small>
+              <strong class="tnum">{{ money(d.vendor.totalBilled) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Total Paid</small>
+              <strong class="tnum">{{ money(d.vendor.totalPaid) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Debit Adjustments</small>
+              <strong class="tnum">{{ money(d.vendor.totalDebited) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Outstanding Payable</small>
+              <strong class="tnum">{{ money(d.vendor.outstandingPayable) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Contact, Bank &amp; Addresses</div>
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Contact</small>
+              <span>{{ d.vendor.contactPerson || '—' }} · {{ d.vendor.phone }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Payment Terms</small>
+              <span>{{ d.vendor.paymentTermsDays }} days · Limit {{ money(d.vendor.creditLimit) }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Bank Account</small>
+              <span class="mono">{{ d.vendor.bankName || '—' }} {{ d.vendor.bankAccountNumber }} ({{ d.vendor.bankIfsc || '—' }})</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Billing Location</small>
+              <span>{{ d.vendor.billingAddress.line1 }}, {{ d.vendor.billingAddress.city }}, {{ d.vendor.billingAddress.state }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="filter-pills" style="margin-bottom: 10px;">
+            <button type="button" class="filter-pill" [class.active]="detailTab() === 'invoices'" (click)="detailTab.set('invoices')">
+              <span>Invoices</span><span class="count">{{ d.invoices.length }}</span>
+            </button>
+            <button type="button" class="filter-pill" [class.active]="detailTab() === 'orders'" (click)="detailTab.set('orders')">
+              <span>Orders</span><span class="count">{{ d.orders.length }}</span>
+            </button>
+            <button type="button" class="filter-pill" [class.active]="detailTab() === 'returns'" (click)="detailTab.set('returns')">
+              <span>Returns</span><span class="count">{{ d.returns.length }}</span>
+            </button>
+            <button type="button" class="filter-pill" [class.active]="detailTab() === 'debitNotes'" (click)="detailTab.set('debitNotes')">
+              <span>Debit Notes</span><span class="count">{{ d.debitNotes.length }}</span>
+            </button>
+          </div>
+
+          @if (detailTab() === 'invoices') {
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Bill #</th><th>Date</th><th class="num">Total</th><th class="num">Balance</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (inv of d.invoices; track inv._id) {
+                    <tr>
+                      <td class="mono">{{ inv.invoiceNumber }}</td>
+                      <td class="tnum">{{ dateFmt(inv.invoiceDate) }}</td>
+                      <td class="num">{{ money(inv.totals.grandTotal) }}</td>
+                      <td class="num">{{ money(inv.balanceDue) }}</td>
+                      <td><span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (detailTab() === 'orders') {
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>PO #</th><th>Date</th><th class="num">Total</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (po of d.orders; track po._id) {
+                    <tr>
+                      <td class="mono">{{ po.orderNumber }}</td>
+                      <td class="tnum">{{ dateFmt(po.orderDate) }}</td>
+                      <td class="num">{{ money(po.totals.grandTotal) }}</td>
+                      <td><span [class]="pillClass(po.status)">{{ po.status.replace('_', ' ') }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (detailTab() === 'returns') {
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Return #</th><th>Date</th><th class="num">Value</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (ret of d.returns; track ret._id) {
+                    <tr>
+                      <td class="mono">{{ ret.returnNumber }}</td>
+                      <td class="tnum">{{ dateFmt(ret.returnDate) }}</td>
+                      <td class="num">{{ money(ret.totals.grandTotal) }}</td>
+                      <td><span [class]="pillClass(ret.status)">{{ ret.status }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>DN #</th><th>Date</th><th class="num">Amount</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (dn of d.debitNotes; track dn._id) {
+                    <tr>
+                      <td class="mono">{{ dn.debitNoteNumber }}</td>
+                      <td class="tnum">{{ dateFmt(dn.debitNoteDate) }}</td>
+                      <td class="num">{{ money(dn.totals.grandTotal) }}</td>
+                      <td><span [class]="pillClass(dn.status)">{{ dn.status }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button *purchaseScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(d.vendor)">
+          Delete
+        </button>
+        <button *purchaseScope="'update'" type="button" class="btn primary" (click)="openEdit(d.vendor)">
+          Edit Vendor
+        </button>
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Vendor ' + (deleteTarget()?.name || '')"
+  [message]="'Remove vendor ' + (deleteTarget()?.name || '') + '? Vendors with existing POs or purchase invoices cannot be deleted.'"
+  confirmLabel="Delete Vendor"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

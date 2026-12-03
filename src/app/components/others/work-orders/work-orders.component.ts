@@ -1,6 +1,6 @@
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import type {
   CatalogItemRecord,
@@ -12,6 +12,7 @@ import type {
   WorkOrderStatus,
   WorkOrderType,
 } from '../../../interface/sales';
+import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import { downloadCsv, formatDate, todayIsoDate } from '../../../utils/format';
 
@@ -23,8 +24,11 @@ import { downloadCsv, formatDate, todayIsoDate } from '../../../utils/format';
 })
 export class WorkOrdersComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  private readonly othersApi = inject(OthersApiService);
+  private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private prefillHandled = false;
 
   protected readonly dateFmt = formatDate;
   protected readonly kettles = [
@@ -48,6 +52,16 @@ export class WorkOrdersComponent implements OnInit {
   protected readonly searchTerm = signal('');
   protected readonly selected = signal<WorkOrderRecord | null>(null);
   protected readonly deleteTarget = signal<WorkOrderRecord | null>(null);
+  protected readonly conversionSource = signal<{
+    sourceLabel: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
+  protected readonly transitionBanner = signal<{
+    message: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
@@ -124,7 +138,7 @@ export class WorkOrdersComponent implements OnInit {
     this.loading.set(true);
     this.error.set('');
     forkJoin({
-      workOrders: this.api.listWorkOrders(),
+      workOrders: this.othersApi.listWorkOrders(),
       orders: this.api.listOrders(),
       catalog: this.api.listCatalog(),
     })
@@ -139,7 +153,13 @@ export class WorkOrdersComponent implements OnInit {
           this.catalog.set(catalog);
 
           const fromOrderId = this.route.snapshot.queryParamMap.get('fromOrderId');
-          if (fromOrderId && !this.editorOpen()) {
+          if (fromOrderId && !this.prefillHandled) {
+            this.prefillHandled = true;
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
             this.openCreate(fromOrderId);
           } else if (this.selected()) {
             this.selected.set(workOrders.find((w) => w._id === this.selected()?._id) ?? null);
@@ -166,7 +186,14 @@ export class WorkOrdersComponent implements OnInit {
 
     if (prefillOrderId) {
       this.onOrderPicked(prefillOrderId);
+      const so = this.orders().find((o) => o._id === prefillOrderId);
+      this.conversionSource.set({
+        sourceLabel: so ? `Sales Order · ${so.orderNumber}` : 'Sales Order',
+        backLabel: 'Back to Sales Orders',
+        backRoute: '/sales/orders',
+      });
     } else {
+      this.conversionSource.set(null);
       const cat = this.catalog()[0];
       this.formCustomerName.set('');
       this.formItems.set([
@@ -295,8 +322,8 @@ export class WorkOrdersComponent implements OnInit {
     };
 
     const req$ = editId
-      ? this.api.updateWorkOrder(editId, payload)
-      : this.api.createWorkOrder({
+      ? this.othersApi.updateWorkOrder(editId, payload)
+      : this.othersApi.createWorkOrder({
           ...payload,
           salesOrderId: this.formSalesOrderId() || undefined,
           customerName: this.formCustomerName().trim() || 'Internal Stock',
@@ -310,13 +337,24 @@ export class WorkOrdersComponent implements OnInit {
       )
       .subscribe({
         next: (saved) => {
+          const src = this.conversionSource();
           this.editorOpen.set(false);
           this.editingId.set(null);
-          this.notice.set(
-            editId
-              ? `Updated Work Order ${saved.workOrderNumber}.`
-              : `Created Work Order ${saved.workOrderNumber} (Batch ${saved.batchNumber}).`,
-          );
+          this.conversionSource.set(null);
+          if (!editId && src) {
+            this.transitionBanner.set({
+              message: `You are now in Work Orders — Created ${saved.workOrderNumber} from ${src.sourceLabel}.`,
+              backLabel: src.backLabel,
+              backRoute: src.backRoute,
+            });
+            this.notice.set('');
+          } else {
+            this.notice.set(
+              editId
+                ? `Updated Work Order ${saved.workOrderNumber}.`
+                : `Created Work Order ${saved.workOrderNumber} (Batch ${saved.batchNumber}).`,
+            );
+          }
           this.selected.set(saved);
           this.loadAll();
         },
@@ -327,7 +365,7 @@ export class WorkOrdersComponent implements OnInit {
   protected updateStatus(w: WorkOrderRecord, status: WorkOrderStatus): void {
     this.saving.set(true);
     this.error.set('');
-    this.api
+    this.othersApi
       .updateWorkOrderStatus(w._id, { status })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -344,7 +382,7 @@ export class WorkOrdersComponent implements OnInit {
 
   protected updateQc(w: WorkOrderRecord, qcStatus: QcStatus): void {
     this.saving.set(true);
-    this.api
+    this.othersApi
       .updateWorkOrderQc(w._id, qcStatus)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -369,7 +407,7 @@ export class WorkOrdersComponent implements OnInit {
     if (!target || this.saving()) return;
     this.saving.set(true);
     this.error.set('');
-    this.api
+    this.othersApi
       .deleteWorkOrder(target._id)
       .pipe(
         takeUntilDestroyed(this.destroyRef),

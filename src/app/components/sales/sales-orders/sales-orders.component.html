@@ -13,6 +13,18 @@
   </div>
 </div>
 
+@if (transitionBanner(); as tb) {
+  <div class="transition-banner" role="status">
+    <div class="transition-banner-main">
+      <span class="pill green">Sales Orders</span>
+      <span>{{ tb.message }}</span>
+    </div>
+    <div class="transition-banner-actions">
+      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
+    </div>
+  </div>
+}
 @if (error()) {
   <p class="notice error" role="alert">{{ error() }}</p>
 }
@@ -320,9 +332,9 @@
         }
         @if (o.status !== 'cancelled' && o.status !== 'closed') {
           <button type="button" class="btn" [disabled]="saving()" (click)="setStatus(o, 'closed')">Close Order</button>
-          <button type="button" class="btn" (click)="launchWorkOrder(o)">+ Work Order</button>
-          <button type="button" class="btn" (click)="launchDeliveryChallan(o)">+ Delivery Challan</button>
-          <button type="button" class="btn primary" (click)="launchInvoice(o)">+ Sales Invoice</button>
+          <button type="button" class="btn" (click)="requestWorkOrder(o)">+ Work Order</button>
+          <button type="button" class="btn" (click)="requestDeliveryChallan(o)">+ Delivery Challan</button>
+          <button type="button" class="btn primary" (click)="requestInvoice(o)">+ Sales Invoice</button>
         }
       </div>
     </aside>
@@ -337,4 +349,17 @@
   [busy]="saving()"
   (confirmed)="confirmDelete()"
   (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingAction()"
+  tone="primary"
+  badgeLabel="Confirm Conversion"
+  [flowFrom]="pendingAction()?.flowFrom || ''"
+  [flowTo]="pendingAction()?.flowTo || ''"
+  [title]="pendingAction()?.title || ''"
+  [message]="pendingAction()?.message || ''"
+  [confirmLabel]="pendingAction()?.confirmLabel || 'Continue'"
+  (confirmed)="confirmPendingAction()"
+  (cancelled)="pendingAction.set(null)"
 />

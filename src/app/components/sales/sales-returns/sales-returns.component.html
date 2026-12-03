@@ -13,6 +13,18 @@
   </div>
 </div>
 
+@if (transitionBanner(); as tb) {
+  <div class="transition-banner" role="status">
+    <div class="transition-banner-main">
+      <span class="pill green">Sales Returns</span>
+      <span>{{ tb.message }}</span>
+    </div>
+    <div class="transition-banner-actions">
+      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
+    </div>
+  </div>
+}
 @if (error()) {
   <p class="notice error" role="alert">{{ error() }}</p>
 }
@@ -141,6 +153,19 @@
       </div>
 
       <div class="sales-modal-body">
+        @if (!editingId() && conversionSource(); as src) {
+          <div class="conversion-banner" role="status">
+            <div class="conversion-banner-copy">
+              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+                <span class="flow-chip">{{ src.sourceLabel }}</span>
+                <span class="flow-arrow" aria-hidden="true">→</span>
+                <span class="flow-chip target">New Sales Return</span>
+              </div>
+              <p>You are now in <strong>Sales Returns</strong>. Review the prefilled items and save to log a new return.</p>
+            </div>
+            <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
+          </div>
+        }
         <div class="modal-card-section">
           <div class="form-grid">
             @if (!editingId()) {
@@ -314,7 +339,7 @@
           <button type="button" class="btn" (click)="openEdit(r)">Edit</button>
         }
         @if (!r.creditNoteId && r.status !== 'rejected') {
-          <button type="button" class="btn primary" (click)="issueCreditNote(r)">
+          <button type="button" class="btn primary" (click)="requestCreditNote(r)">
             + Issue Credit Note
           </button>
         }
@@ -331,4 +356,17 @@
   [busy]="saving()"
   (confirmed)="confirmDelete()"
   (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!creditNoteTarget()"
+  tone="primary"
+  badgeLabel="Issue Credit Note"
+  [flowFrom]="'Sales Return · ' + (creditNoteTarget()?.returnNumber || '')"
+  flowTo="Credit Notes"
+  [title]="'Issue Credit Note for ' + (creditNoteTarget()?.returnNumber || '')"
+  [message]="'You will be taken to Credit Notes to issue a new credit note prefilled from ' + (creditNoteTarget()?.returnNumber || '') + '. Continue?'"
+  confirmLabel="Go to Credit Notes"
+  (confirmed)="confirmCreditNote()"
+  (cancelled)="creditNoteTarget.set(null)"
 />

@@ -9,7 +9,7 @@
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ Add Customer</button>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">+ Add Customer</button>
   </div>
 </div>
 
@@ -76,7 +76,7 @@
     <div class="empty-state">
       <h3>No customers found</h3>
       <p>Add your first B2B industrial customer to start issuing quotations and sales orders.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ Add Customer</button>
+      <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">+ Add Customer</button>
     </div>
   } @else {
     <div class="table-wrap">
@@ -115,8 +115,8 @@
               <td class="num">
                 <div class="table-actions">
                   <button type="button" class="btn sm" (click)="openDetail(c, $event)">View</button>
-                  <button type="button" class="btn sm" (click)="openEdit(c, $event)">Edit</button>
-                  <button type="button" class="btn sm danger-ghost" (click)="requestDelete(c, $event)">Delete</button>
+                  <button *salesScope="'update'" type="button" class="btn sm" (click)="openEdit(c, $event)">Edit</button>
+                  <button *salesScope="'delete'" type="button" class="btn sm danger-ghost" (click)="requestDelete(c, $event)">Delete</button>
                 </div>
               </td>
             </tr>
@@ -127,14 +127,14 @@
   }
 </section>
 
-<!-- Blurred Add / Edit Customer Modal -->
+<!-- Blurred Add / Edit Customer Modal (4-Step Wizard) -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+  <div *salesScope="editingId() ? 'update' : 'write'" class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
     <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
-            {{ editingId() ? 'Editing ' + editingCode() : 'New Customer' }}
+            {{ editingId() ? 'Editing ' + editingCode() : 'New Customer' }} · Step {{ currentStep() }} of 4
           </span>
           <h2 class="modal-heading">{{ editingId() ? 'Edit Customer Account' : 'Add Customer Account' }}</h2>
         </div>
@@ -142,144 +142,205 @@
       </div>
 
       <div class="sales-modal-body">
-        <div class="modal-card-section">
-          <div class="form-grid">
-            <label>
-              Display Name
-              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="Precision Coatings" />
-            </label>
-            <label>
-              Legal Company Name
-              <input type="text" [ngModel]="formCompany()" (ngModelChange)="formCompany.set($event)" />
-            </label>
-            <label>
-              Customer Type
-              <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
-                <option value="existing">Existing</option>
-                <option value="new">New</option>
-                <option value="distributor">Distributor</option>
-                <option value="export">Export</option>
-              </select>
-            </label>
-            <label>
-              Contact Person
-              <input type="text" [ngModel]="formContact()" (ngModelChange)="formContact.set($event)" />
-            </label>
-            <label>
-              Phone
-              <input type="text" [ngModel]="formPhone()" (ngModelChange)="formPhone.set($event)" />
-            </label>
-            <label>
-              Email
-              <input type="email" [ngModel]="formEmail()" (ngModelChange)="formEmail.set($event)" />
-            </label>
-            <label>
-              GSTIN (auto-detects state &amp; PAN)
-              <input type="text" [ngModel]="formGstin()" (ngModelChange)="onGstinInput($event)" placeholder="33AAACP4321D1Z9" />
-            </label>
-            <label>
-              PAN
-              <input type="text" [ngModel]="formPan()" (ngModelChange)="formPan.set($event)" />
-            </label>
-            <label>
-              GST Treatment
-              <select [ngModel]="formGstTreatment()" (ngModelChange)="formGstTreatment.set($event)">
-                <option value="registered">Registered Regular</option>
-                <option value="unregistered">Unregistered</option>
-                <option value="sez">SEZ</option>
-                <option value="export">Export</option>
-              </select>
-            </label>
-            <label>
-              Billing Street / Plot
-              <input type="text" [ngModel]="formBillLine1()" (ngModelChange)="formBillLine1.set($event)" />
-            </label>
-            <label>
-              Billing City
-              <input type="text" [ngModel]="formBillCity()" (ngModelChange)="formBillCity.set($event)" />
-            </label>
-            <label>
-              Billing State (GST Code)
-              <select [ngModel]="formBillStateCode()" (ngModelChange)="formBillStateCode.set($event)">
-                @for (s of states; track s.code) {
-                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                }
-              </select>
-            </label>
-            <label>
-              Pincode
-              <input type="text" [ngModel]="formBillPin()" (ngModelChange)="formBillPin.set($event)" />
-            </label>
-            <label>
-              Credit Limit (₹)
-              <input type="number" min="0" [ngModel]="formCreditLimit()" (ngModelChange)="formCreditLimit.set(+$event)" />
-            </label>
-            <label>
-              Payment Terms (Days)
-              <input type="number" min="0" [ngModel]="formPaymentTerms()" (ngModelChange)="formPaymentTerms.set(+$event)" />
-            </label>
-            <label>
-              Opening Balance (₹)
-              <input type="number" [ngModel]="formOpeningBal()" (ngModelChange)="formOpeningBal.set(+$event)" />
-            </label>
-            <label>
-              Sales Owner
-              <input type="text" [ngModel]="formSalesOwner()" (ngModelChange)="formSalesOwner.set($event)" />
-            </label>
-            <label>
-              Account Status
-              <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
-                <option value="active">Active</option>
-                <option value="on_hold">Credit Hold</option>
-                <option value="inactive">Inactive</option>
-              </select>
-            </label>
-          </div>
-
-          <label class="checkbox-row">
-            <input type="checkbox" [ngModel]="formSameShipping()" (ngModelChange)="formSameShipping.set($event)" />
-            Shipping address same as billing address
-          </label>
-
-          @if (!formSameShipping()) {
-            <div class="form-grid">
-              <label>
-                Shipping Street / Yard
-                <input type="text" [ngModel]="formShipLine1()" (ngModelChange)="formShipLine1.set($event)" />
-              </label>
-              <label>
-                Shipping City
-                <input type="text" [ngModel]="formShipCity()" (ngModelChange)="formShipCity.set($event)" />
-              </label>
-              <label>
-                Shipping State
-                <select [ngModel]="formShipStateCode()" (ngModelChange)="formShipStateCode.set($event)">
-                  @for (s of states; track s.code) {
-                    <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                  }
-                </select>
-              </label>
-              <label>
-                Shipping Pincode
-                <input type="text" [ngModel]="formShipPin()" (ngModelChange)="formShipPin.set($event)" />
-              </label>
-            </div>
+        <div class="wizard-stepper" role="tablist" aria-label="Customer form steps">
+          @for (s of wizardSteps; track s.step) {
+            <button
+              type="button"
+              role="tab"
+              class="wizard-step"
+              [class.active]="currentStep() === s.step"
+              [class.completed]="currentStep() > s.step"
+              [attr.aria-selected]="currentStep() === s.step"
+              (click)="goToStep(s.step)"
+            >
+              <span class="step-index">{{ currentStep() > s.step ? '✓' : s.step }}</span>
+              <span class="step-meta">
+                <strong>{{ s.label }}</strong>
+                <small>{{ s.subtitle }}</small>
+              </span>
+            </button>
           }
         </div>
 
-        <div class="modal-card-section">
-          <label>
-            Notes
-            <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
-          </label>
-        </div>
+        @if (stepError()) {
+          <p class="notice error" role="alert">{{ stepError() }}</p>
+        }
+
+        @switch (currentStep()) {
+          @case (1) {
+            <div class="modal-card-section">
+              <div class="section-caption">Step 1 · Basic &amp; Contact Information</div>
+              <div class="form-grid">
+                <label>
+                  Display Name *
+                  <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="Precision Coatings" />
+                </label>
+                <label>
+                  Legal Company Name
+                  <input type="text" [ngModel]="formCompany()" (ngModelChange)="formCompany.set($event)" placeholder="Precision Industrial Coatings Ltd" />
+                </label>
+                <label>
+                  Customer Type
+                  <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
+                    <option value="existing">Existing</option>
+                    <option value="new">New</option>
+                    <option value="distributor">Distributor</option>
+                    <option value="export">Export</option>
+                  </select>
+                </label>
+                <label>
+                  Contact Person
+                  <input type="text" [ngModel]="formContact()" (ngModelChange)="formContact.set($event)" placeholder="Primary point of contact" />
+                </label>
+                <label>
+                  Phone *
+                  <input type="text" [ngModel]="formPhone()" (ngModelChange)="formPhone.set($event)" placeholder="9840998877" />
+                </label>
+                <label>
+                  Email
+                  <input type="email" [ngModel]="formEmail()" (ngModelChange)="formEmail.set($event)" placeholder="accounts@company.in" />
+                </label>
+              </div>
+            </div>
+          }
+
+          @case (2) {
+            <div class="modal-card-section">
+              <div class="section-caption">Step 2 · Tax &amp; GST Registration</div>
+              <div class="form-grid">
+                <label>
+                  GSTIN (auto-detects state &amp; PAN)
+                  <input type="text" [ngModel]="formGstin()" (ngModelChange)="onGstinInput($event)" placeholder="33AAACP4321D1Z9" />
+                </label>
+                <label>
+                  PAN
+                  <input type="text" [ngModel]="formPan()" (ngModelChange)="formPan.set($event)" placeholder="AAACP4321D" />
+                </label>
+                <label>
+                  GST Treatment
+                  <select [ngModel]="formGstTreatment()" (ngModelChange)="formGstTreatment.set($event)">
+                    <option value="registered">Registered Regular</option>
+                    <option value="unregistered">Unregistered</option>
+                    <option value="sez">SEZ</option>
+                    <option value="export">Export</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+          }
+
+          @case (3) {
+            <div class="modal-card-section">
+              <div class="section-caption">Step 3 · Billing &amp; Shipping Address</div>
+              <div class="form-grid">
+                <label>
+                  Billing Street / Plot
+                  <input type="text" [ngModel]="formBillLine1()" (ngModelChange)="formBillLine1.set($event)" />
+                </label>
+                <label>
+                  Billing City
+                  <input type="text" [ngModel]="formBillCity()" (ngModelChange)="formBillCity.set($event)" />
+                </label>
+                <label>
+                  Billing State (GST Code)
+                  <select [ngModel]="formBillStateCode()" (ngModelChange)="formBillStateCode.set($event)">
+                    @for (s of states; track s.code) {
+                      <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                    }
+                  </select>
+                </label>
+                <label>
+                  Pincode
+                  <input type="text" [ngModel]="formBillPin()" (ngModelChange)="formBillPin.set($event)" />
+                </label>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" [ngModel]="formSameShipping()" (ngModelChange)="formSameShipping.set($event)" />
+                Shipping address same as billing address
+              </label>
+
+              @if (!formSameShipping()) {
+                <div class="form-grid">
+                  <label>
+                    Shipping Street / Yard
+                    <input type="text" [ngModel]="formShipLine1()" (ngModelChange)="formShipLine1.set($event)" />
+                  </label>
+                  <label>
+                    Shipping City
+                    <input type="text" [ngModel]="formShipCity()" (ngModelChange)="formShipCity.set($event)" />
+                  </label>
+                  <label>
+                    Shipping State
+                    <select [ngModel]="formShipStateCode()" (ngModelChange)="formShipStateCode.set($event)">
+                      @for (s of states; track s.code) {
+                        <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                      }
+                    </select>
+                  </label>
+                  <label>
+                    Shipping Pincode
+                    <input type="text" [ngModel]="formShipPin()" (ngModelChange)="formShipPin.set($event)" />
+                  </label>
+                </div>
+              }
+            </div>
+          }
+
+          @case (4) {
+            <div class="modal-card-section">
+              <div class="section-caption">Step 4 · Credit &amp; Commercial Terms</div>
+              <div class="form-grid">
+                <label>
+                  Credit Limit (₹)
+                  <input type="number" min="0" [ngModel]="formCreditLimit()" (ngModelChange)="formCreditLimit.set(+$event)" />
+                </label>
+                <label>
+                  Payment Terms (Days)
+                  <input type="number" min="0" [ngModel]="formPaymentTerms()" (ngModelChange)="formPaymentTerms.set(+$event)" />
+                </label>
+                <label>
+                  Opening Balance (₹)
+                  <input type="number" [ngModel]="formOpeningBal()" (ngModelChange)="formOpeningBal.set(+$event)" />
+                </label>
+                <label>
+                  Sales Owner
+                  <input type="text" [ngModel]="formSalesOwner()" (ngModelChange)="formSalesOwner.set($event)" />
+                </label>
+                <label>
+                  Account Status
+                  <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
+                    <option value="active">Active</option>
+                    <option value="on_hold">Credit Hold</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </label>
+              </div>
+              <label class="notes-field">
+                Notes
+                <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+              </label>
+            </div>
+          }
+        }
       </div>
 
-      <div class="sales-modal-foot">
+      <div class="sales-modal-foot wizard-foot">
         <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveCustomer()">
-          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Customer' }}
-        </button>
+        <div class="wizard-foot-actions">
+          @if (currentStep() > 1) {
+            <button type="button" class="btn" [disabled]="saving()" (click)="prevStep()">Back</button>
+          }
+          @if (currentStep() < 4) {
+            <button type="button" class="btn primary" [disabled]="saving()" (click)="nextStep()">
+              Next Step →
+            </button>
+          } @else {
+            <button type="button" class="btn primary" [disabled]="saving()" (click)="saveCustomer()">
+              {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Customer' }}
+            </button>
+          }
+        </div>
       </div>
     </div>
   </div>
@@ -447,8 +508,8 @@
       </div>
 
       <div class="pp-drawer-foot">
-        <button type="button" class="btn danger-ghost" (click)="requestDelete(c)">Delete</button>
-        <button type="button" class="btn primary" (click)="openEdit(c)">Edit Customer</button>
+        <button *salesScope="'delete'" type="button" class="btn danger-ghost" (click)="requestDelete(c)">Delete</button>
+        <button *salesScope="'update'" type="button" class="btn primary" (click)="openEdit(c)">Edit Customer</button>
       </div>
     </aside>
   </div>

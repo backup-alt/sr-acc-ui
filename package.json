@@ -1,12 +1,13 @@
 {
-  "name": "sr-resins-sales-demo",
-  "version": "1.0.0",
+  "name": "rs-resins-and-chemicals",
+  "version": "0.0.0",
   "scripts": {
     "ng": "ng",
-    "start": "ng serve",
+    "start": "node run-dev.mjs",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "start:web": "ng serve"
   },
   "private": true,
   "packageManager": "npm@10.9.9",
@@ -24,6 +25,7 @@
     "@angular/build": "^22.3.0",
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
+    "concurrently": "^9.2.5",
     "jsdom": "^31.0.0",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2",

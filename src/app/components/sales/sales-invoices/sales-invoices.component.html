@@ -13,6 +13,18 @@
   </div>
 </div>
 
+@if (transitionBanner(); as tb) {
+  <div class="transition-banner" role="status">
+    <div class="transition-banner-main">
+      <span class="pill green">Sales Invoices</span>
+      <span>{{ tb.message }}</span>
+    </div>
+    <div class="transition-banner-actions">
+      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
+    </div>
+  </div>
+}
 @if (error()) {
   <p class="notice error" role="alert">{{ error() }}</p>
 }
@@ -150,6 +162,19 @@
       </div>
 
       <div class="sales-modal-body">
+        @if (!editingId() && conversionSource(); as src) {
+          <div class="conversion-banner" role="status">
+            <div class="conversion-banner-copy">
+              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+                <span class="flow-chip">{{ src.sourceLabel }}</span>
+                <span class="flow-arrow" aria-hidden="true">→</span>
+                <span class="flow-chip target">New Sales Invoice</span>
+              </div>
+              <p>You are now in <strong>Sales Invoices</strong>. Review the prefilled items and save to create a new invoice.</p>
+            </div>
+            <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
+          </div>
+        }
         <div class="modal-card-section">
           <div class="form-grid">
             @if (!editingId()) {
@@ -419,12 +444,12 @@
         @if (inv.status !== 'cancelled') {
           <button type="button" class="btn" (click)="openEdit(inv)">Edit</button>
         }
-        @if (inv.balanceDue > 0 && inv.status !== 'cancelled' && inv.status !== 'draft') {
+        @if (inv.balanceDue > 0 && inv.status !== 'cancelled') {
           <button type="button" class="btn success" (click)="payOpen.set(true)">Record Payment</button>
         }
         @if (inv.status !== 'cancelled') {
-          <button type="button" class="btn" (click)="createReturn(inv)">+ Sales Return</button>
-          <button type="button" class="btn primary" (click)="createCreditNote(inv)">+ Issue Credit Note</button>
+          <button type="button" class="btn" (click)="requestReturn(inv)">+ Sales Return</button>
+          <button type="button" class="btn primary" (click)="requestCreditNote(inv)">+ Issue Credit Note</button>
         }
       </div>
     </aside>
@@ -439,4 +464,17 @@
   [busy]="saving()"
   (confirmed)="confirmDelete()"
   (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingAction()"
+  tone="primary"
+  badgeLabel="Confirm Action"
+  [flowFrom]="pendingAction()?.flowFrom || ''"
+  [flowTo]="pendingAction()?.flowTo || ''"
+  [title]="pendingAction()?.title || ''"
+  [message]="pendingAction()?.message || ''"
+  [confirmLabel]="pendingAction()?.confirmLabel || 'Continue'"
+  (confirmed)="confirmPendingAction()"
+  (cancelled)="pendingAction.set(null)"
 />

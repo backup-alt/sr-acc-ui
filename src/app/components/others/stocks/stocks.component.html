@@ -1,0 +1,379 @@
+<div class="page-header">
+  <div>
+    <h1>Stocks Inventory</h1>
+    <p class="subtitle">
+      Current warehouse stock across raw materials, finished resins, steel drums, and consumables with reorder alerts.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Add Stock Item
+    </button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Tracked Stock SKUs</div>
+    <div class="stat-value">{{ kpis().total }}</div>
+    <div class="stat-hint">{{ kpis().rawCount }} raw · {{ kpis().finishedCount }} finished</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Total Stock Value</div>
+    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
+    <div class="stat-hint">Valued at unit cost</div>
+  </div>
+  <div class="stat-card negative">
+    <div class="stat-label">Low / Out of Stock Alerts</div>
+    <div class="stat-value">{{ kpis().alertCount }}</div>
+    <div class="stat-hint">At or below reorder threshold</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of filterTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="filterTab() === tab.key"
+          (click)="filterTab.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search SKU, item, supplier, batch, location…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No stock items match the filter</h3>
+      <p>Add raw materials, packaging drums, or finished resin stock items to track current warehouse balances.</p>
+      <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+        + Add Stock Item
+      </button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>Item &amp; Category</th>
+            <th>Type</th>
+            <th>Supplier / Source</th>
+            <th>Location &amp; Batch</th>
+            <th class="num">On Hand</th>
+            <th class="num">Stock Value</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of filtered(); track item._id) {
+            <tr class="clickable-row" (click)="selected.set(item)">
+              <td class="mono">{{ item.sku }}</td>
+              <td>
+                <strong>{{ item.itemName }}</strong>
+                <div class="muted">{{ item.category }} · HSN {{ item.hsnCode || '—' }}</div>
+              </td>
+              <td>{{ typeLabel(item.itemType) }}</td>
+              <td>
+                <span>{{ item.supplierName || '—' }}</span>
+                <div class="muted">{{ item.lastPurchaseDate ? dateFmt(item.lastPurchaseDate) : '' }}</div>
+              </td>
+              <td>
+                <div>{{ item.location }}</div>
+                <div class="muted mono">{{ item.batchNumber || '—' }}</div>
+              </td>
+              <td class="num tnum">
+                <strong>{{ item.currentQty }} {{ item.unit }}</strong>
+                <div class="muted">Min {{ item.reorderLevel }} {{ item.unit }}</div>
+              </td>
+              <td class="num tnum">{{ money(item.stockValue) }}</td>
+              <td><span [class]="pillClass(item.status)">{{ item.status.replace('_', ' ') }}</span></td>
+              <td class="num" (click)="$event.stopPropagation()">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="selected.set(item)">View</button>
+                  <button *salesScope="'update'" type="button" class="btn sm primary" (click)="openAdjust(item)">
+                    Adjust
+                  </button>
+                  <button *salesScope="'update'" type="button" class="btn sm" (click)="openEdit(item)">
+                    Edit
+                  </button>
+                  <button *salesScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(item)">
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Add / Edit Stock Item Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + formSku() : 'New Stock Item' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Stock Item' : 'Add Stock Item' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              SKU *
+              <input type="text" class="mono" [ngModel]="formSku()" (ngModelChange)="formSku.set($event.toUpperCase())" placeholder="e.g. RM-ECH-101" />
+            </label>
+            <label>
+              Item Name *
+              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" />
+            </label>
+            <label>
+              Stock Type
+              <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
+                <option value="raw_material">Raw Material</option>
+                <option value="finished_good">Finished Good</option>
+                <option value="packaging">Packaging</option>
+                <option value="consumable">Consumable</option>
+              </select>
+            </label>
+            <label>
+              Category
+              <input type="text" [ngModel]="formCategory()" (ngModelChange)="formCategory.set($event)" />
+            </label>
+            <label>
+              HSN Code
+              <input type="text" class="mono" [ngModel]="formHsn()" (ngModelChange)="formHsn.set($event)" />
+            </label>
+            <label>
+              Unit (UOM)
+              <input type="text" [ngModel]="formUnit()" (ngModelChange)="formUnit.set($event)" placeholder="kg / Drums / L / Pcs" />
+            </label>
+            <label>
+              Current Quantity
+              <input type="number" min="0" step="0.01" [ngModel]="formQty()" (ngModelChange)="formQty.set(+$event)" />
+            </label>
+            <label>
+              Reorder Alert Level
+              <input type="number" min="0" step="0.01" [ngModel]="formReorder()" (ngModelChange)="formReorder.set(+$event)" />
+            </label>
+            <label>
+              Unit Cost (INR)
+              <input type="number" min="0" step="0.01" [ngModel]="formUnitCost()" (ngModelChange)="formUnitCost.set(+$event)" />
+            </label>
+            <label>
+              Warehouse / Store Location
+              <input type="text" [ngModel]="formLocation()" (ngModelChange)="formLocation.set($event)" />
+            </label>
+            <label>
+              Current Batch / Lot #
+              <input type="text" class="mono" [ngModel]="formBatch()" (ngModelChange)="formBatch.set($event)" />
+            </label>
+            <label>
+              Vendor / Source Name
+              <input type="text" [ngModel]="formSupplier()" (ngModelChange)="formSupplier.set($event)" />
+            </label>
+            <label>
+              Last Receipt / Purchase Date
+              <input type="date" [ngModel]="formLastPurchaseDate()" (ngModelChange)="formLastPurchaseDate.set($event)" />
+            </label>
+          </div>
+          <label class="notes-field">
+            Notes
+            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveStock()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Stock Item' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Quick Stock Adjustment Modal -->
+@if (adjustTarget(); as adj) {
+  <div class="sales-modal-backdrop" (click)="!saving() && adjustTarget.set(null)">
+    <div class="sales-modal stock-adjust-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head edit">
+        <div>
+          <span class="mode-badge edit">Stock Adjustment</span>
+          <h2 class="modal-heading">{{ adj.sku }} — {{ adj.itemName }}</h2>
+          <p class="muted">Current balance: <strong>{{ adj.currentQty }} {{ adj.unit }}</strong></p>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="adjustTarget.set(null)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Adjustment Type
+              <select [ngModel]="adjustMode()" (ngModelChange)="adjustMode.set($event)">
+                <option value="in">Stock In (+) — Receipt from Vendor / Production</option>
+                <option value="out">Stock Out (-) — Issued to Floor / Dispatch</option>
+                <option value="set">Set Exact Count — Physical Stock Audit</option>
+              </select>
+            </label>
+            <label>
+              Quantity ({{ adj.unit }})
+              <input type="number" min="0" step="0.01" [ngModel]="adjustQty()" (ngModelChange)="adjustQty.set(+$event)" />
+            </label>
+            <label>
+              Batch / Lot #
+              <input type="text" class="mono" [ngModel]="adjustBatch()" (ngModelChange)="adjustBatch.set($event)" />
+            </label>
+            <label>
+              Vendor / Source
+              <input type="text" [ngModel]="adjustSupplier()" (ngModelChange)="adjustSupplier.set($event)" />
+            </label>
+          </div>
+          <label class="notes-field">
+            Adjustment Reason / Notes
+            <textarea rows="2" [ngModel]="adjustNotes()" (ngModelChange)="adjustNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="adjustTarget.set(null)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="submitAdjust()">
+          {{ saving() ? 'Updating…' : 'Apply Stock Update' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Stock Detail Drawer -->
+@if (selected(); as item) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Stock item details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">{{ typeLabel(item.itemType) }}</span>
+            <h2 class="mono">{{ item.sku }}</h2>
+            <span [class]="pillClass(item.status)">{{ item.status.replace('_', ' ') }}</span>
+          </div>
+          <p class="muted">{{ item.itemName }} · {{ item.category }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>On-Hand Quantity</small>
+              <strong class="tnum">{{ item.currentQty }} {{ item.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Reorder Level</small>
+              <strong class="tnum">{{ item.reorderLevel }} {{ item.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Unit Cost</small>
+              <strong class="tnum">{{ money(item.unitCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Total Stock Value</small>
+              <strong class="tnum">{{ money(item.stockValue) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Location</small>
+              <span>{{ item.location }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Batch / Lot #</small>
+              <span class="mono">{{ item.batchNumber || '—' }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Supplier / Source</small>
+              <span>{{ item.supplierName || '—' }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>HSN / Last Receipt</small>
+              <span class="tnum">{{ item.hsnCode || '—' }} · {{ item.lastPurchaseDate ? dateFmt(item.lastPurchaseDate) : '—' }}</span>
+            </div>
+          </div>
+          @if (item.notes) {
+            <p class="muted" style="margin-top: 10px;">{{ item.notes }}</p>
+          }
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button *salesScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(item)">
+          Delete
+        </button>
+        <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(item)">Edit</button>
+        <button *salesScope="'update'" type="button" class="btn primary" (click)="openAdjust(item)">
+          Adjust Stock Qty
+        </button>
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Stock Item ' + (deleteTarget()?.sku || '')"
+  [message]="'Remove stock item ' + (deleteTarget()?.sku || '') + ' (' + (deleteTarget()?.itemName || '') + ') from inventory?'"
+  confirmLabel="Delete Stock Item"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

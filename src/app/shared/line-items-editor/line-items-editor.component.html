@@ -64,7 +64,7 @@
                 type="number"
                 min="0.001"
                 step="any"
-                [ngModel]="item.quantity"
+                [ngModel]="blankNewLines && item.quantity === 0 ? null : item.quantity"
                 [ngModelOptions]="{ standalone: true }"
                 (ngModelChange)="updateField(idx, 'quantity', +$event)"
               />
@@ -82,9 +82,9 @@
                 type="number"
                 min="0"
                 step="any"
-                [ngModel]="item.unitPrice"
+                [ngModel]="blankNewLines && !hasRate(item.unitPrice) ? null : item.unitPrice"
                 [ngModelOptions]="{ standalone: true }"
-                (ngModelChange)="updateField(idx, 'unitPrice', +$event)"
+                (ngModelChange)="updateField(idx, 'unitPrice', $event === null ? blankRate : +$event)"
               />
             </td>
             <td>
@@ -117,7 +117,7 @@
                 type="button"
                 class="btn sm ghost"
                 title="Remove line"
-                [disabled]="currentItems().length <= 1"
+                [disabled]="!blankNewLines && currentItems().length <= 1"
                 (click)="removeLine(idx)"
               >
                 ✕

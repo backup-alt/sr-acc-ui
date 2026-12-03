@@ -11,6 +11,11 @@ export class ConfirmDialogComponent {
   @Input() title = 'Delete record';
   @Input() message = 'Are you sure you want to permanently delete this record?';
   @Input() confirmLabel = 'Delete';
+  @Input() busyLabel = '';
+  @Input() badgeLabel = '';
+  @Input() flowFrom = '';
+  @Input() flowTo = '';
+  @Input() tone: 'danger' | 'primary' = 'danger';
   @Input() busy = false;
 
   @Output() readonly confirmed = new EventEmitter<void>();

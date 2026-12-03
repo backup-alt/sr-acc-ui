@@ -228,7 +228,6 @@
               <label>
                 Initial Status
                 <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
-                  <option value="draft">Draft</option>
                   <option value="sent">Sent to Customer</option>
                   <option value="approved">Approved</option>
                 </select>
@@ -523,11 +522,6 @@
           }
           @if (q.status !== 'converted' && q.status !== 'lost') {
             <button type="button" class="btn" (click)="openRevise(q)">Edit / Revise</button>
-            @if (q.status === 'draft') {
-              <button type="button" class="btn" [disabled]="saving()" (click)="changeStatus(q, 'sent')">
-                Mark Sent
-              </button>
-            }
             @if (q.status !== 'approved') {
               <button type="button" class="btn" [disabled]="saving()" (click)="changeStatus(q, 'approved')">
                 Approve
@@ -541,7 +535,7 @@
             >
               Mark Lost
             </button>
-            <button type="button" class="btn primary" [disabled]="saving()" (click)="convertToOrder(q)">
+            <button type="button" class="btn primary" [disabled]="saving()" (click)="requestConvertToOrder(q)">
               Convert to Sales Order
             </button>
           }
@@ -559,4 +553,19 @@
   [busy]="saving()"
   (confirmed)="confirmDelete()"
   (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!convertTarget()"
+  tone="primary"
+  badgeLabel="Convert Quotation"
+  [flowFrom]="'Quotation · ' + (convertTarget()?.quotationNumber || '')"
+  flowTo="Sales Orders"
+  [title]="'Convert ' + (convertTarget()?.quotationNumber || '') + ' to Sales Order'"
+  [message]="'You will be redirected to Sales Orders with a new order created from ' + (convertTarget()?.quotationNumber || '') + '. Continue?'"
+  confirmLabel="Convert to Sales Order"
+  busyLabel="Converting…"
+  [busy]="saving()"
+  (confirmed)="confirmConvertToOrder()"
+  (cancelled)="convertTarget.set(null)"
 />

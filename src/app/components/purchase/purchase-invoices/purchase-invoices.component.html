@@ -1,0 +1,461 @@
+<div class="page-header">
+  <div>
+    <h1>Purchase Invoices</h1>
+    <p class="subtitle">
+      Vendor GST bills received for raw materials &amp; packaging, manually entered by office staff to track payables and source history.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Enter Purchase Invoice
+    </button>
+  </div>
+</div>
+
+@if (transitionBanner(); as tb) {
+  <div class="transition-banner" role="status">
+    <div class="transition-banner-main">
+      <span class="pill green">Purchase Invoices</span>
+      <span>{{ tb.message }}</span>
+    </div>
+    <div class="transition-banner-actions">
+      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
+    </div>
+  </div>
+}
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total Billed</div>
+    <div class="stat-value">{{ money(kpis().totalBilled) }}</div>
+    <div class="stat-hint">{{ invoices().length }} vendor bills</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Paid Out</div>
+    <div class="stat-value">{{ money(kpis().paidOut) }}</div>
+    <div class="stat-hint">Settled via NEFT / RTGS / UPI</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Outstanding Payable</div>
+    <div class="stat-value">{{ money(kpis().outstanding) }}</div>
+    <div class="stat-hint">Net of payments &amp; debit notes</div>
+  </div>
+  <div class="stat-card negative">
+    <div class="stat-label">Overdue Bills</div>
+    <div class="stat-value">{{ money(kpis().overdue) }}</div>
+    <div class="stat-hint">Past vendor due date</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search bill #, vendor invoice #, vendor, PO #…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No purchase invoices found</h3>
+      <p>Manually enter a vendor GST bill or copy items from an entered Purchase Order.</p>
+      <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+        + Enter Purchase Invoice
+      </button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Bill #</th>
+            <th>Vendor Bill Ref</th>
+            <th>Vendor</th>
+            <th>Due Date</th>
+            <th class="num">Total</th>
+            <th class="num">Balance Due</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (inv of filtered(); track inv._id) {
+            <tr class="clickable-row" (click)="openDrawer(inv)">
+              <td class="mono">{{ inv.invoiceNumber }}</td>
+              <td>
+                <div class="mono">{{ inv.vendorInvoiceNumber || '—' }}</div>
+                <div class="muted mono">{{ inv.purchaseOrderNumber || 'Direct Bill' }}</div>
+              </td>
+              <td>
+                <strong>{{ inv.vendorSnapshot.name }}</strong>
+                <div class="muted">{{ inv.placeOfSupply }}</div>
+              </td>
+              <td class="tnum">{{ dateFmt(inv.dueDate) }}</td>
+              <td class="num tnum">{{ money(inv.totals.grandTotal) }}</td>
+              <td class="num tnum"><strong>{{ money(inv.balanceDue) }}</strong></td>
+              <td><span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span></td>
+              <td class="num" (click)="$event.stopPropagation()">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="openDrawer(inv)">View / Pay</button>
+                  @if (inv.status !== 'cancelled') {
+                    <button *purchaseScope="'update'" type="button" class="btn sm" (click)="openEdit(inv)">Edit</button>
+                  }
+                  @if (inv.amountPaid === 0 && inv.debitedAmount === 0) {
+                    <button *purchaseScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(inv)">Delete</button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Create / Edit Purchase Invoice Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'Vendor Bill Entry' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Purchase Invoice' : 'Enter Vendor Purchase Invoice' }}</h2>
+          @if (editingLockedAmounts()) {
+            <p class="muted">Payments or debit notes exist on this bill — vendor bill reference, due date, e-Way bill, and notes can still be updated.</p>
+          }
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (!editingId() && conversionSource(); as src) {
+          <div class="conversion-banner" role="status">
+            <div class="conversion-banner-copy">
+              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+                <span class="flow-chip">{{ src.sourceLabel }}</span>
+                <span class="flow-arrow" aria-hidden="true">→</span>
+                <span class="flow-chip target">New Purchase Invoice</span>
+              </div>
+              <p>You are now in <strong>Purchase Invoices</strong>. Review the prefilled items and save to record the vendor bill.</p>
+            </div>
+            <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
+          </div>
+        }
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label>
+                From Purchase Order (optional)
+                <select [ngModel]="formOrderId()" (ngModelChange)="onOrderPicked($event)">
+                  <option value="">None / Direct Bill</option>
+                  @for (po of orders(); track po._id) {
+                    <option [value]="po._id">{{ po.orderNumber }} — {{ po.vendorSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Vendor *
+                <select [ngModel]="formVendorId()" (ngModelChange)="onVendorChange($event)">
+                  <option value="">Select vendor…</option>
+                  @for (v of vendors(); track v._id) {
+                    <option [value]="v._id">{{ v.name }} ({{ v.vendorCode }})</option>
+                  }
+                </select>
+              </label>
+            }
+            <label>
+              Vendor Invoice Number
+              <input
+                type="text"
+                class="mono"
+                [ngModel]="formVendorInvoiceNo()"
+                (ngModelChange)="formVendorInvoiceNo.set($event)"
+                placeholder="Enter vendor's bill # (e.g. MPL/INV/26-771)"
+              />
+            </label>
+            <label>
+              Invoice Date
+              <input type="date" [ngModel]="formInvoiceDate()" (ngModelChange)="formInvoiceDate.set($event)" [disabled]="editingLockedAmounts()" />
+            </label>
+            <label>
+              Due Date
+              <input type="date" [ngModel]="formDueDate()" (ngModelChange)="formDueDate.set($event)" />
+            </label>
+            <label>
+              e-Way Bill Number
+              <input type="text" class="mono" [ngModel]="formEwayBill()" (ngModelChange)="formEwayBill.set($event)" />
+            </label>
+            @if (!editingLockedAmounts()) {
+              <label>
+                Source State (Place of Supply)
+                <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
+                  @for (s of states; track s.code) {
+                    <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                  }
+                </select>
+              </label>
+            }
+          </div>
+        </div>
+
+        @if (!editingLockedAmounts()) {
+          <app-line-items-editor
+            [catalog]="catalog()"
+            [items]="formItems()"
+            [placeOfSupplyCode]="formPlaceCode()"
+            [freightCharges]="formFreight()"
+            [packingCharges]="formPacking()"
+            [blankNewLines]="true"
+            (itemsChange)="formItems.set($event)"
+            (freightChargesChange)="formFreight.set($event)"
+            (packingChargesChange)="formPacking.set($event)"
+          />
+        }
+
+        <div class="modal-card-section">
+          <label>
+            Vendor Bill / Source Notes
+            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveInvoice()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Purchase Invoice' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as inv) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Purchase invoice details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Vendor Bill</span>
+            <h2 class="mono">{{ inv.invoiceNumber }}</h2>
+            <span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span>
+          </div>
+          <p class="muted">{{ inv.vendorSnapshot.companyName || inv.vendorSnapshot.name }} · GSTIN {{ inv.vendorSnapshot.gstin || 'Unregistered' }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Vendor Bill #</small>
+              <strong class="mono">{{ inv.vendorInvoiceNumber || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked PO</small>
+              <strong class="mono">{{ inv.purchaseOrderNumber || 'Direct' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Invoice / Due</small>
+              <strong class="tnum">{{ dateFmt(inv.invoiceDate) }} · Due {{ dateFmt(inv.dueDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>e-Way Bill #</small>
+              <strong class="mono">{{ inv.ewayBillNumber || '—' }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Grand Total</small>
+              <strong class="tnum">{{ money(inv.totals.grandTotal) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Paid Amount</small>
+              <strong class="tnum">{{ money(inv.amountPaid) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Debit Note Applied</small>
+              <strong class="tnum">{{ money(inv.debitedAmount) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Balance Payable</small>
+              <strong class="tnum">{{ money(inv.balanceDue) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        @if (payOpen()) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Record Vendor Payment</div>
+            <div class="form-grid">
+              <label>
+                Payment Date
+                <input type="date" [ngModel]="payDate()" (ngModelChange)="payDate.set($event)" />
+              </label>
+              <label>
+                Amount (Max {{ money(inv.balanceDue) }})
+                <input type="number" step="0.01" min="0.01" [ngModel]="payAmount()" (ngModelChange)="payAmount.set(+$event)" />
+              </label>
+              <label>
+                Mode
+                <select [ngModel]="payMode()" (ngModelChange)="payMode.set($event)">
+                  <option value="neft">NEFT</option>
+                  <option value="rtgs">RTGS</option>
+                  <option value="imps">IMPS</option>
+                  <option value="upi">UPI</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="cash">Cash</option>
+                  <option value="bank_transfer">Bank Transfer</option>
+                </select>
+              </label>
+              <label>
+                UTR / Cheque Reference
+                <input type="text" class="mono" [ngModel]="payRef()" (ngModelChange)="payRef.set($event)" />
+              </label>
+            </div>
+            <div class="action-row" style="margin-top: 10px;">
+              <button type="button" class="btn sm" (click)="payOpen.set(false)">Cancel</button>
+              <button type="button" class="btn sm success" [disabled]="saving()" (click)="submitPayment()">
+                {{ saving() ? 'Recording…' : 'Save Payment' }}
+              </button>
+            </div>
+          </div>
+        }
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Billed Line Items</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Item</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th></tr>
+              </thead>
+              <tbody>
+                @for (item of inv.items; track $index) {
+                  <tr>
+                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td class="mono">{{ item.hsnCode }}</td>
+                    <td class="num tnum">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num tnum">{{ money(item.unitPrice) }}</td>
+                    <td class="num tnum"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        @if (inv.payments.length > 0) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Payment History</div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Date</th><th>Mode</th><th>Reference</th><th class="num">Amount</th></tr></thead>
+                <tbody>
+                  @for (p of inv.payments; track $index) {
+                    <tr>
+                      <td class="tnum">{{ dateFmt(p.paymentDate) }}</td>
+                      <td>{{ p.mode.toUpperCase() }}</td>
+                      <td class="mono">{{ p.referenceNumber || '—' }}</td>
+                      <td class="num tnum"><strong>{{ money(p.amount) }}</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (inv.amountPaid === 0 && inv.debitedAmount === 0) {
+          <button *purchaseScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(inv)">
+            Delete
+          </button>
+        }
+        @if (inv.status !== 'cancelled') {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="openEdit(inv)">Edit</button>
+        }
+        @if (inv.balanceDue > 0 && inv.status !== 'cancelled') {
+          <button *purchaseScope="'update'" type="button" class="btn success" (click)="payOpen.set(true)">
+            Record Payment
+          </button>
+        }
+        @if (inv.status !== 'cancelled') {
+          <button *purchaseScope="'convert'" type="button" class="btn" (click)="requestReturn(inv)">
+            + Purchase Return
+          </button>
+          <button *purchaseScope="'convert'" type="button" class="btn primary" (click)="requestDebitNote(inv)">
+            + Issue Debit Note
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Purchase Invoice ' + (deleteTarget()?.invoiceNumber || '')"
+  [message]="'Remove purchase invoice ' + (deleteTarget()?.invoiceNumber || '') + '? Bills with recorded payments or linked returns/debit notes cannot be deleted.'"
+  confirmLabel="Delete Bill"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingAction()"
+  tone="primary"
+  badgeLabel="Confirm Action"
+  [flowFrom]="pendingAction()?.flowFrom || ''"
+  [flowTo]="pendingAction()?.flowTo || ''"
+  [title]="pendingAction()?.title || ''"
+  [message]="pendingAction()?.message || ''"
+  [confirmLabel]="pendingAction()?.confirmLabel || 'Continue'"
+  (confirmed)="confirmPendingAction()"
+  (cancelled)="pendingAction.set(null)"
+/>

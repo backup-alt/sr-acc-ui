@@ -1,8 +1,15 @@
-import { NgModule } from '@angular/core';
+import { Component, NgModule } from '@angular/core';
 import { RouterModule, Routes } from '@angular/router';
 import { requireSession } from './guards/session.guard';
 
+@Component({
+  standalone: true,
+  template: '<main><h1>Access denied</h1><p>Your role does not have access to this page. Contact your administrator.</p></main>',
+})
+class AccessDeniedComponent {}
+
 const routes: Routes = [
+  { path: 'access-denied', title: 'Access denied | SR Resins', component: AccessDeniedComponent },
   {
     path: 'login',
     title: 'Sign in | SR Resins',
@@ -11,7 +18,19 @@ const routes: Routes = [
   {
     path: 'sales',
     canActivate: [requireSession],
+    data: { scope: 'sales:read' },
     loadChildren: () => import('./components/sales/sales.module').then((m) => m.SalesModule),
+  },
+  {
+    path: 'purchase',
+    canActivate: [requireSession],
+    data: { scope: 'purchase:read' },
+    loadChildren: () => import('./components/purchase/purchase.module').then((m) => m.PurchaseModule),
+  },
+  {
+    path: 'others',
+    canActivate: [requireSession],
+    loadChildren: () => import('./components/others/others.module').then((m) => m.OthersModule),
   },
   { path: '', redirectTo: 'sales/quotations', pathMatch: 'full' },
   { path: '**', redirectTo: 'sales/quotations' },

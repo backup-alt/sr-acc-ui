@@ -9,7 +9,7 @@ export const requireSession: CanActivateFn = (route, state) => {
   const router = inject(Router);
   const login = router.createUrlTree(['/login'], { queryParams: { next: state.url } });
   const allowed = () =>
-    !route.data['scope'] || session.can(route.data['scope']) ? true : router.createUrlTree(['/sales/quotations']);
+    !route.data['scope'] || session.can(route.data['scope']) ? true : router.createUrlTree(['/access-denied']);
 
   return session.user()
     ? allowed()

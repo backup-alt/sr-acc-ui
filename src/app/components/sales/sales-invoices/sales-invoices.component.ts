@@ -13,6 +13,7 @@ import {
   type SalesOrderRecord,
   type TaxLineItemInput,
 } from '../../../interface/sales';
+import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
@@ -24,9 +25,11 @@ import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../uti
 })
 export class SalesInvoicesComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  private readonly othersApi = inject(OthersApiService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
   protected readonly money = formatMoney;
@@ -47,6 +50,25 @@ export class SalesInvoicesComponent implements OnInit {
   protected readonly searchTerm = signal('');
   protected readonly selected = signal<SalesInvoiceRecord | null>(null);
   protected readonly deleteTarget = signal<SalesInvoiceRecord | null>(null);
+  protected readonly pendingAction = signal<{
+    invoice: SalesInvoiceRecord;
+    target: 'return' | 'credit-note';
+    flowFrom: string;
+    flowTo: string;
+    title: string;
+    message: string;
+    confirmLabel: string;
+  } | null>(null);
+  protected readonly conversionSource = signal<{
+    sourceLabel: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
+  protected readonly transitionBanner = signal<{
+    message: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
 
   // Create / Edit modal
   protected readonly editorOpen = signal(false);
@@ -81,11 +103,10 @@ export class SalesInvoicesComponent implements OnInit {
     const count = (s: SalesInvoiceStatus) => rows.filter((r) => r.status === s).length;
     return [
       { key: 'all', label: 'All', count: rows.length },
-      { key: 'issued', label: 'Issued', count: count('issued') },
+      { key: 'unpaid', label: 'Unpaid', count: count('unpaid') },
       { key: 'partially_paid', label: 'Partial Paid', count: count('partially_paid') },
       { key: 'overdue', label: 'Overdue', count: count('overdue') },
       { key: 'paid', label: 'Paid', count: count('paid') },
-      { key: 'draft', label: 'Draft', count: count('draft') },
     ];
   });
 
@@ -137,7 +158,7 @@ export class SalesInvoicesComponent implements OnInit {
       invoices: this.api.listInvoices(),
       customers: this.api.listCustomers({ status: 'active' }),
       orders: this.api.listOrders(),
-      challans: this.api.listDeliveryChallans(),
+      challans: this.othersApi.listDeliveryChallans(),
       catalog: this.api.listCatalog(),
     })
       .pipe(
@@ -154,7 +175,13 @@ export class SalesInvoicesComponent implements OnInit {
 
           const fromOrderId = this.route.snapshot.queryParamMap.get('fromOrderId');
           const fromChallanId = this.route.snapshot.queryParamMap.get('fromChallanId');
-          if ((fromOrderId || fromChallanId) && !this.editorOpen()) {
+          if ((fromOrderId || fromChallanId) && !this.prefillHandled) {
+            this.prefillHandled = true;
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
             this.openCreate(fromOrderId ?? '', fromChallanId ?? '');
           } else if (this.selected()) {
             this.selected.set(invoices.find((i) => i._id === this.selected()?._id) ?? null);
@@ -181,9 +208,22 @@ export class SalesInvoicesComponent implements OnInit {
 
     if (prefillChallanId) {
       this.onChallanPicked(prefillChallanId);
+      const dc = this.challans().find((c) => c._id === prefillChallanId);
+      this.conversionSource.set({
+        sourceLabel: dc ? `Delivery Challan · ${dc.challanNumber}` : 'Delivery Challan',
+        backLabel: 'Back to Delivery Challans',
+        backRoute: '/others/delivery-challans',
+      });
     } else if (prefillOrderId) {
       this.onOrderPicked(prefillOrderId);
+      const so = this.orders().find((o) => o._id === prefillOrderId);
+      this.conversionSource.set({
+        sourceLabel: so ? `Sales Order · ${so.orderNumber}` : 'Sales Order',
+        backLabel: 'Back to Sales Orders',
+        backRoute: '/sales/orders',
+      });
     } else {
+      this.conversionSource.set(null);
       const cust = this.customers()[0];
       const cat = this.catalog()[0];
       this.formCustomerId.set(cust?._id ?? '');
@@ -340,7 +380,7 @@ export class SalesInvoicesComponent implements OnInit {
           irn: this.formIrn().trim(),
           ackNumber: this.formAckNo().trim(),
           notes: this.formNotes().trim(),
-          status: 'issued',
+          status: 'unpaid',
         });
 
     req$
@@ -350,13 +390,24 @@ export class SalesInvoicesComponent implements OnInit {
       )
       .subscribe({
         next: (saved) => {
+          const src = this.conversionSource();
           this.editorOpen.set(false);
           this.editingId.set(null);
-          this.notice.set(
-            editId
-              ? `Updated Sales Invoice ${saved.invoiceNumber}.`
-              : `Issued GST Sales Invoice ${saved.invoiceNumber}.`,
-          );
+          this.conversionSource.set(null);
+          if (!editId && src) {
+            this.transitionBanner.set({
+              message: `You are now in Sales Invoices — Created ${saved.invoiceNumber} from ${src.sourceLabel}.`,
+              backLabel: src.backLabel,
+              backRoute: src.backRoute,
+            });
+            this.notice.set('');
+          } else {
+            this.notice.set(
+              editId
+                ? `Updated Sales Invoice ${saved.invoiceNumber}.`
+                : `Issued GST Sales Invoice ${saved.invoiceNumber}.`,
+            );
+          }
           this.openDetail(saved);
           this.loadAll();
         },
@@ -436,12 +487,44 @@ export class SalesInvoicesComponent implements OnInit {
       });
   }
 
-  protected createReturn(inv: SalesInvoiceRecord): void {
-    void this.router.navigate(['/sales/returns'], { queryParams: { fromInvoiceId: inv._id } });
+  protected requestReturn(inv: SalesInvoiceRecord): void {
+    this.pendingAction.set({
+      invoice: inv,
+      target: 'return',
+      flowFrom: `Sales Invoice · ${inv.invoiceNumber}`,
+      flowTo: 'Sales Returns',
+      title: `Create Sales Return for ${inv.invoiceNumber}`,
+      message: `You will be taken to Sales Returns to log a new return prefilled from Invoice ${inv.invoiceNumber}. Continue?`,
+      confirmLabel: 'Go to Sales Returns',
+    });
   }
 
-  protected createCreditNote(inv: SalesInvoiceRecord): void {
-    void this.router.navigate(['/sales/credit-notes'], { queryParams: { fromInvoiceId: inv._id } });
+  protected requestCreditNote(inv: SalesInvoiceRecord): void {
+    this.pendingAction.set({
+      invoice: inv,
+      target: 'credit-note',
+      flowFrom: `Sales Invoice · ${inv.invoiceNumber}`,
+      flowTo: 'Credit Notes',
+      title: `Issue Credit Note for ${inv.invoiceNumber}`,
+      message: `You will be taken to Credit Notes to issue a new credit note prefilled from Invoice ${inv.invoiceNumber}. Continue?`,
+      confirmLabel: 'Go to Credit Notes',
+    });
+  }
+
+  protected confirmPendingAction(): void {
+    const act = this.pendingAction();
+    if (!act) return;
+    this.pendingAction.set(null);
+    this.selected.set(null);
+    if (act.target === 'return') {
+      void this.router.navigate(['/sales/returns'], {
+        queryParams: { fromInvoiceId: act.invoice._id },
+      });
+    } else {
+      void this.router.navigate(['/sales/credit-notes'], {
+        queryParams: { fromInvoiceId: act.invoice._id },
+      });
+    }
   }
 
   protected exportCsv(): void {
@@ -468,7 +551,7 @@ export class SalesInvoicesComponent implements OnInit {
         return 'pill green';
       case 'partially_paid':
         return 'pill amber';
-      case 'issued':
+      case 'unpaid':
         return 'pill blue';
       case 'overdue':
       case 'cancelled':

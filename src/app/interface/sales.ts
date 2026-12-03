@@ -196,7 +196,6 @@ export interface CustomerPayload {
 // ── Quotations ────────────────────────────────────────────────────────────────
 
 export type QuotationStatus =
-  | 'draft'
   | 'sent'
   | 'revised'
   | 'approved'
@@ -249,10 +248,7 @@ export interface QuotationRecord {
 // ── Sales Orders ──────────────────────────────────────────────────────────────
 
 export type SalesOrderStatus =
-  | 'draft'
-  | 'confirmed'
   | 'in_production'
-  | 'partially_dispatched'
   | 'dispatched'
   | 'invoiced'
   | 'closed'
@@ -405,8 +401,7 @@ export interface DeliveryChallanRecord {
 // ── Sales Invoices ────────────────────────────────────────────────────────────
 
 export type SalesInvoiceStatus =
-  | 'draft'
-  | 'issued'
+  | 'unpaid'
   | 'partially_paid'
   | 'paid'
   | 'overdue'

@@ -14,7 +14,13 @@ export type SalesNavIcon =
   | 'sales-invoice'
   | 'sales-return'
   | 'credit-note'
-  | 'customers';
+  | 'customers'
+  | 'purchase-order'
+  | 'purchase-invoice'
+  | 'purchase-return'
+  | 'debit-note'
+  | 'vendors'
+  | 'stocks';
 
 export interface SalesNavItem {
   route: string;
@@ -25,12 +31,24 @@ export interface SalesNavItem {
 const SALES_NAV_ITEMS: readonly SalesNavItem[] = [
   { route: '/sales/quotations', label: 'Quotation', icon: 'quotation' },
   { route: '/sales/orders', label: 'Sales Order', icon: 'sales-order' },
-  { route: '/sales/work-orders', label: 'Work Order', icon: 'work-order' },
-  { route: '/sales/delivery-challans', label: 'Delivery Challan', icon: 'delivery-challan' },
   { route: '/sales/invoices', label: 'Sales Invoice', icon: 'sales-invoice' },
   { route: '/sales/returns', label: 'Sales Return', icon: 'sales-return' },
   { route: '/sales/credit-notes', label: 'Credit Note', icon: 'credit-note' },
   { route: '/sales/customers', label: 'Customers', icon: 'customers' },
+];
+
+const PURCHASE_NAV_ITEMS: readonly SalesNavItem[] = [
+  { route: '/purchase/orders', label: 'Purchase Order', icon: 'purchase-order' },
+  { route: '/purchase/invoices', label: 'Purchase Invoice', icon: 'purchase-invoice' },
+  { route: '/purchase/returns', label: 'Purchase Return', icon: 'purchase-return' },
+  { route: '/purchase/debit-notes', label: 'Debit Note', icon: 'debit-note' },
+  { route: '/purchase/vendors', label: 'Vendors', icon: 'vendors' },
+];
+
+const OTHERS_NAV_ITEMS: readonly SalesNavItem[] = [
+  { route: '/others/work-orders', label: 'Work Order', icon: 'work-order' },
+  { route: '/others/delivery-challans', label: 'Delivery Challan', icon: 'delivery-challan' },
+  { route: '/others/stocks', label: 'Stocks', icon: 'stocks' },
 ];
 
 @Component({
@@ -45,10 +63,15 @@ export class AppShellComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly salesItems = SALES_NAV_ITEMS;
+  protected readonly purchaseItems = PURCHASE_NAV_ITEMS;
+  protected readonly othersItems = OTHERS_NAV_ITEMS;
+  protected readonly allNavItems = [...SALES_NAV_ITEMS, ...PURCHASE_NAV_ITEMS, ...OTHERS_NAV_ITEMS];
   protected readonly collapsed = signal(false);
   protected readonly mobileOpen = signal(false);
   protected readonly accountMenuOpen = signal(false);
   protected readonly salesOpen = signal(true);
+  protected readonly purchaseOpen = signal(true);
+  protected readonly othersOpen = signal(true);
   protected readonly switchMode = signal(false);
   protected readonly signingOut = signal(false);
   protected readonly switching = signal(false);
@@ -75,8 +98,12 @@ export class AppShellComponent {
 
   protected readonly breadcrumb = computed(() => {
     const path = this.currentPath();
-    const match = this.salesItems.find((item) => path.startsWith(item.route));
-    if (match) return { group: 'Sales', page: match.label };
+    const salesMatch = this.salesItems.find((item) => path.startsWith(item.route));
+    if (salesMatch) return { group: 'Sales', page: salesMatch.label };
+    const purchaseMatch = this.purchaseItems.find((item) => path.startsWith(item.route));
+    if (purchaseMatch) return { group: 'Purchase', page: purchaseMatch.label };
+    const othersMatch = this.othersItems.find((item) => path.startsWith(item.route));
+    if (othersMatch) return { group: 'Others', page: othersMatch.label };
     return { group: 'Sales', page: 'Workspace' };
   });
 
@@ -172,6 +199,14 @@ export class AppShellComponent {
 
   protected toggleSales(): void {
     this.salesOpen.update((open) => !open);
+  }
+
+  protected togglePurchase(): void {
+    this.purchaseOpen.update((open) => !open);
+  }
+
+  protected toggleOthers(): void {
+    this.othersOpen.update((open) => !open);
   }
 
   protected closeMenus(): void {

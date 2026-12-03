@@ -1,0 +1,410 @@
+<div class="page-header">
+  <div>
+    <h1>Purchase Returns</h1>
+    <p class="subtitle">
+      Outward return of off-spec, damaged, or excess vendor materials with QC sign-off and Debit Note generation.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New Purchase Return
+    </button>
+  </div>
+</div>
+
+@if (transitionBanner(); as tb) {
+  <div class="transition-banner" role="status">
+    <div class="transition-banner-main">
+      <span class="pill green">Purchase Returns</span>
+      <span>{{ tb.message }}</span>
+    </div>
+    <div class="transition-banner-actions">
+      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
+    </div>
+  </div>
+}
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total Return Value</div>
+    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
+    <div class="stat-hint">{{ returns().length }} return notes</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Pending QC Review</div>
+    <div class="stat-value">{{ kpis().pendingQc }}</div>
+    <div class="stat-hint">Awaiting lab verification</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Awaiting Debit Note</div>
+    <div class="stat-value">{{ kpis().readyDebit }}</div>
+    <div class="stat-hint">Eligible for vendor debit</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Debited Returns</div>
+    <div class="stat-value">{{ kpis().debited }}</div>
+    <div class="stat-hint">Adjusted against vendor ledger</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search return #, vendor, bill #…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No purchase returns found</h3>
+      <p>Log a purchase return directly or convert from a Purchase Invoice.</p>
+      <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+        + New Purchase Return
+      </button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Return #</th>
+            <th>Vendor</th>
+            <th>Bill Ref</th>
+            <th>Reason</th>
+            <th>QC</th>
+            <th class="num">Value</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of filtered(); track r._id) {
+            <tr class="clickable-row" (click)="selected.set(r)">
+              <td class="mono">{{ r.returnNumber }}</td>
+              <td><strong>{{ r.vendorSnapshot.name }}</strong></td>
+              <td class="mono">{{ r.purchaseInvoiceNumber || 'Direct' }}</td>
+              <td>{{ r.reason.replace('_', ' ') }}</td>
+              <td><span [class]="pillClass(r.qcStatus)">{{ r.qcStatus.replace('_', ' ') }}</span></td>
+              <td class="num tnum"><strong>{{ money(r.totals.grandTotal) }}</strong></td>
+              <td><span [class]="pillClass(r.status)">{{ r.status }}</span></td>
+              <td class="num" (click)="$event.stopPropagation()">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="selected.set(r)">View</button>
+                  @if (r.status === 'initiated' || r.status === 'dispatched') {
+                    <button *purchaseScope="'update'" type="button" class="btn sm" (click)="openEdit(r)">Edit</button>
+                  }
+                  @if (!r.debitNoteId && r.status !== 'rejected') {
+                    <button *purchaseScope="'convert'" type="button" class="btn sm primary" (click)="requestIssueDebitNote(r)">
+                      + Debit Note
+                    </button>
+                  }
+                  @if (!r.debitNoteId && r.status !== 'debited') {
+                    <button *purchaseScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(r)">
+                      Delete
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Create / Edit Purchase Return Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'New Purchase Return' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Purchase Return' : 'Log Purchase Return' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (!editingId() && conversionSource(); as src) {
+          <div class="conversion-banner" role="status">
+            <div class="conversion-banner-copy">
+              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+                <span class="flow-chip">{{ src.sourceLabel }}</span>
+                <span class="flow-arrow" aria-hidden="true">→</span>
+                <span class="flow-chip target">New Purchase Return</span>
+              </div>
+              <p>You are now in <strong>Purchase Returns</strong>. Confirm returned quantities, batch numbers, and condition.</p>
+            </div>
+            <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
+          </div>
+        }
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label>
+                Against Purchase Invoice (optional)
+                <select [ngModel]="formInvoiceId()" (ngModelChange)="onInvoicePicked($event)">
+                  <option value="">None / Direct Return</option>
+                  @for (inv of invoices(); track inv._id) {
+                    <option [value]="inv._id">{{ inv.invoiceNumber }} — {{ inv.vendorSnapshot.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Vendor *
+                <select [ngModel]="formVendorId()" (ngModelChange)="onVendorChange($event)">
+                  <option value="">Select vendor…</option>
+                  @for (v of vendors(); track v._id) {
+                    <option [value]="v._id">{{ v.name }} ({{ v.vendorCode }})</option>
+                  }
+                </select>
+              </label>
+            }
+            <label>
+              Return Date
+              <input type="date" [ngModel]="formReturnDate()" (ngModelChange)="formReturnDate.set($event)" />
+            </label>
+            <label>
+              Reason
+              <select [ngModel]="formReason()" (ngModelChange)="formReason.set($event)">
+                <option value="quality_off_spec">Quality Off-Spec</option>
+                <option value="damaged_on_arrival">Damaged on Arrival</option>
+                <option value="excess_quantity">Excess Quantity</option>
+                <option value="wrong_material">Wrong Material</option>
+                <option value="short_expiry">Short Expiry / Shelf Life</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>
+              QC Status
+              <select [ngModel]="formQcStatus()" (ngModelChange)="formQcStatus.set($event)">
+                <option value="pending">Pending Review</option>
+                <option value="approved_return">Approved for Return</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </label>
+            <label>
+              Source State (Place of Supply)
+              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
+                @for (s of states; track s.code) {
+                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Reason Details
+              <input type="text" [ngModel]="formReasonDetails()" (ngModelChange)="formReasonDetails.set($event)" />
+            </label>
+          </div>
+        </div>
+
+        <app-line-items-editor
+          [catalog]="catalog()"
+          [items]="formItems()"
+          [placeOfSupplyCode]="formPlaceCode()"
+          [freightCharges]="formFreight()"
+          [packingCharges]="formPacking()"
+          (itemsChange)="onItemsChange($event)"
+          (freightChargesChange)="formFreight.set($event)"
+          (packingChargesChange)="formPacking.set($event)"
+        />
+
+        @if (formItems().length > 0) {
+          <div class="modal-card-section">
+            <div class="drawer-section-title">Batch &amp; Inspection Condition</div>
+            <div class="batch-grid">
+              @for (item of formItems(); track $index) {
+                <div class="batch-row">
+                  <strong class="batch-item-name">{{ item.itemName || 'Line #' + ($index + 1) }}</strong>
+                  <input
+                    type="text"
+                    placeholder="Batch / Lot #"
+                    class="mono"
+                    [ngModel]="itemMeta()[$index]?.batchNumber || ''"
+                    (ngModelChange)="updateItemBatch($index, $event)"
+                  />
+                  <select
+                    [ngModel]="itemMeta()[$index]?.condition || 'off_spec'"
+                    (ngModelChange)="updateItemCondition($index, $event)"
+                  >
+                    <option value="off_spec">Off-Spec</option>
+                    <option value="damaged">Damaged</option>
+                    <option value="good">Good / Unopened</option>
+                  </select>
+                </div>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="modal-card-section">
+          <label>
+            Return Notes
+            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveReturn()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Purchase Return' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as r) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Purchase return details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Purchase Return</span>
+            <h2 class="mono">{{ r.returnNumber }}</h2>
+            <span [class]="pillClass(r.status)">{{ r.status }}</span>
+          </div>
+          <p class="muted">{{ r.vendorSnapshot.companyName || r.vendorSnapshot.name }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Return Date</small>
+              <strong class="tnum">{{ dateFmt(r.returnDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked Bill</small>
+              <strong class="mono">{{ r.purchaseInvoiceNumber || 'Direct' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>QC Status</small>
+              <span [class]="pillClass(r.qcStatus)">{{ r.qcStatus.replace('_', ' ') }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked Debit Note</small>
+              <strong class="mono">{{ r.debitNoteNumber || 'Not Issued' }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Returned Lots</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Item</th><th>Batch</th><th>Condition</th><th class="num">Qty</th><th class="num">Total</th></tr>
+              </thead>
+              <tbody>
+                @for (item of r.items; track $index) {
+                  <tr>
+                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td class="mono">{{ item.batchNumber || '—' }}</td>
+                    <td>{{ item.condition.replace('_', ' ') }}</td>
+                    <td class="num tnum">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num tnum"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (!r.debitNoteId && r.status !== 'debited') {
+          <button *purchaseScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(r)">
+            Delete
+          </button>
+        }
+        @if (r.status === 'initiated' || r.status === 'dispatched') {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="openEdit(r)">Edit</button>
+        }
+        @if (r.qcStatus === 'pending') {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="requestApproveQc(r)">
+            Approve QC
+          </button>
+        }
+        @if (r.status === 'initiated') {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="requestDispatch(r)">
+            Mark Dispatched
+          </button>
+        }
+        @if (!r.debitNoteId && r.status !== 'rejected') {
+          <button *purchaseScope="'convert'" type="button" class="btn primary" (click)="requestIssueDebitNote(r)">
+            + Issue Debit Note
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Purchase Return ' + (deleteTarget()?.returnNumber || '')"
+  [message]="'Remove purchase return ' + (deleteTarget()?.returnNumber || '') + '? Returns with an issued Debit Note cannot be deleted.'"
+  confirmLabel="Delete Return"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingAction()"
+  [tone]="pendingAction()?.tone || 'primary'"
+  badgeLabel="Confirm Action"
+  [flowFrom]="pendingAction()?.flowFrom || ''"
+  [flowTo]="pendingAction()?.flowTo || ''"
+  [title]="pendingAction()?.title || ''"
+  [message]="pendingAction()?.message || ''"
+  [confirmLabel]="pendingAction()?.confirmLabel || 'Confirm'"
+  [busy]="saving()"
+  (confirmed)="confirmPendingAction()"
+  (cancelled)="pendingAction.set(null)"
+/>

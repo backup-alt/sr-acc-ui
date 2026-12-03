@@ -41,8 +41,16 @@ export class CustomersComponent implements OnInit {
   protected readonly detailTab = signal<'quotations' | 'orders' | 'invoices' | 'creditNotes'>('invoices');
   protected readonly deleteTarget = signal<CustomerRecord | null>(null);
 
-  // Blurred Create / Edit Modal
+  // Blurred Create / Edit Modal (Multi-step wizard)
   protected readonly editorOpen = signal(false);
+  protected readonly currentStep = signal<1 | 2 | 3 | 4>(1);
+  protected readonly stepError = signal('');
+  protected readonly wizardSteps = [
+    { step: 1 as const, label: 'Basic & Contact', subtitle: 'Identity & primary contact' },
+    { step: 2 as const, label: 'Tax & GST', subtitle: 'GSTIN, PAN & treatment' },
+    { step: 3 as const, label: 'Addresses', subtitle: 'Billing & shipping locations' },
+    { step: 4 as const, label: 'Commercial', subtitle: 'Credit limit, terms & notes' },
+  ];
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingCode = signal('');
   protected readonly formName = signal('');
@@ -138,6 +146,8 @@ export class CustomersComponent implements OnInit {
   }
 
   protected openCreate(): void {
+    this.currentStep.set(1);
+    this.stepError.set('');
     this.editingId.set(null);
     this.editingCode.set('');
     this.formName.set('');
@@ -169,6 +179,8 @@ export class CustomersComponent implements OnInit {
 
   protected openEdit(c: CustomerRecord, event?: Event): void {
     event?.stopPropagation();
+    this.currentStep.set(1);
+    this.stepError.set('');
     this.editingId.set(c._id);
     this.editingCode.set(c.customerCode);
     this.formName.set(c.name);
@@ -197,6 +209,36 @@ export class CustomersComponent implements OnInit {
     this.formNotes.set(c.notes);
     this.detail.set(null);
     this.editorOpen.set(true);
+  }
+
+  protected goToStep(step: 1 | 2 | 3 | 4): void {
+    if (step > 1 && (!this.formName().trim() || !this.formPhone().trim())) {
+      this.stepError.set('Enter Display Name and Phone number before continuing.');
+      this.currentStep.set(1);
+      return;
+    }
+    this.stepError.set('');
+    this.currentStep.set(step);
+  }
+
+  protected nextStep(): void {
+    const step = this.currentStep();
+    if (step === 1 && (!this.formName().trim() || !this.formPhone().trim())) {
+      this.stepError.set('Display Name and Phone number are required.');
+      return;
+    }
+    this.stepError.set('');
+    if (step < 4) {
+      this.currentStep.set((step + 1) as 1 | 2 | 3 | 4);
+    }
+  }
+
+  protected prevStep(): void {
+    const step = this.currentStep();
+    this.stepError.set('');
+    if (step > 1) {
+      this.currentStep.set((step - 1) as 1 | 2 | 3 | 4);
+    }
   }
 
   protected onGstinInput(raw: string): void {

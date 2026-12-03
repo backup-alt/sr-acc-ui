@@ -28,6 +28,7 @@ export class SalesReturnsComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
   protected readonly money = formatMoney;
@@ -47,6 +48,17 @@ export class SalesReturnsComponent implements OnInit {
   protected readonly searchTerm = signal('');
   protected readonly selected = signal<SalesReturnRecord | null>(null);
   protected readonly deleteTarget = signal<SalesReturnRecord | null>(null);
+  protected readonly creditNoteTarget = signal<SalesReturnRecord | null>(null);
+  protected readonly conversionSource = signal<{
+    sourceLabel: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
+  protected readonly transitionBanner = signal<{
+    message: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
@@ -134,7 +146,13 @@ export class SalesReturnsComponent implements OnInit {
           this.catalog.set(catalog);
 
           const fromInvoiceId = this.route.snapshot.queryParamMap.get('fromInvoiceId');
-          if (fromInvoiceId && !this.editorOpen()) {
+          if (fromInvoiceId && !this.prefillHandled) {
+            this.prefillHandled = true;
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
             this.openCreate(fromInvoiceId);
           } else if (this.selected()) {
             this.selected.set(returns.find((r) => r._id === this.selected()?._id) ?? null);
@@ -157,7 +175,14 @@ export class SalesReturnsComponent implements OnInit {
 
     if (prefillInvoiceId) {
       this.onInvoicePicked(prefillInvoiceId);
+      const inv = this.invoices().find((i) => i._id === prefillInvoiceId);
+      this.conversionSource.set({
+        sourceLabel: inv ? `Sales Invoice · ${inv.invoiceNumber}` : 'Sales Invoice',
+        backLabel: 'Back to Sales Invoices',
+        backRoute: '/sales/invoices',
+      });
     } else {
+      this.conversionSource.set(null);
       const cust = this.customers()[0];
       const cat = this.catalog()[0];
       this.formCustomerId.set(cust?._id ?? '');
@@ -282,13 +307,24 @@ export class SalesReturnsComponent implements OnInit {
       )
       .subscribe({
         next: (saved) => {
+          const src = this.conversionSource();
           this.editorOpen.set(false);
           this.editingId.set(null);
-          this.notice.set(
-            editId
-              ? `Updated Sales Return ${saved.returnNumber}.`
-              : `Logged Sales Return ${saved.returnNumber}.`,
-          );
+          this.conversionSource.set(null);
+          if (!editId && src) {
+            this.transitionBanner.set({
+              message: `You are now in Sales Returns — Logged ${saved.returnNumber} from ${src.sourceLabel}.`,
+              backLabel: src.backLabel,
+              backRoute: src.backRoute,
+            });
+            this.notice.set('');
+          } else {
+            this.notice.set(
+              editId
+                ? `Updated Sales Return ${saved.returnNumber}.`
+                : `Logged Sales Return ${saved.returnNumber}.`,
+            );
+          }
           this.selected.set(saved);
           this.loadAll();
         },
@@ -343,8 +379,16 @@ export class SalesReturnsComponent implements OnInit {
       });
   }
 
-  protected issueCreditNote(r: SalesReturnRecord): void {
-    void this.router.navigate(['/sales/credit-notes'], { queryParams: { fromReturnId: r._id } });
+  protected requestCreditNote(r: SalesReturnRecord): void {
+    this.creditNoteTarget.set(r);
+  }
+
+  protected confirmCreditNote(): void {
+    const target = this.creditNoteTarget();
+    if (!target) return;
+    this.creditNoteTarget.set(null);
+    this.selected.set(null);
+    void this.router.navigate(['/sales/credit-notes'], { queryParams: { fromReturnId: target._id } });
   }
 
   protected exportCsv(): void {

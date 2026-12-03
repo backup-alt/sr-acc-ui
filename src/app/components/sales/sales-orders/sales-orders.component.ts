@@ -1,3 +1,4 @@
+import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -34,6 +35,7 @@ export class SalesOrdersComponent implements OnInit {
   protected readonly saving = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
+  protected readonly statusError = signal<{ orderId: string; message: string } | null>(null);
 
   protected readonly orders = signal<SalesOrderRecord[]>([]);
   protected readonly customers = signal<CustomerRecord[]>([]);
@@ -43,6 +45,20 @@ export class SalesOrdersComponent implements OnInit {
   protected readonly searchTerm = signal('');
   protected readonly selected = signal<SalesOrderRecord | null>(null);
   protected readonly deleteTarget = signal<SalesOrderRecord | null>(null);
+  protected readonly pendingAction = signal<{
+    order: SalesOrderRecord;
+    target: 'invoice' | 'work-order' | 'delivery-challan';
+    flowFrom: string;
+    flowTo: string;
+    title: string;
+    message: string;
+    confirmLabel: string;
+  } | null>(null);
+  protected readonly transitionBanner = signal<{
+    message: string;
+    backLabel: string;
+    backRoute: string;
+  } | null>(null);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
@@ -64,9 +80,7 @@ export class SalesOrdersComponent implements OnInit {
     const count = (s: SalesOrderStatus) => rows.filter((r) => r.status === s).length;
     return [
       { key: 'all', label: 'All', count: rows.length },
-      { key: 'confirmed', label: 'Confirmed', count: count('confirmed') },
       { key: 'in_production', label: 'In Production', count: count('in_production') },
-      { key: 'partially_dispatched', label: 'Partial Dispatch', count: count('partially_dispatched') },
       { key: 'dispatched', label: 'Dispatched', count: count('dispatched') },
       { key: 'invoiced', label: 'Invoiced', count: count('invoiced') },
       { key: 'closed', label: 'Closed', count: count('closed') },
@@ -93,9 +107,7 @@ export class SalesOrdersComponent implements OnInit {
     const open = rows.filter((r) => !['invoiced', 'closed'].includes(r.status));
     const openValue = open.reduce((s, r) => s + r.totals.grandTotal, 0);
     const inProd = rows.filter((r) => r.status === 'in_production').length;
-    const pendingDispatch = rows.filter((r) =>
-      ['confirmed', 'in_production', 'partially_dispatched'].includes(r.status),
-    ).length;
+    const pendingDispatch = rows.filter((r) => r.status === 'in_production').length;
     return { openValue, openCount: open.length, inProd, pendingDispatch };
   });
 
@@ -133,7 +145,21 @@ export class SalesOrdersComponent implements OnInit {
           const highlightId = this.route.snapshot.queryParamMap.get('highlightId');
           if (highlightId && !this.selected()) {
             const match = orders.find((o) => o._id === highlightId);
-            if (match) this.selected.set(match);
+            if (match) {
+              this.selected.set(match);
+              if (match.quotationNumber) {
+                this.transitionBanner.set({
+                  message: `Switched to Sales Orders — Created ${match.orderNumber} from Quotation ${match.quotationNumber}.`,
+                  backLabel: 'Back to Quotations',
+                  backRoute: '/sales/quotations',
+                });
+              }
+            }
+            void this.router.navigate([], {
+              relativeTo: this.route,
+              queryParams: {},
+              replaceUrl: true,
+            });
           } else if (this.selected()) {
             this.selected.set(orders.find((o) => o._id === this.selected()?._id) ?? null);
           }
@@ -145,10 +171,8 @@ export class SalesOrdersComponent implements OnInit {
   protected openCreate(): void {
     this.editingId.set(null);
     this.editingNumber.set('');
-    const firstCust = this.customers()[0];
-    const firstCat = this.catalog()[0];
-    this.formCustomerId.set(firstCust?._id ?? '');
-    this.formPlaceCode.set(firstCust?.billingAddress?.stateCode || '33');
+    this.formCustomerId.set('');
+    this.formPlaceCode.set('33');
     this.formCustomerPo.set('');
     this.formOrderDate.set(todayIsoDate());
     this.formExpectedDate.set('');
@@ -157,20 +181,7 @@ export class SalesOrdersComponent implements OnInit {
     this.formNotes.set('');
     this.formFreight.set(0);
     this.formPacking.set(0);
-    this.formItems.set([
-      {
-        catalogItemId: firstCat?._id,
-        sku: firstCat?.sku ?? '',
-        itemName: firstCat?.name ?? '',
-        description: '',
-        hsnCode: firstCat?.hsnCode ?? '39073010',
-        unit: firstCat?.unit ?? 'kg',
-        quantity: 1000,
-        unitPrice: firstCat?.defaultPrice ?? 0,
-        discountPercent: 0,
-        gstRate: firstCat?.gstRate ?? 18,
-      },
-    ]);
+    this.formItems.set([]);
     this.editorOpen.set(true);
   }
 
@@ -214,9 +225,13 @@ export class SalesOrdersComponent implements OnInit {
     }
   }
 
+  protected canSaveOrder(): boolean {
+    return !!this.formCustomerId() && hasCompleteBillingLines(this.formItems());
+  }
+
   protected saveOrder(): void {
     if (this.saving()) return;
-    if (!this.formCustomerId() || this.formItems().length === 0) {
+    if (!this.canSaveOrder()) {
       this.error.set('Select a customer and include at least one item.');
       return;
     }
@@ -240,7 +255,7 @@ export class SalesOrdersComponent implements OnInit {
 
     const req$ = editId
       ? this.api.updateOrder(editId, payload)
-      : this.api.createOrder({ ...payload, status: 'confirmed' });
+      : this.api.createOrder({ ...payload, status: 'in_production' });
 
     req$
       .pipe(
@@ -265,7 +280,7 @@ export class SalesOrdersComponent implements OnInit {
 
   protected setStatus(order: SalesOrderRecord, status: SalesOrderStatus): void {
     this.saving.set(true);
-    this.error.set('');
+    this.statusError.set(null);
     this.api
       .updateOrderStatus(order._id, status)
       .pipe(
@@ -277,7 +292,7 @@ export class SalesOrdersComponent implements OnInit {
           this.notice.set(`Order ${updated.orderNumber} updated to ${updated.status.replace('_', ' ')}.`);
           this.loadAll();
         },
-        error: (err: unknown) => this.error.set(salesError(err)),
+        error: (err: unknown) => this.statusError.set({ orderId: order._id, message: salesError(err) }),
       });
   }
 
@@ -312,19 +327,63 @@ export class SalesOrdersComponent implements OnInit {
   }
 
   protected canEdit(o: SalesOrderRecord): boolean {
-    return o.status === 'draft' || o.status === 'confirmed';
+    return o.status === 'in_production';
   }
 
-  protected launchWorkOrder(order: SalesOrderRecord): void {
-    void this.router.navigate(['/sales/work-orders'], { queryParams: { fromOrderId: order._id } });
+  protected requestWorkOrder(order: SalesOrderRecord): void {
+    this.pendingAction.set({
+      order,
+      target: 'work-order',
+      flowFrom: `Sales Order · ${order.orderNumber}`,
+      flowTo: 'Others / Work Orders',
+      title: `Create Work Order for ${order.orderNumber}`,
+      message: `You will be taken to Others → Work Orders to create a new Work Order prefilled from ${order.orderNumber}. Continue?`,
+      confirmLabel: 'Go to Work Orders',
+    });
   }
 
-  protected launchDeliveryChallan(order: SalesOrderRecord): void {
-    void this.router.navigate(['/sales/delivery-challans'], { queryParams: { fromOrderId: order._id } });
+  protected requestDeliveryChallan(order: SalesOrderRecord): void {
+    this.pendingAction.set({
+      order,
+      target: 'delivery-challan',
+      flowFrom: `Sales Order · ${order.orderNumber}`,
+      flowTo: 'Others / Delivery Challans',
+      title: `Create Delivery Challan for ${order.orderNumber}`,
+      message: `You will be taken to Others → Delivery Challans to issue a challan prefilled from ${order.orderNumber}. Continue?`,
+      confirmLabel: 'Go to Delivery Challans',
+    });
   }
 
-  protected launchInvoice(order: SalesOrderRecord): void {
-    void this.router.navigate(['/sales/invoices'], { queryParams: { fromOrderId: order._id } });
+  protected requestInvoice(order: SalesOrderRecord): void {
+    this.pendingAction.set({
+      order,
+      target: 'invoice',
+      flowFrom: `Sales Order · ${order.orderNumber}`,
+      flowTo: 'Sales Invoices',
+      title: `Create Sales Invoice for ${order.orderNumber}`,
+      message: `You will be taken to Sales Invoices to create a new GST Sales Invoice prefilled from ${order.orderNumber}. Continue?`,
+      confirmLabel: 'Go to Sales Invoices',
+    });
+  }
+
+  protected confirmPendingAction(): void {
+    const act = this.pendingAction();
+    if (!act) return;
+    this.pendingAction.set(null);
+    this.selected.set(null);
+    if (act.target === 'work-order') {
+      void this.router.navigate(['/others/work-orders'], {
+        queryParams: { fromOrderId: act.order._id },
+      });
+    } else if (act.target === 'delivery-challan') {
+      void this.router.navigate(['/others/delivery-challans'], {
+        queryParams: { fromOrderId: act.order._id },
+      });
+    } else {
+      void this.router.navigate(['/sales/invoices'], {
+        queryParams: { fromOrderId: act.order._id },
+      });
+    }
   }
 
   protected pct(part: number, total: number): number {
@@ -355,10 +414,7 @@ export class SalesOrdersComponent implements OnInit {
       case 'dispatched':
         return 'pill green';
       case 'in_production':
-      case 'partially_dispatched':
         return 'pill amber';
-      case 'confirmed':
-        return 'pill blue';
       case 'cancelled':
         return 'pill red';
       default:

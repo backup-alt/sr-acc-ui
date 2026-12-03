@@ -1,0 +1,382 @@
+<div class="page-header">
+  <div>
+    <h1>Purchase Orders</h1>
+    <p class="subtitle">
+      Vendor-issued purchase orders and quotations manually entered by office staff to track raw material sources, pricing, and delivery.
+    </p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Enter Purchase Order
+    </button>
+  </div>
+</div>
+
+@if (error()) {
+  <p class="notice error" role="alert">{{ error() }}</p>
+}
+@if (notice()) {
+  <p class="notice success" role="status">{{ notice() }}</p>
+}
+
+<section class="summary-grid">
+  <div class="stat-card accent">
+    <div class="stat-label">Total PO Commitment</div>
+    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
+    <div class="stat-hint">{{ orders().length }} purchase orders</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Open / Pending Receipt</div>
+    <div class="stat-value">{{ kpis().openCount }}</div>
+    <div class="stat-hint">Awaiting vendor dispatch</div>
+  </div>
+  <div class="stat-card positive">
+    <div class="stat-label">Received (Unbilled)</div>
+    <div class="stat-value">{{ kpis().receivedCount }}</div>
+    <div class="stat-hint">Ready for purchase invoice</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Invoiced / Closed</div>
+    <div class="stat-value">{{ kpis().invoicedCount }}</div>
+    <div class="stat-hint">Matched to vendor bills</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="filter-bar">
+    <div class="filter-pills">
+      @for (tab of statusTabs(); track tab.key) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="statusFilter() === tab.key"
+          (click)="statusFilter.set(tab.key)"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="count">{{ tab.count }}</span>
+        </button>
+      }
+    </div>
+    <input
+      type="search"
+      class="search-input"
+      placeholder="Search PO #, vendor, quote ref…"
+      [ngModel]="searchTerm()"
+      (ngModelChange)="searchTerm.set($event)"
+    />
+  </div>
+
+  @if (loading()) {
+    <div class="skeleton-list">
+      <div class="pp-skeleton"></div>
+      <div class="pp-skeleton"></div>
+    </div>
+  } @else if (filtered().length === 0) {
+    <div class="empty-state">
+      <h3>No purchase orders found</h3>
+      <p>Manually enter a vendor-issued order or quotation to record raw material rates and source details.</p>
+      <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+        + Enter Purchase Order
+      </button>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>PO #</th>
+            <th>Vendor</th>
+            <th>Order Date</th>
+            <th>Expected Delivery</th>
+            <th>Priority</th>
+            <th class="num">Amount</th>
+            <th>Status</th>
+            <th class="num">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (po of filtered(); track po._id) {
+            <tr class="clickable-row" (click)="selected.set(po)">
+              <td class="mono">{{ po.orderNumber }}</td>
+              <td>
+                <strong>{{ po.vendorSnapshot.name }}</strong>
+                <div class="muted">{{ po.vendorQuoteRef || po.vendorSnapshot.vendorCode }}</div>
+              </td>
+              <td class="tnum">{{ dateFmt(po.orderDate) }}</td>
+              <td class="tnum">{{ po.expectedDeliveryDate ? dateFmt(po.expectedDeliveryDate) : '—' }}</td>
+              <td><span class="pill neutral">{{ po.priority }}</span></td>
+              <td class="num"><strong>{{ money(po.totals.grandTotal) }}</strong></td>
+              <td><span [class]="pillClass(po.status)">{{ po.status.replace('_', ' ') }}</span></td>
+              <td class="num" (click)="$event.stopPropagation()">
+                <div class="table-actions">
+                  <button type="button" class="btn sm" (click)="selected.set(po)">View</button>
+                  @if (canEdit(po)) {
+                    <button *purchaseScope="'update'" type="button" class="btn sm" (click)="openEdit(po)">Edit</button>
+                  }
+                  @if (po.status !== 'invoiced' && po.status !== 'closed' && po.status !== 'cancelled') {
+                    <button *purchaseScope="'convert'" type="button" class="btn sm primary" (click)="requestConvertInvoice(po)">
+                      + Invoice
+                    </button>
+                  }
+                  @if (po.status !== 'invoiced' && po.status !== 'closed') {
+                    <button *purchaseScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(po)">
+                      Delete
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Create / Edit Purchase Order Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'Vendor Document Entry' }}
+          </span>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Purchase Order' : 'Enter Vendor Purchase Order' }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Vendor *
+              <select [ngModel]="formVendorId()" (ngModelChange)="onVendorChange($event)" [disabled]="!!editingId()">
+                <option value="">Select vendor…</option>
+                @for (v of vendors(); track v._id) {
+                  <option [value]="v._id">{{ v.name }} ({{ v.vendorCode }})</option>
+                }
+              </select>
+            </label>
+            <label>
+              Vendor Quote / Order Ref #
+              <input type="text" [ngModel]="formVendorQuoteRef()" (ngModelChange)="formVendorQuoteRef.set($event)" placeholder="e.g. MPL/QT/2026/089" />
+            </label>
+            <label>
+              Order Date
+              <input type="date" [ngModel]="formOrderDate()" (ngModelChange)="formOrderDate.set($event)" />
+            </label>
+            <label>
+              Expected Delivery Date
+              <input type="date" [ngModel]="formExpectedDate()" (ngModelChange)="formExpectedDate.set($event)" />
+            </label>
+            <label>
+              Source State (Place of Supply)
+              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
+                @for (s of states; track s.code) {
+                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Priority
+              <select [ngModel]="formPriority()" (ngModelChange)="formPriority.set($event)">
+                <option value="normal">Normal</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+            </label>
+            <label>
+              Payment Terms (Days)
+              <input type="number" min="0" max="365" [ngModel]="formPaymentTerms()" (ngModelChange)="formPaymentTerms.set(+$event)" />
+            </label>
+            <label>
+              Delivery Terms
+              <input type="text" [ngModel]="formDeliveryTerms()" (ngModelChange)="formDeliveryTerms.set($event)" />
+            </label>
+          </div>
+        </div>
+
+        <app-line-items-editor
+          [catalog]="catalog()"
+          [items]="formItems()"
+          [placeOfSupplyCode]="formPlaceCode()"
+          [freightCharges]="formFreight()"
+          [packingCharges]="formPacking()"
+          [blankNewLines]="true"
+          (itemsChange)="formItems.set($event)"
+          (freightChargesChange)="formFreight.set($event)"
+          (packingChargesChange)="formPacking.set($event)"
+        />
+
+        <div class="modal-card-section">
+          <label>
+            Vendor Document / Source Notes
+            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveOrder()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Purchase Order' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as po) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Purchase order details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Purchase Order</span>
+            <h2 class="mono">{{ po.orderNumber }}</h2>
+            <span [class]="pillClass(po.status)">{{ po.status.replace('_', ' ') }}</span>
+          </div>
+          <p class="muted">{{ po.vendorSnapshot.companyName || po.vendorSnapshot.name }} · {{ po.vendorSnapshot.state }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Order Date</small>
+              <strong class="tnum">{{ dateFmt(po.orderDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Expected Delivery</small>
+              <strong class="tnum">{{ po.expectedDeliveryDate ? dateFmt(po.expectedDeliveryDate) : '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Vendor Quote Ref</small>
+              <strong class="mono">{{ po.vendorQuoteRef || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Payment Terms</small>
+              <strong>{{ po.paymentTermsDays }} days</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Line Items &amp; Fulfilment</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Material / SKU</th>
+                  <th>HSN</th>
+                  <th class="num">Ordered</th>
+                  <th class="num">Received</th>
+                  <th class="num">Invoiced</th>
+                  <th class="num">Rate</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of po.items; track $index) {
+                  <tr>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                      <div class="muted mono">{{ item.sku || '—' }}</div>
+                    </td>
+                    <td class="mono">{{ item.hsnCode }}</td>
+                    <td class="num tnum">{{ item.quantity }} {{ item.unit }}</td>
+                    <td class="num tnum">{{ item.receivedQty }}</td>
+                    <td class="num tnum">{{ item.invoicedQty }}</td>
+                    <td class="num tnum">{{ money(item.unitPrice) }}</td>
+                    <td class="num tnum"><strong>{{ money(item.lineTotal) }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Taxable Value</small>
+              <strong class="tnum">{{ money(po.totals.taxableTotal) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Total GST</small>
+              <strong class="tnum">{{ money(po.totals.taxTotal) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Freight &amp; Packing</small>
+              <strong class="tnum">{{ money(po.totals.freightCharges + po.totals.packingCharges) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Grand Total</small>
+              <strong class="tnum">{{ money(po.totals.grandTotal) }}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button *purchaseScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(po)">
+          Delete
+        </button>
+        @if (canEdit(po)) {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="openEdit(po)">Edit</button>
+        }
+        @if (po.status === 'ordered' || po.status === 'partially_received') {
+          <button *purchaseScope="'update'" type="button" class="btn success" (click)="requestMarkReceived(po)">
+            Mark Received
+          </button>
+        }
+        @if (po.status === 'received' || po.status === 'invoiced') {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="requestCloseOrder(po)">
+            Close PO
+          </button>
+        }
+        @if (po.status !== 'invoiced' && po.status !== 'closed' && po.status !== 'cancelled') {
+          <button *purchaseScope="'convert'" type="button" class="btn primary" (click)="requestConvertInvoice(po)">
+            + Convert to Purchase Invoice
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Purchase Order ' + (deleteTarget()?.orderNumber || '')"
+  [message]="'Remove purchase order ' + (deleteTarget()?.orderNumber || '') + '? Orders linked to a Purchase Invoice cannot be deleted.'"
+  confirmLabel="Delete PO"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingAction()"
+  [tone]="pendingAction()?.tone || 'primary'"
+  badgeLabel="Confirm Action"
+  [flowFrom]="pendingAction()?.flowFrom || ''"
+  [flowTo]="pendingAction()?.flowTo || ''"
+  [title]="pendingAction()?.title || ''"
+  [message]="pendingAction()?.message || ''"
+  [confirmLabel]="pendingAction()?.confirmLabel || 'Confirm'"
+  [busy]="saving()"
+  (confirmed)="confirmPendingAction()"
+  (cancelled)="pendingAction.set(null)"
+/>

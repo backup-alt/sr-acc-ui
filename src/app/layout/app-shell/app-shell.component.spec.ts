@@ -13,7 +13,7 @@ describe('AppShellComponent', () => {
     }).compileComponents();
   });
 
-  it('renders only the Sales module with all 8 sales categories and SVG icons in the side navigation', () => {
+  it('renders the Sales, Purchase, and Others modules with their categories and SVG icons in the side navigation', () => {
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
 
@@ -21,8 +21,10 @@ describe('AppShellComponent', () => {
     const sectionBtns = Array.from(el.querySelectorAll('.nav-section-btn')).map((b) =>
       b.textContent?.trim(),
     );
-    expect(sectionBtns.length).toBe(1);
+    expect(sectionBtns.length).toBe(3);
     expect(sectionBtns[0]).toContain('Sales');
+    expect(sectionBtns[1]).toContain('Purchase');
+    expect(sectionBtns[2]).toContain('Others');
 
     const labels = Array.from(el.querySelectorAll('.nav-item .nav-label')).map((n) =>
       n.textContent?.trim(),
@@ -30,13 +32,19 @@ describe('AppShellComponent', () => {
     expect(labels).toEqual([
       'Quotation',
       'Sales Order',
-      'Work Order',
-      'Delivery Challan',
       'Sales Invoice',
       'Sales Return',
       'Credit Note',
       'Customers',
+      'Purchase Order',
+      'Purchase Invoice',
+      'Purchase Return',
+      'Debit Note',
+      'Vendors',
+      'Work Order',
+      'Delivery Challan',
+      'Stocks',
     ]);
-    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(8);
+    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(14);
   });
 });

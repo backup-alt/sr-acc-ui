@@ -1,0 +1,48 @@
+@if (open) {
+  <div class="sales-modal-backdrop" (click)="!busy && cancelled.emit()">
+    <div
+      class="sales-modal sm"
+      role="alertdialog"
+      aria-modal="true"
+      [attr.aria-label]="title"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.danger]="tone === 'danger'">
+        <div>
+          <span class="mode-badge" [class.danger]="tone === 'danger'">
+            {{ badgeLabel || (tone === 'danger' ? 'Delete Confirmation' : 'Confirm Action') }}
+          </span>
+          <h2 class="confirm-title">{{ title }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="busy" (click)="cancelled.emit()">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (flowFrom && flowTo) {
+          <div class="flow-strip" aria-label="Module transition">
+            <span class="flow-chip">{{ flowFrom }}</span>
+            <span class="flow-arrow" aria-hidden="true">→</span>
+            <span class="flow-chip target">{{ flowTo }}</span>
+          </div>
+        }
+        <div class="modal-card-section">
+          <p>{{ message }}</p>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="busy" (click)="cancelled.emit()">Cancel</button>
+        <button
+          type="button"
+          class="btn"
+          [class.danger]="tone === 'danger'"
+          [class.primary]="tone === 'primary'"
+          [disabled]="busy"
+          (click)="confirmed.emit()"
+        >
+          {{ busy ? busyLabel || (tone === 'danger' ? 'Deleting…' : 'Processing…') : confirmLabel }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
