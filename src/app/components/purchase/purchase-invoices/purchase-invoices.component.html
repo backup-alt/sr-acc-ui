@@ -185,21 +185,25 @@
             @if (!editingId()) {
               <label>
                 From Purchase Order (optional)
-                <select [ngModel]="formOrderId()" (ngModelChange)="onOrderPicked($event)">
-                  <option value="">None / Direct Bill</option>
-                  @for (po of orders(); track po._id) {
-                    <option [value]="po._id">{{ po.orderNumber }} — {{ po.vendorSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None / Direct Bill"
+                  searchPlaceholder="Search PO #…"
+                  [options]="orderOptions()"
+                  [value]="formOrderId()"
+                  (valueChange)="onOrderPicked($event)"
+                  ariaLabel="From Purchase Order"
+                />
               </label>
               <label>
                 Vendor *
-                <select [ngModel]="formVendorId()" (ngModelChange)="onVendorChange($event)">
-                  <option value="">Select vendor…</option>
-                  @for (v of vendors(); track v._id) {
-                    <option [value]="v._id">{{ v.name }} ({{ v.vendorCode }})</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Select vendor…"
+                  searchPlaceholder="Search vendor…"
+                  [options]="vendorOptions()"
+                  [value]="formVendorId()"
+                  (valueChange)="onVendorChange($event)"
+                  ariaLabel="Vendor"
+                />
               </label>
             }
             <label>
@@ -227,11 +231,13 @@
             @if (!editingLockedAmounts()) {
               <label>
                 Source State (Place of Supply)
-                <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
-                  @for (s of states; track s.code) {
-                    <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                  }
-                </select>
+                <app-select
+                  [options]="stateOptions"
+                  [value]="formPlaceCode()"
+                  (valueChange)="formPlaceCode.set($event)"
+                  searchPlaceholder="Search state…"
+                  ariaLabel="Source State"
+                />
               </label>
             }
           </div>
@@ -342,15 +348,12 @@
               </label>
               <label>
                 Mode
-                <select [ngModel]="payMode()" (ngModelChange)="payMode.set($event)">
-                  <option value="neft">NEFT</option>
-                  <option value="rtgs">RTGS</option>
-                  <option value="imps">IMPS</option>
-                  <option value="upi">UPI</option>
-                  <option value="cheque">Cheque</option>
-                  <option value="cash">Cash</option>
-                  <option value="bank_transfer">Bank Transfer</option>
-                </select>
+                <app-select
+                  [options]="paymentModeOptions"
+                  [value]="payMode()"
+                  (valueChange)="payMode.set($any($event))"
+                  ariaLabel="Payment Mode"
+                />
               </label>
               <label>
                 UTR / Cheque Reference

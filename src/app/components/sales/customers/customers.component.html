@@ -181,12 +181,12 @@
                 </label>
                 <label>
                   Customer Type
-                  <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
-                    <option value="existing">Existing</option>
-                    <option value="new">New</option>
-                    <option value="distributor">Distributor</option>
-                    <option value="export">Export</option>
-                  </select>
+                  <app-select
+                    [options]="customerTypeOptions"
+                    [value]="formType()"
+                    (valueChange)="formType.set($any($event))"
+                    ariaLabel="Customer Type"
+                  />
                 </label>
                 <label>
                   Contact Person
@@ -218,12 +218,12 @@
                 </label>
                 <label>
                   GST Treatment
-                  <select [ngModel]="formGstTreatment()" (ngModelChange)="formGstTreatment.set($event)">
-                    <option value="registered">Registered Regular</option>
-                    <option value="unregistered">Unregistered</option>
-                    <option value="sez">SEZ</option>
-                    <option value="export">Export</option>
-                  </select>
+                  <app-select
+                    [options]="gstTreatmentOptions"
+                    [value]="formGstTreatment()"
+                    (valueChange)="formGstTreatment.set($any($event))"
+                    ariaLabel="GST Treatment"
+                  />
                 </label>
               </div>
             </div>
@@ -243,11 +243,13 @@
                 </label>
                 <label>
                   Billing State (GST Code)
-                  <select [ngModel]="formBillStateCode()" (ngModelChange)="formBillStateCode.set($event)">
-                    @for (s of states; track s.code) {
-                      <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                    }
-                  </select>
+                  <app-select
+                    [options]="stateOptions"
+                    [value]="formBillStateCode()"
+                    (valueChange)="formBillStateCode.set($event)"
+                    searchPlaceholder="Search state…"
+                    ariaLabel="Billing State"
+                  />
                 </label>
                 <label>
                   Pincode
@@ -272,11 +274,13 @@
                   </label>
                   <label>
                     Shipping State
-                    <select [ngModel]="formShipStateCode()" (ngModelChange)="formShipStateCode.set($event)">
-                      @for (s of states; track s.code) {
-                        <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                      }
-                    </select>
+                    <app-select
+                      [options]="stateOptions"
+                      [value]="formShipStateCode()"
+                      (valueChange)="formShipStateCode.set($event)"
+                      searchPlaceholder="Search state…"
+                      ariaLabel="Shipping State"
+                    />
                   </label>
                   <label>
                     Shipping Pincode
@@ -309,11 +313,12 @@
                 </label>
                 <label>
                   Account Status
-                  <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
-                    <option value="active">Active</option>
-                    <option value="on_hold">Credit Hold</option>
-                    <option value="inactive">Inactive</option>
-                  </select>
+                  <app-select
+                    [options]="statusOptions"
+                    [value]="formStatus()"
+                    (valueChange)="formStatus.set($any($event))"
+                    ariaLabel="Account Status"
+                  />
                 </label>
               </div>
               <label class="notes-field">

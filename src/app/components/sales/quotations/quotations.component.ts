@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import {
   INDIAN_GST_STATES,
+  STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
   type CustomerRecord,
   type QuotationRecord,
@@ -12,6 +13,7 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatDateTime, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -26,6 +28,15 @@ export class QuotationsComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly statusOptions: readonly SelectOption[] = [
+    { value: 'sent', label: 'Sent to Customer' },
+    { value: 'approved', label: 'Approved', badge: 'Approved', badgeTone: 'green' },
+  ];
+  protected readonly customerOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select customer…' },
+    ...this.customers().map((c) => ({ value: c._id, label: `${c.name} (${c.customerCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
   protected readonly dateTimeFmt = formatDateTime;

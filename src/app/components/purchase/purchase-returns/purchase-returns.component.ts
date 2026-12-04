@@ -14,10 +14,12 @@ import type {
 } from '../../../interface/purchase';
 import {
   INDIAN_GST_STATES,
+  STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
   type ReturnItemCondition,
   type TaxLineItemInput,
 } from '../../../interface/sales';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
 import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
@@ -61,6 +63,36 @@ export class PurchaseReturnsComponent implements OnInit {
   private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly reasonOptions: readonly SelectOption[] = [
+    { value: 'quality_off_spec', label: 'Quality Off-Spec' },
+    { value: 'damaged_on_arrival', label: 'Damaged on Arrival' },
+    { value: 'excess_quantity', label: 'Excess Quantity' },
+    { value: 'wrong_material', label: 'Wrong Material' },
+    { value: 'short_expiry', label: 'Short Expiry / Shelf Life' },
+    { value: 'other', label: 'Other' },
+  ];
+  protected readonly qcOptions: readonly SelectOption[] = [
+    { value: 'pending', label: 'Pending Review' },
+    { value: 'approved_return', label: 'Approved for Return' },
+    { value: 'rejected', label: 'Rejected' },
+  ];
+  protected readonly conditionOptions: readonly SelectOption[] = [
+    { value: 'off_spec', label: 'Off-Spec' },
+    { value: 'damaged', label: 'Damaged' },
+    { value: 'good', label: 'Good / Unopened' },
+  ];
+  protected readonly invoiceOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Direct Return' },
+    ...this.invoices().map((inv) => ({
+      value: inv._id,
+      label: `${inv.invoiceNumber} — ${inv.vendorSnapshot.name}`,
+    })),
+  ]);
+  protected readonly vendorOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select vendor…' },
+    ...this.vendors().map((v) => ({ value: v._id, label: `${v.name} (${v.vendorCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

@@ -169,30 +169,36 @@
             @if (!editingId()) {
               <label>
                 From Sales Return (optional)
-                <select [ngModel]="formReturnId()" (ngModelChange)="onReturnPicked($event)">
-                  <option value="">None</option>
-                  @for (sr of returns(); track sr._id) {
-                    <option [value]="sr._id">{{ sr.returnNumber }} — {{ sr.customerSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None"
+                  searchPlaceholder="Search return #…"
+                  [options]="returnOptions()"
+                  [value]="formReturnId()"
+                  (valueChange)="onReturnPicked($event)"
+                  ariaLabel="From Sales Return"
+                />
               </label>
               <label>
                 Reference Sales Invoice (optional)
-                <select [ngModel]="formInvoiceId()" (ngModelChange)="onInvoicePicked($event)">
-                  <option value="">None / Unlinked</option>
-                  @for (inv of invoices(); track inv._id) {
-                    <option [value]="inv._id">{{ inv.invoiceNumber }} — {{ inv.customerSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None / Unlinked"
+                  searchPlaceholder="Search invoice #…"
+                  [options]="invoiceOptions()"
+                  [value]="formInvoiceId()"
+                  (valueChange)="onInvoicePicked($event)"
+                  ariaLabel="Reference Sales Invoice"
+                />
               </label>
               <label>
                 Customer
-                <select [ngModel]="formCustomerId()" (ngModelChange)="formCustomerId.set($event)">
-                  <option value="">Select customer…</option>
-                  @for (c of customers(); track c._id) {
-                    <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Select customer…"
+                  searchPlaceholder="Search customer…"
+                  [options]="customerOptions()"
+                  [value]="formCustomerId()"
+                  (valueChange)="formCustomerId.set($event)"
+                  ariaLabel="Customer"
+                />
               </label>
             }
             <label>
@@ -201,23 +207,22 @@
             </label>
             <label>
               Reason
-              <select [ngModel]="formReason()" (ngModelChange)="formReason.set($event)">
-                <option value="sales_return">Sales Return</option>
-                <option value="rate_difference">Rate Difference</option>
-                <option value="quantity_shortage">Quantity Shortage</option>
-                <option value="quality_claim">Quality Claim</option>
-                <option value="post_sale_discount">Post-Sale Rebate / Discount</option>
-                <option value="tax_correction">GST Tax Correction</option>
-                <option value="other">Other</option>
-              </select>
+              <app-select
+                [options]="reasonOptions"
+                [value]="formReason()"
+                (valueChange)="formReason.set($any($event))"
+                ariaLabel="Credit Note Reason"
+              />
             </label>
             @if (!editingId()) {
               <label>
                 Save Action
-                <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
-                  <option value="issued">Issue &amp; Apply Immediately</option>
-                  <option value="draft">Save as Draft</option>
-                </select>
+                <app-select
+                  [options]="saveActionOptions"
+                  [value]="formStatus()"
+                  (valueChange)="formStatus.set($any($event))"
+                  ariaLabel="Save Action"
+                />
               </label>
             }
             <label>

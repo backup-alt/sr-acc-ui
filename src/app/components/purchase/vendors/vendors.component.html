@@ -186,13 +186,12 @@
               </label>
               <label>
                 Supplier Category
-                <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
-                  <option value="raw_material">Raw Material</option>
-                  <option value="packaging">Packaging &amp; Drums</option>
-                  <option value="transporter">Transporter / Logistics</option>
-                  <option value="service">Services / Job Work</option>
-                  <option value="other">Other</option>
-                </select>
+                <app-select
+                  [options]="vendorTypeOptions"
+                  [value]="formType()"
+                  (valueChange)="formType.set($any($event))"
+                  ariaLabel="Supplier Category"
+                />
               </label>
               <label>
                 Primary Contact Person
@@ -220,12 +219,12 @@
             <div class="form-grid">
               <label>
                 GST Treatment
-                <select [ngModel]="formGstTreatment()" (ngModelChange)="formGstTreatment.set($event)">
-                  <option value="registered">Registered Business (Regular)</option>
-                  <option value="composition">Composition Scheme</option>
-                  <option value="unregistered">Unregistered</option>
-                  <option value="import">Import / Overseas</option>
-                </select>
+                <app-select
+                  [options]="gstTreatmentOptions"
+                  [value]="formGstTreatment()"
+                  (valueChange)="formGstTreatment.set($any($event))"
+                  ariaLabel="GST Treatment"
+                />
               </label>
               <label>
                 GSTIN (auto-fills PAN &amp; State)
@@ -251,11 +250,12 @@
               </label>
               <label>
                 Account Status
-                <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
-                  <option value="active">Active</option>
-                  <option value="on_hold">On Hold</option>
-                  <option value="inactive">Inactive</option>
-                </select>
+                <app-select
+                  [options]="statusOptions"
+                  [value]="formStatus()"
+                  (valueChange)="formStatus.set($any($event))"
+                  ariaLabel="Account Status"
+                />
               </label>
             </div>
           </div>
@@ -279,11 +279,13 @@
               </label>
               <label>
                 Billing State
-                <select [ngModel]="formBillStateCode()" (ngModelChange)="formBillStateCode.set($event)">
-                  @for (s of states; track s.code) {
-                    <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                  }
-                </select>
+                <app-select
+                  [options]="stateOptions"
+                  [value]="formBillStateCode()"
+                  (valueChange)="formBillStateCode.set($event)"
+                  searchPlaceholder="Search state…"
+                  ariaLabel="Billing State"
+                />
               </label>
               <label>
                 Pincode
@@ -316,11 +318,13 @@
                 </label>
                 <label>
                   Warehouse State
-                  <select [ngModel]="formWareStateCode()" (ngModelChange)="formWareStateCode.set($event)">
-                    @for (s of states; track s.code) {
-                      <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                    }
-                  </select>
+                  <app-select
+                    [options]="stateOptions"
+                    [value]="formWareStateCode()"
+                    (valueChange)="formWareStateCode.set($event)"
+                    searchPlaceholder="Search state…"
+                    ariaLabel="Warehouse State"
+                  />
                 </label>
                 <label>
                   Warehouse Pincode

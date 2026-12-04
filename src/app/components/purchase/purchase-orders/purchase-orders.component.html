@@ -159,12 +159,15 @@
           <div class="form-grid">
             <label>
               Vendor *
-              <select [ngModel]="formVendorId()" (ngModelChange)="onVendorChange($event)" [disabled]="!!editingId()">
-                <option value="">Select vendor…</option>
-                @for (v of vendors(); track v._id) {
-                  <option [value]="v._id">{{ v.name }} ({{ v.vendorCode }})</option>
-                }
-              </select>
+              <app-select
+                placeholder="Select vendor…"
+                searchPlaceholder="Search vendor…"
+                [options]="vendorOptions()"
+                [value]="formVendorId()"
+                [disabled]="!!editingId()"
+                (valueChange)="onVendorChange($event)"
+                ariaLabel="Vendor"
+              />
             </label>
             <label>
               Vendor Quote / Order Ref #
@@ -180,19 +183,22 @@
             </label>
             <label>
               Source State (Place of Supply)
-              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
-                @for (s of states; track s.code) {
-                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                }
-              </select>
+              <app-select
+                [options]="stateOptions"
+                [value]="formPlaceCode()"
+                (valueChange)="formPlaceCode.set($event)"
+                searchPlaceholder="Search state…"
+                ariaLabel="Source State"
+              />
             </label>
             <label>
               Priority
-              <select [ngModel]="formPriority()" (ngModelChange)="formPriority.set($event)">
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
+              <app-select
+                [options]="priorityOptions"
+                [value]="formPriority()"
+                (valueChange)="formPriority.set($any($event))"
+                ariaLabel="Priority"
+              />
             </label>
             <label>
               Payment Terms (Days)

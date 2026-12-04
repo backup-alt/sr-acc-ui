@@ -179,29 +179,33 @@
             @if (!editingId()) {
               <label>
                 Link to Sales Order (optional)
-                <select [ngModel]="formSalesOrderId()" (ngModelChange)="onOrderPicked($event)">
-                  <option value="">Standalone (Make-to-Stock / Rework)</option>
-                  @for (so of orders(); track so._id) {
-                    <option [value]="so._id">{{ so.orderNumber }} — {{ so.customerSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Standalone (Make-to-Stock / Rework)"
+                  searchPlaceholder="Search SO #…"
+                  [options]="orderOptions()"
+                  [value]="formSalesOrderId()"
+                  (valueChange)="onOrderPicked($event)"
+                  ariaLabel="Link to Sales Order"
+                />
               </label>
             }
             <label>
               Order Type
-              <select [ngModel]="formOrderType()" (ngModelChange)="formOrderType.set($event)">
-                <option value="make_to_order">Make to Order</option>
-                <option value="make_to_stock">Make to Stock</option>
-                <option value="rework">Rework Batch</option>
-              </select>
+              <app-select
+                [options]="orderTypeOptions"
+                [value]="formOrderType()"
+                (valueChange)="formOrderType.set($any($event))"
+                ariaLabel="Order Type"
+              />
             </label>
             <label>
               Kettle / Line
-              <select [ngModel]="formKettle()" (ngModelChange)="formKettle.set($event)">
-                @for (k of kettles; track k) {
-                  <option [value]="k">{{ k }}</option>
-                }
-              </select>
+              <app-select
+                [options]="kettleOptions"
+                [value]="formKettle()"
+                (valueChange)="formKettle.set($event)"
+                ariaLabel="Kettle or Line"
+              />
             </label>
             <label>
               Batch Number
@@ -225,12 +229,12 @@
             </label>
             <label>
               Priority
-              <select [ngModel]="formPriority()" (ngModelChange)="formPriority.set($event)">
-                <option value="low">Low</option>
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
+              <app-select
+                [options]="priorityOptions"
+                [value]="formPriority()"
+                (valueChange)="formPriority.set($any($event))"
+                ariaLabel="Priority"
+              />
             </label>
           </div>
         </div>
@@ -256,12 +260,15 @@
                 @for (item of formItems(); track $index; let idx = $index) {
                   <tr>
                     <td>
-                      <select [ngModel]="item.catalogItemId || ''" (ngModelChange)="pickCatalogItem(idx, $event)">
-                        <option value="">Custom…</option>
-                        @for (c of catalog(); track c._id) {
-                          <option [value]="c._id">{{ c.sku }} — {{ c.name }}</option>
-                        }
-                      </select>
+                      <app-select
+                        size="sm"
+                        placeholder="Custom…"
+                        searchPlaceholder="Search SKU or resin…"
+                        [options]="catalogOptions()"
+                        [value]="item.catalogItemId || ''"
+                        (valueChange)="pickCatalogItem(idx, $event)"
+                        ariaLabel="Resin Grade"
+                      />
                     </td>
                     <td><input type="number" min="1" [(ngModel)]="item.plannedQty" /></td>
                     <td><input type="number" min="0" [(ngModel)]="item.completedQty" /></td>

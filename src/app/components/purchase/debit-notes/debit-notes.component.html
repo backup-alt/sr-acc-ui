@@ -178,30 +178,36 @@
             @if (!editingId()) {
               <label>
                 Against Purchase Return (optional)
-                <select [ngModel]="formReturnId()" (ngModelChange)="onReturnPicked($event)">
-                  <option value="">None</option>
-                  @for (r of returns(); track r._id) {
-                    <option [value]="r._id">{{ r.returnNumber }} — {{ r.vendorSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None"
+                  searchPlaceholder="Search return #…"
+                  [options]="returnOptions()"
+                  [value]="formReturnId()"
+                  (valueChange)="onReturnPicked($event)"
+                  ariaLabel="Against Purchase Return"
+                />
               </label>
               <label>
                 Against Purchase Invoice (optional)
-                <select [ngModel]="formInvoiceId()" (ngModelChange)="onInvoicePicked($event)">
-                  <option value="">None / Unlinked</option>
-                  @for (inv of invoices(); track inv._id) {
-                    <option [value]="inv._id">{{ inv.invoiceNumber }} — {{ inv.vendorSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None / Unlinked"
+                  searchPlaceholder="Search bill #…"
+                  [options]="invoiceOptions()"
+                  [value]="formInvoiceId()"
+                  (valueChange)="onInvoicePicked($event)"
+                  ariaLabel="Against Purchase Invoice"
+                />
               </label>
               <label>
                 Vendor *
-                <select [ngModel]="formVendorId()" (ngModelChange)="onVendorChange($event)">
-                  <option value="">Select vendor…</option>
-                  @for (v of vendors(); track v._id) {
-                    <option [value]="v._id">{{ v.name }} ({{ v.vendorCode }})</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Select vendor…"
+                  searchPlaceholder="Search vendor…"
+                  [options]="vendorOptions()"
+                  [value]="formVendorId()"
+                  (valueChange)="onVendorChange($event)"
+                  ariaLabel="Vendor"
+                />
               </label>
             }
             <label>
@@ -210,23 +216,22 @@
             </label>
             <label>
               Reason
-              <select [ngModel]="formReason()" (ngModelChange)="formReason.set($event)">
-                <option value="purchase_return">Purchase Return</option>
-                <option value="rate_difference">Rate Difference</option>
-                <option value="quantity_shortage">Quantity Shortage</option>
-                <option value="quality_claim">Quality Claim</option>
-                <option value="post_purchase_discount">Post-Purchase Discount</option>
-                <option value="tax_correction">Tax Correction</option>
-                <option value="other">Other</option>
-              </select>
+              <app-select
+                [options]="reasonOptions"
+                [value]="formReason()"
+                (valueChange)="formReason.set($any($event))"
+                ariaLabel="Debit Note Reason"
+              />
             </label>
             <label>
               Source State (Place of Supply)
-              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
-                @for (s of states; track s.code) {
-                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                }
-              </select>
+              <app-select
+                [options]="stateOptions"
+                [value]="formPlaceCode()"
+                (valueChange)="formPlaceCode.set($event)"
+                searchPlaceholder="Search state…"
+                ariaLabel="Source State"
+              />
             </label>
             <label>
               Reason Details

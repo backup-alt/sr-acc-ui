@@ -10,6 +10,7 @@ import type {
 import { OthersApiService } from '../../../services/others-api.service';
 import { salesError } from '../../../services/sales-api.service';
 import { SessionService } from '../../../services/session.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -25,6 +26,17 @@ export class StocksComponent implements OnInit {
 
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
+  protected readonly stockTypeOptions: readonly SelectOption[] = [
+    { value: 'raw_material', label: 'Raw Material' },
+    { value: 'finished_good', label: 'Finished Good' },
+    { value: 'packaging', label: 'Packaging' },
+    { value: 'consumable', label: 'Consumable' },
+  ];
+  protected readonly adjustModeOptions: readonly SelectOption[] = [
+    { value: 'in', label: 'Stock In (+) — Receipt from Vendor / Production', badge: '+ In', badgeTone: 'green' },
+    { value: 'out', label: 'Stock Out (-) — Issued to Floor / Dispatch', badge: '- Out', badgeTone: 'amber' },
+    { value: 'set', label: 'Set Exact Count — Physical Stock Audit', badge: 'Audit', badgeTone: 'blue' },
+  ];
 
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);

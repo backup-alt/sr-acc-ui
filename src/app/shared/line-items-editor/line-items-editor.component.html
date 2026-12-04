@@ -29,17 +29,15 @@
           @let computedLine = preview().items[idx];
           <tr>
             <td>
-              <select
-                [ngModel]="item.catalogItemId || ''"
-                [ngModelOptions]="{ standalone: true }"
-                (ngModelChange)="pickCatalog(idx, $event)"
-                aria-label="Select catalog grade"
-              >
-                <option value="">Custom item…</option>
-                @for (cat of catalog; track cat._id) {
-                  <option [value]="cat._id">{{ cat.sku }} — {{ cat.name }}</option>
-                }
-              </select>
+              <app-select
+                size="sm"
+                placeholder="Custom item…"
+                searchPlaceholder="Search SKU or resin grade…"
+                ariaLabel="Select catalog grade"
+                [options]="catalogOptions()"
+                [value]="item.catalogItemId || ''"
+                (valueChange)="pickCatalog(idx, $event)"
+              />
               <input
                 type="text"
                 class="item-name-input"

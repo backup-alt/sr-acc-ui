@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import {
   INDIAN_GST_STATES,
+  STATE_SELECT_OPTIONS,
   type CustomerDetailResponse,
   type CustomerPayload,
   type CustomerRecord,
@@ -11,6 +12,7 @@ import {
   type GstTreatment,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -24,6 +26,24 @@ export class CustomersComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly customerTypeOptions: readonly SelectOption[] = [
+    { value: 'existing', label: 'Existing' },
+    { value: 'new', label: 'New' },
+    { value: 'distributor', label: 'Distributor' },
+    { value: 'export', label: 'Export' },
+  ];
+  protected readonly gstTreatmentOptions: readonly SelectOption[] = [
+    { value: 'registered', label: 'Registered Regular' },
+    { value: 'unregistered', label: 'Unregistered' },
+    { value: 'sez', label: 'SEZ' },
+    { value: 'export', label: 'Export' },
+  ];
+  protected readonly statusOptions: readonly SelectOption[] = [
+    { value: 'active', label: 'Active' },
+    { value: 'on_hold', label: 'Credit Hold' },
+    { value: 'inactive', label: 'Inactive' },
+  ];
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

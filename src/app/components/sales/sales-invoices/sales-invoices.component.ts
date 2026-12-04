@@ -4,6 +4,8 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import {
   INDIAN_GST_STATES,
+  PAYMENT_MODE_SELECT_OPTIONS,
+  STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
   type CustomerRecord,
   type DeliveryChallanRecord,
@@ -15,6 +17,7 @@ import {
 } from '../../../interface/sales';
 import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -32,6 +35,26 @@ export class SalesInvoicesComponent implements OnInit {
   private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly paymentModeOptions = PAYMENT_MODE_SELECT_OPTIONS;
+  protected readonly challanOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Direct' },
+    ...this.challans().map((dc) => ({
+      value: dc._id,
+      label: `${dc.challanNumber} — ${dc.customerSnapshot.name}`,
+    })),
+  ]);
+  protected readonly orderOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Direct' },
+    ...this.orders().map((so) => ({
+      value: so._id,
+      label: `${so.orderNumber} — ${so.customerSnapshot.name}`,
+    })),
+  ]);
+  protected readonly customerOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select customer…' },
+    ...this.customers().map((c) => ({ value: c._id, label: `${c.name} (${c.customerCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

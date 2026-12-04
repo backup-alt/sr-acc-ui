@@ -9,8 +9,9 @@ import {
   type VendorStatus,
   type VendorType,
 } from '../../../interface/purchase';
-import { INDIAN_GST_STATES } from '../../../interface/sales';
+import { INDIAN_GST_STATES, STATE_SELECT_OPTIONS } from '../../../interface/sales';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -24,6 +25,25 @@ export class VendorsComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly vendorTypeOptions: readonly SelectOption[] = [
+    { value: 'raw_material', label: 'Raw Material' },
+    { value: 'packaging', label: 'Packaging & Drums' },
+    { value: 'transporter', label: 'Transporter / Logistics' },
+    { value: 'service', label: 'Services / Job Work' },
+    { value: 'other', label: 'Other' },
+  ];
+  protected readonly gstTreatmentOptions: readonly SelectOption[] = [
+    { value: 'registered', label: 'Registered Business (Regular)' },
+    { value: 'composition', label: 'Composition Scheme' },
+    { value: 'unregistered', label: 'Unregistered' },
+    { value: 'import', label: 'Import / Overseas' },
+  ];
+  protected readonly statusOptions: readonly SelectOption[] = [
+    { value: 'active', label: 'Active' },
+    { value: 'on_hold', label: 'On Hold' },
+    { value: 'inactive', label: 'Inactive' },
+  ];
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

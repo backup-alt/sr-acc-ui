@@ -10,10 +10,12 @@ import type {
 } from '../../../interface/purchase';
 import {
   INDIAN_GST_STATES,
+  STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
   type OrderPriority,
   type TaxLineItemInput,
 } from '../../../interface/sales';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
 import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
@@ -43,6 +45,16 @@ export class PurchaseOrdersComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly priorityOptions: readonly SelectOption[] = [
+    { value: 'normal', label: 'Normal' },
+    { value: 'high', label: 'High', badge: 'High', badgeTone: 'amber' },
+    { value: 'urgent', label: 'Urgent', badge: 'Urgent', badgeTone: 'amber' },
+  ];
+  protected readonly vendorOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select vendor…' },
+    ...this.vendors().map((v) => ({ value: v._id, label: `${v.name} (${v.vendorCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

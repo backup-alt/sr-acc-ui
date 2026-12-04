@@ -14,6 +14,7 @@ import type {
 } from '../../../interface/sales';
 import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -38,6 +39,29 @@ export class WorkOrdersComponent implements OnInit {
     'Blending Tank - B1',
     'Drum Packing Line',
   ];
+  protected readonly kettleOptions: readonly SelectOption[] = this.kettles.map((k) => ({
+    value: k,
+    label: k,
+  }));
+  protected readonly orderTypeOptions: readonly SelectOption[] = [
+    { value: 'make_to_order', label: 'Make to Order' },
+    { value: 'make_to_stock', label: 'Make to Stock' },
+    { value: 'rework', label: 'Rework Batch' },
+  ];
+  protected readonly priorityOptions: readonly SelectOption[] = [
+    { value: 'low', label: 'Low' },
+    { value: 'normal', label: 'Normal' },
+    { value: 'high', label: 'High', badge: 'High', badgeTone: 'amber' },
+    { value: 'urgent', label: 'Urgent', badge: 'Urgent', badgeTone: 'amber' },
+  ];
+  protected readonly orderOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Standalone (Make-to-Stock / Rework)' },
+    ...this.orders().map((so) => ({ value: so._id, label: `${so.orderNumber} — ${so.customerSnapshot.name}` })),
+  ]);
+  protected readonly catalogOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Custom…' },
+    ...this.catalog().map((c) => ({ value: c._id, label: `${c.sku} — ${c.name}` })),
+  ]);
 
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);

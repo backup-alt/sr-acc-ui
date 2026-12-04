@@ -11,7 +11,13 @@ import type {
   PurchaseReturnRecord,
   VendorRecord,
 } from '../../../interface/purchase';
-import { INDIAN_GST_STATES, type CatalogItemRecord, type TaxLineItemInput } from '../../../interface/sales';
+import {
+  INDIAN_GST_STATES,
+  STATE_SELECT_OPTIONS,
+  type CatalogItemRecord,
+  type TaxLineItemInput,
+} from '../../../interface/sales';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
 import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
@@ -53,6 +59,31 @@ export class DebitNotesComponent implements OnInit {
   private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly reasonOptions: readonly SelectOption[] = [
+    { value: 'purchase_return', label: 'Purchase Return' },
+    { value: 'rate_difference', label: 'Rate Difference' },
+    { value: 'quantity_shortage', label: 'Quantity Shortage' },
+    { value: 'quality_claim', label: 'Quality Claim' },
+    { value: 'post_purchase_discount', label: 'Post-Purchase Discount' },
+    { value: 'tax_correction', label: 'Tax Correction' },
+    { value: 'other', label: 'Other' },
+  ];
+  protected readonly returnOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None' },
+    ...this.returns().map((r) => ({ value: r._id, label: `${r.returnNumber} — ${r.vendorSnapshot.name}` })),
+  ]);
+  protected readonly invoiceOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Unlinked' },
+    ...this.invoices().map((inv) => ({
+      value: inv._id,
+      label: `${inv.invoiceNumber} — ${inv.vendorSnapshot.name}`,
+    })),
+  ]);
+  protected readonly vendorOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select vendor…' },
+    ...this.vendors().map((v) => ({ value: v._id, label: `${v.name} (${v.vendorCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

@@ -2,6 +2,7 @@ import { Component, computed, EventEmitter, Input, Output, signal } from '@angul
 import type { CatalogItemRecord, TaxLineItemInput } from '../../interface/sales';
 import { computeGstPreview } from '../../utils/gst';
 import { formatMoney } from '../../utils/format';
+import type { SelectOption } from '../ui-select/ui-select.component';
 
 export interface LineItemsEditorValue {
   items: TaxLineItemInput[];
@@ -21,9 +22,22 @@ export class LineItemsEditorComponent {
   private readonly freightSig = signal<number>(0);
   private readonly packingSig = signal<number>(0);
 
-  @Input() catalog: readonly CatalogItemRecord[] = [];
+  private readonly catalogSig = signal<readonly CatalogItemRecord[]>([]);
+
+  @Input()
+  set catalog(value: readonly CatalogItemRecord[] | null | undefined) {
+    this.catalogSig.set(value ?? []);
+  }
+  get catalog(): readonly CatalogItemRecord[] {
+    return this.catalogSig();
+  }
   @Input() showFreightPacking = true;
   @Input() blankNewLines = false;
+
+  protected readonly catalogOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Custom item…' },
+    ...this.catalogSig().map((cat) => ({ value: cat._id, label: `${cat.sku} — ${cat.name}` })),
+  ]);
 
   @Input()
   set items(value: readonly TaxLineItemInput[] | null | undefined) {

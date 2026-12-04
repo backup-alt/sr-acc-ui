@@ -163,16 +163,15 @@
           <div class="form-grid">
             <label>
               Customer
-              <select
-                [ngModel]="formCustomerId()"
-                (ngModelChange)="onCustomerChange($event)"
+              <app-select
+                placeholder="Select customer…"
+                searchPlaceholder="Search customer…"
+                [options]="customerOptions()"
+                [value]="formCustomerId()"
                 [disabled]="!!revisingId()"
-              >
-                <option value="">Select customer…</option>
-                @for (c of customers(); track c._id) {
-                  <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
-                }
-              </select>
+                (valueChange)="onCustomerChange($event)"
+                ariaLabel="Customer"
+              />
             </label>
 
             <label class="span-2">
@@ -217,20 +216,24 @@
 
             <label>
               Place of Supply (GST State)
-              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
-                @for (s of states; track s.code) {
-                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                }
-              </select>
+              <app-select
+                [options]="stateOptions"
+                [value]="formPlaceCode()"
+                (valueChange)="formPlaceCode.set($event)"
+                searchPlaceholder="Search state…"
+                ariaLabel="Place of Supply"
+              />
             </label>
 
             @if (!revisingId()) {
               <label>
                 Initial Status
-                <select [ngModel]="formStatus()" (ngModelChange)="formStatus.set($event)">
-                  <option value="sent">Sent to Customer</option>
-                  <option value="approved">Approved</option>
-                </select>
+                <app-select
+                  [options]="statusOptions"
+                  [value]="formStatus()"
+                  (valueChange)="formStatus.set($any($event))"
+                  ariaLabel="Initial Status"
+                />
               </label>
             }
           </div>

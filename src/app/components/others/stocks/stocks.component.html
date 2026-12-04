@@ -169,12 +169,12 @@
             </label>
             <label>
               Stock Type
-              <select [ngModel]="formType()" (ngModelChange)="formType.set($event)">
-                <option value="raw_material">Raw Material</option>
-                <option value="finished_good">Finished Good</option>
-                <option value="packaging">Packaging</option>
-                <option value="consumable">Consumable</option>
-              </select>
+              <app-select
+                [options]="stockTypeOptions"
+                [value]="formType()"
+                (valueChange)="formType.set($any($event))"
+                ariaLabel="Stock Type"
+              />
             </label>
             <label>
               Category
@@ -256,11 +256,12 @@
           <div class="form-grid">
             <label>
               Adjustment Type
-              <select [ngModel]="adjustMode()" (ngModelChange)="adjustMode.set($event)">
-                <option value="in">Stock In (+) — Receipt from Vendor / Production</option>
-                <option value="out">Stock Out (-) — Issued to Floor / Dispatch</option>
-                <option value="set">Set Exact Count — Physical Stock Audit</option>
-              </select>
+              <app-select
+                [options]="adjustModeOptions"
+                [value]="adjustMode()"
+                (valueChange)="adjustMode.set($any($event))"
+                ariaLabel="Adjustment Type"
+              />
             </label>
             <label>
               Quantity ({{ adj.unit }})

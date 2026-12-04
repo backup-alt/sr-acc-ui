@@ -15,6 +15,7 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -33,6 +34,30 @@ export class SalesReturnsComponent implements OnInit {
   protected readonly states = INDIAN_GST_STATES;
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
+  protected readonly reasonOptions: readonly SelectOption[] = [
+    { value: 'damaged_in_transit', label: 'Damaged in Transit' },
+    { value: 'quality_off_spec', label: 'Quality Off-Spec' },
+    { value: 'excess_quantity', label: 'Excess Quantity' },
+    { value: 'wrong_grade', label: 'Wrong Grade Supplied' },
+    { value: 'customer_cancellation', label: 'Customer Cancellation' },
+    { value: 'other', label: 'Other' },
+  ];
+  protected readonly conditionOptions: readonly SelectOption[] = [
+    { value: 'good', label: 'Good / Sealed' },
+    { value: 'damaged', label: 'Damaged Packaging' },
+    { value: 'off_spec', label: 'Off-Spec / Contaminated' },
+  ];
+  protected readonly invoiceOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Standalone Return' },
+    ...this.invoices().map((inv) => ({
+      value: inv._id,
+      label: `${inv.invoiceNumber} — ${inv.customerSnapshot.name}`,
+    })),
+  ]);
+  protected readonly customerOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select customer…' },
+    ...this.customers().map((c) => ({ value: c._id, label: `${c.name} (${c.customerCode})` })),
+  ]);
 
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);

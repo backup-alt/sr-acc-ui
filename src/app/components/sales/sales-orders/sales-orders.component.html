@@ -161,12 +161,14 @@
           <div class="form-grid">
             <label>
               Customer
-              <select [ngModel]="formCustomerId()" (ngModelChange)="onCustomerChange($event)">
-                <option value="">Select customer…</option>
-                @for (c of customers(); track c._id) {
-                  <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
-                }
-              </select>
+              <app-select
+                placeholder="Select customer…"
+                searchPlaceholder="Search customer…"
+                [options]="customerOptions()"
+                [value]="formCustomerId()"
+                (valueChange)="onCustomerChange($event)"
+                ariaLabel="Customer"
+              />
             </label>
             <label>
               Customer PO #
@@ -187,19 +189,22 @@
             </label>
             <label>
               Place of Supply
-              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)">
-                @for (s of states; track s.code) {
-                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                }
-              </select>
+              <app-select
+                [options]="stateOptions"
+                [value]="formPlaceCode()"
+                (valueChange)="formPlaceCode.set($event)"
+                searchPlaceholder="Search state…"
+                ariaLabel="Place of Supply"
+              />
             </label>
             <label>
               Priority
-              <select [ngModel]="formPriority()" (ngModelChange)="formPriority.set($event)">
-                <option value="normal">Normal</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
-              </select>
+              <app-select
+                [options]="priorityOptions"
+                [value]="formPriority()"
+                (valueChange)="formPriority.set($any($event))"
+                ariaLabel="Priority"
+              />
             </label>
           </div>
         </div>

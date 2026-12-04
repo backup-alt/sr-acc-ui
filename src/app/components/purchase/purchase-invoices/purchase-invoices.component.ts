@@ -11,10 +11,13 @@ import type {
 } from '../../../interface/purchase';
 import {
   INDIAN_GST_STATES,
+  PAYMENT_MODE_SELECT_OPTIONS,
+  STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
   type PaymentMode,
   type TaxLineItemInput,
 } from '../../../interface/sales';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
 import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
@@ -57,6 +60,16 @@ export class PurchaseInvoicesComponent implements OnInit {
   private prefillHandled = false;
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly paymentModeOptions = PAYMENT_MODE_SELECT_OPTIONS;
+  protected readonly orderOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Direct Bill' },
+    ...this.orders().map((po) => ({ value: po._id, label: `${po.orderNumber} — ${po.vendorSnapshot.name}` })),
+  ]);
+  protected readonly vendorOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select vendor…' },
+    ...this.vendors().map((v) => ({ value: v._id, label: `${v.name} (${v.vendorCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

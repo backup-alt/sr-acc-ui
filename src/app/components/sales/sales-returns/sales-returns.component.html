@@ -171,21 +171,25 @@
             @if (!editingId()) {
               <label>
                 Reference Sales Invoice (optional)
-                <select [ngModel]="formInvoiceId()" (ngModelChange)="onInvoicePicked($event)">
-                  <option value="">Standalone Return</option>
-                  @for (inv of invoices(); track inv._id) {
-                    <option [value]="inv._id">{{ inv.invoiceNumber }} — {{ inv.customerSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Standalone Return"
+                  searchPlaceholder="Search invoice #…"
+                  [options]="invoiceOptions()"
+                  [value]="formInvoiceId()"
+                  (valueChange)="onInvoicePicked($event)"
+                  ariaLabel="Reference Sales Invoice"
+                />
               </label>
               <label>
                 Customer
-                <select [ngModel]="formCustomerId()" (ngModelChange)="formCustomerId.set($event)">
-                  <option value="">Select customer…</option>
-                  @for (c of customers(); track c._id) {
-                    <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Select customer…"
+                  searchPlaceholder="Search customer…"
+                  [options]="customerOptions()"
+                  [value]="formCustomerId()"
+                  (valueChange)="formCustomerId.set($event)"
+                  ariaLabel="Customer"
+                />
               </label>
             }
             <label>
@@ -194,22 +198,21 @@
             </label>
             <label>
               Return Reason
-              <select [ngModel]="formReason()" (ngModelChange)="formReason.set($event)">
-                <option value="damaged_in_transit">Damaged in Transit</option>
-                <option value="quality_off_spec">Quality Off-Spec</option>
-                <option value="excess_quantity">Excess Quantity</option>
-                <option value="wrong_grade">Wrong Grade Supplied</option>
-                <option value="customer_cancellation">Customer Cancellation</option>
-                <option value="other">Other</option>
-              </select>
+              <app-select
+                [options]="reasonOptions"
+                [value]="formReason()"
+                (valueChange)="formReason.set($any($event))"
+                ariaLabel="Return Reason"
+              />
             </label>
             <label>
               Returned Condition
-              <select [ngModel]="formCondition()" (ngModelChange)="formCondition.set($event)">
-                <option value="good">Good / Sealed</option>
-                <option value="damaged">Damaged Packaging</option>
-                <option value="off_spec">Off-Spec / Contaminated</option>
-              </select>
+              <app-select
+                [options]="conditionOptions"
+                [value]="formCondition()"
+                (valueChange)="formCondition.set($any($event))"
+                ariaLabel="Returned Condition"
+              />
             </label>
             <label>
               Batch #

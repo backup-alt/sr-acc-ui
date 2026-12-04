@@ -1,3 +1,5 @@
+import type { SelectOption } from '../shared/ui-select/ui-select.component';
+
 export const HOME_STATE_CODE = '33';
 export const HOME_STATE_NAME = 'Tamil Nadu';
 
@@ -43,6 +45,21 @@ export const INDIAN_GST_STATES: readonly GstStateOption[] = [
   { code: '36', name: 'Telangana' },
   { code: '37', name: 'Andhra Pradesh' },
   { code: '38', name: 'Ladakh' },
+];
+
+export const STATE_SELECT_OPTIONS: readonly SelectOption[] = INDIAN_GST_STATES.map((s) => ({
+  value: s.code,
+  label: `${s.code} — ${s.name}`,
+}));
+
+export const PAYMENT_MODE_SELECT_OPTIONS: readonly SelectOption[] = [
+  { value: 'neft', label: 'NEFT' },
+  { value: 'rtgs', label: 'RTGS' },
+  { value: 'imps', label: 'IMPS' },
+  { value: 'upi', label: 'UPI' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank_transfer', label: 'Bank Transfer' },
 ];
 
 export type SupplyType = 'intra_state' | 'inter_state';

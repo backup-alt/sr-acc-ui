@@ -180,30 +180,36 @@
             @if (!editingId()) {
               <label>
                 From Delivery Challan (optional)
-                <select [ngModel]="formChallanId()" (ngModelChange)="onChallanPicked($event)">
-                  <option value="">None / Direct</option>
-                  @for (dc of challans(); track dc._id) {
-                    <option [value]="dc._id">{{ dc.challanNumber }} — {{ dc.customerSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None / Direct"
+                  searchPlaceholder="Search challan #…"
+                  [options]="challanOptions()"
+                  [value]="formChallanId()"
+                  (valueChange)="onChallanPicked($event)"
+                  ariaLabel="From Delivery Challan"
+                />
               </label>
               <label>
                 From Sales Order (optional)
-                <select [ngModel]="formSalesOrderId()" (ngModelChange)="onOrderPicked($event)">
-                  <option value="">None / Direct</option>
-                  @for (so of orders(); track so._id) {
-                    <option [value]="so._id">{{ so.orderNumber }} — {{ so.customerSnapshot.name }}</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="None / Direct"
+                  searchPlaceholder="Search SO #…"
+                  [options]="orderOptions()"
+                  [value]="formSalesOrderId()"
+                  (valueChange)="onOrderPicked($event)"
+                  ariaLabel="From Sales Order"
+                />
               </label>
               <label>
                 Customer
-                <select [ngModel]="formCustomerId()" (ngModelChange)="onCustomerChange($event)">
-                  <option value="">Select customer…</option>
-                  @for (c of customers(); track c._id) {
-                    <option [value]="c._id">{{ c.name }} ({{ c.customerCode }})</option>
-                  }
-                </select>
+                <app-select
+                  placeholder="Select customer…"
+                  searchPlaceholder="Search customer…"
+                  [options]="customerOptions()"
+                  [value]="formCustomerId()"
+                  (valueChange)="onCustomerChange($event)"
+                  ariaLabel="Customer"
+                />
               </label>
             }
             <label>
@@ -216,11 +222,14 @@
             </label>
             <label>
               Place of Supply
-              <select [ngModel]="formPlaceCode()" (ngModelChange)="formPlaceCode.set($event)" [disabled]="editingLockedAmounts()">
-                @for (s of states; track s.code) {
-                  <option [value]="s.code">{{ s.code }} — {{ s.name }}</option>
-                }
-              </select>
+              <app-select
+                [options]="stateOptions"
+                [value]="formPlaceCode()"
+                [disabled]="editingLockedAmounts()"
+                (valueChange)="formPlaceCode.set($event)"
+                searchPlaceholder="Search state…"
+                ariaLabel="Place of Supply"
+              />
             </label>
             <label>
               Customer PO #
@@ -384,14 +393,12 @@
               </label>
               <label>
                 Mode
-                <select [ngModel]="payMode()" (ngModelChange)="payMode.set($event)">
-                  <option value="neft">NEFT</option>
-                  <option value="rtgs">RTGS</option>
-                  <option value="imps">IMPS</option>
-                  <option value="upi">UPI</option>
-                  <option value="cheque">Cheque</option>
-                  <option value="cash">Cash</option>
-                </select>
+                <app-select
+                  [options]="paymentModeOptions"
+                  [value]="payMode()"
+                  (valueChange)="payMode.set($any($event))"
+                  ariaLabel="Payment Mode"
+                />
               </label>
               <label>
                 UTR / Cheque Reference

@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import {
   INDIAN_GST_STATES,
+  STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
   type CustomerRecord,
   type OrderPriority,
@@ -13,6 +14,7 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -28,6 +30,16 @@ export class SalesOrdersComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly states = INDIAN_GST_STATES;
+  protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly priorityOptions: readonly SelectOption[] = [
+    { value: 'normal', label: 'Normal' },
+    { value: 'high', label: 'High', badge: 'High', badgeTone: 'amber' },
+    { value: 'urgent', label: 'Urgent', badge: 'Urgent', badgeTone: 'amber' },
+  ];
+  protected readonly customerOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select customer…' },
+    ...this.customers().map((c) => ({ value: c._id, label: `${c.name} (${c.customerCode})` })),
+  ]);
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
 

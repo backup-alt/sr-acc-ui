@@ -14,6 +14,7 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -32,6 +33,37 @@ export class CreditNotesComponent implements OnInit {
   protected readonly states = INDIAN_GST_STATES;
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
+  protected readonly reasonOptions: readonly SelectOption[] = [
+    { value: 'sales_return', label: 'Sales Return' },
+    { value: 'rate_difference', label: 'Rate Difference' },
+    { value: 'quantity_shortage', label: 'Quantity Shortage' },
+    { value: 'quality_claim', label: 'Quality Claim' },
+    { value: 'post_sale_discount', label: 'Post-Sale Rebate / Discount' },
+    { value: 'tax_correction', label: 'GST Tax Correction' },
+    { value: 'other', label: 'Other' },
+  ];
+  protected readonly saveActionOptions: readonly SelectOption[] = [
+    { value: 'issued', label: 'Issue & Apply Immediately', badge: 'Auto-apply', badgeTone: 'green' },
+    { value: 'draft', label: 'Save as Draft' },
+  ];
+  protected readonly returnOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None' },
+    ...this.returns().map((sr) => ({
+      value: sr._id,
+      label: `${sr.returnNumber} — ${sr.customerSnapshot.name}`,
+    })),
+  ]);
+  protected readonly invoiceOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Unlinked' },
+    ...this.invoices().map((inv) => ({
+      value: inv._id,
+      label: `${inv.invoiceNumber} — ${inv.customerSnapshot.name}`,
+    })),
+  ]);
+  protected readonly customerOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'Select customer…' },
+    ...this.customers().map((c) => ({ value: c._id, label: `${c.name} (${c.customerCode})` })),
+  ]);
 
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);

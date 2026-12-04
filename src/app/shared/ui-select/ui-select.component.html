@@ -1,10 +1,13 @@
-<div class="ui-select">
+<div class="ui-select" [class.compact]="size === 'sm'">
   <button
+    #triggerBtn
     type="button"
     class="ui-select-trigger"
     [class.open]="open()"
     [disabled]="isDisabled()"
     [attr.aria-expanded]="open()"
+    [attr.aria-label]="ariaLabel || placeholder"
+    aria-haspopup="listbox"
     (click)="toggle($event)"
   >
     <span class="ui-select-value">
@@ -41,7 +44,17 @@
   </button>
 
   @if (open()) {
-    <div class="ui-select-menu" role="listbox" (click)="$event.stopPropagation()">
+    <div
+      class="ui-select-menu"
+      [class.flip]="menuPos().flip"
+      [style.top]="menuPos().top"
+      [style.bottom]="menuPos().bottom"
+      [style.left]="menuPos().left"
+      [style.min-width]="menuPos().minWidth"
+      [style.max-width]="menuPos().maxWidth"
+      role="listbox"
+      (click)="$event.stopPropagation()"
+    >
       @if (groupTabs().length > 0) {
         <div class="ui-select-tabs">
           @for (tab of groupTabs(); track tab.key) {
@@ -58,11 +71,24 @@
 
       @if (showSearch()) {
         <div class="ui-select-search">
+          <svg
+            class="ui-select-search-ico"
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
           <input
             type="search"
             [value]="search()"
             (click)="$event.stopPropagation()"
-            (input)="search.set($any($event.target).value)"
+            (input)="search.set($any($event.target).value); focusedIndex.set(0)"
             [placeholder]="searchPlaceholder"
             autofocus
           />
@@ -70,16 +96,44 @@
       }
 
       <div class="ui-select-list">
-        @for (opt of filteredOptions(); track opt.value) {
+        @for (opt of filteredOptions(); track opt.value; let idx = $index) {
           <button
             type="button"
             class="ui-select-option"
+            role="option"
+            [attr.aria-selected]="currentValue() === opt.value"
             [class.selected]="currentValue() === opt.value"
+            [class.focused]="focusedIndex() === idx"
             (click)="pick($event, opt)"
           >
-            <span class="ui-select-opt-label">{{ opt.label }}</span>
+            <span class="ui-select-opt-main">
+              <span class="ui-select-opt-label">{{ opt.label }}</span>
+              @if (opt.badge) {
+                <span
+                  class="pill ui-select-badge"
+                  [class.blue]="opt.badgeTone === 'blue' || !opt.badgeTone"
+                  [class.amber]="opt.badgeTone === 'amber'"
+                  [class.green]="opt.badgeTone === 'green'"
+                >
+                  {{ opt.badge }}
+                </span>
+              }
+            </span>
             @if (currentValue() === opt.value) {
-              <span class="ui-select-check" aria-hidden="true">✓</span>
+              <svg
+                class="ui-select-check"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
             }
           </button>
         } @empty {
