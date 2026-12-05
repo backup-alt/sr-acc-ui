@@ -1,9 +1,11 @@
-import { Component, DestroyRef, HostListener, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, Validators } from '@angular/forms';
 import { NavigationEnd, Router } from '@angular/router';
-import { filter, finalize } from 'rxjs';
+import { catchError, filter, finalize, of } from 'rxjs';
+import type { StockAlertsResponse } from '../../interface/others';
 import { accessError } from '../../services/access-api.service';
+import { OthersApiService } from '../../services/others-api.service';
 import { SessionService } from '../../services/session.service';
 
 export type SalesNavIcon =
@@ -22,56 +24,87 @@ export type SalesNavIcon =
   | 'vendors'
   | 'stocks';
 
-export interface SalesNavItem {
+const SIDEBAR_WIDTH_KEY = 'sr-resins.sidebar-width';
+
+const NAV_SECTIONS = ['Sales', 'Purchase', 'Operations'] as const;
+type NavSection = (typeof NAV_SECTIONS)[number];
+
+const NAV_SECTION_ICONS: Record<NavSection, SalesNavIcon> = {
+  Sales: 'sales-order',
+  Purchase: 'purchase-order',
+  Operations: 'work-order',
+};
+
+interface NavItem {
+  section: NavSection;
   route: string;
   label: string;
   icon: SalesNavIcon;
 }
 
-const SALES_NAV_ITEMS: readonly SalesNavItem[] = [
-  { route: '/sales/quotations', label: 'Quotation', icon: 'quotation' },
-  { route: '/sales/orders', label: 'Sales Order', icon: 'sales-order' },
-  { route: '/sales/invoices', label: 'Sales Invoice', icon: 'sales-invoice' },
-  { route: '/sales/returns', label: 'Sales Return', icon: 'sales-return' },
-  { route: '/sales/credit-notes', label: 'Credit Note', icon: 'credit-note' },
-  { route: '/sales/customers', label: 'Customers', icon: 'customers' },
-];
-
-const PURCHASE_NAV_ITEMS: readonly SalesNavItem[] = [
-  { route: '/purchase/orders', label: 'Purchase Order', icon: 'purchase-order' },
-  { route: '/purchase/invoices', label: 'Purchase Invoice', icon: 'purchase-invoice' },
-  { route: '/purchase/returns', label: 'Purchase Return', icon: 'purchase-return' },
-  { route: '/purchase/debit-notes', label: 'Debit Note', icon: 'debit-note' },
-  { route: '/purchase/vendors', label: 'Vendors', icon: 'vendors' },
-];
-
-const OTHERS_NAV_ITEMS: readonly SalesNavItem[] = [
-  { route: '/others/work-orders', label: 'Work Order', icon: 'work-order' },
-  { route: '/others/delivery-challans', label: 'Delivery Challan', icon: 'delivery-challan' },
-  { route: '/others/stocks', label: 'Stocks', icon: 'stocks' },
+const NAV_ITEMS: readonly NavItem[] = [
+  { section: 'Sales', route: '/sales/quotations', label: 'Quotation', icon: 'quotation' },
+  { section: 'Sales', route: '/sales/orders', label: 'Sales order', icon: 'sales-order' },
+  { section: 'Sales', route: '/sales/invoices', label: 'Sales invoice', icon: 'sales-invoice' },
+  { section: 'Sales', route: '/sales/returns', label: 'Sales return', icon: 'sales-return' },
+  { section: 'Sales', route: '/sales/credit-notes', label: 'Credit note', icon: 'credit-note' },
+  { section: 'Sales', route: '/sales/customers', label: 'Customers', icon: 'customers' },
+  {
+    section: 'Purchase',
+    route: '/purchase/orders',
+    label: 'Purchase order',
+    icon: 'purchase-order',
+  },
+  {
+    section: 'Purchase',
+    route: '/purchase/invoices',
+    label: 'Purchase invoice',
+    icon: 'purchase-invoice',
+  },
+  {
+    section: 'Purchase',
+    route: '/purchase/returns',
+    label: 'Purchase return',
+    icon: 'purchase-return',
+  },
+  { section: 'Purchase', route: '/purchase/debit-notes', label: 'Debit note', icon: 'debit-note' },
+  { section: 'Purchase', route: '/purchase/vendors', label: 'Vendors', icon: 'vendors' },
+  { section: 'Operations', route: '/others/work-orders', label: 'Work order', icon: 'work-order' },
+  {
+    section: 'Operations',
+    route: '/others/delivery-challans',
+    label: 'Delivery challan',
+    icon: 'delivery-challan',
+  },
+  { section: 'Operations', route: '/others/stocks', label: 'Stocks', icon: 'stocks' },
 ];
 
 @Component({
   selector: 'app-shell',
   standalone: false,
   templateUrl: './app-shell.component.html',
-  styleUrl: './app-shell.component.scss',
 })
-export class AppShellComponent {
+export class AppShellComponent implements OnInit {
   protected readonly session = inject(SessionService);
+  private readonly othersApi = inject(OthersApiService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly salesItems = SALES_NAV_ITEMS;
-  protected readonly purchaseItems = PURCHASE_NAV_ITEMS;
-  protected readonly othersItems = OTHERS_NAV_ITEMS;
-  protected readonly allNavItems = [...SALES_NAV_ITEMS, ...PURCHASE_NAV_ITEMS, ...OTHERS_NAV_ITEMS];
+  protected readonly navGroups = NAV_SECTIONS.map((section) => ({
+    section,
+    icon: NAV_SECTION_ICONS[section],
+    items: NAV_ITEMS.filter((item) => item.section === section),
+    open: signal(true),
+  }));
   protected readonly collapsed = signal(false);
+  protected readonly sidebarBounds = { min: 200, max: 360, defaultWidth: 248 };
+  protected readonly sidebarWidth = signal(this.loadSidebarWidth());
+  private readonly sidebarDrag = signal<{ pointerId: number; offset: number } | null>(null);
+  protected readonly resizingSidebar = computed(() => this.sidebarDrag() !== null);
   protected readonly mobileOpen = signal(false);
   protected readonly accountMenuOpen = signal(false);
-  protected readonly salesOpen = signal(true);
-  protected readonly purchaseOpen = signal(true);
-  protected readonly othersOpen = signal(true);
+  protected readonly stockAlertsOpen = signal(false);
+  protected readonly stockAlerts = signal<StockAlertsResponse | null>(null);
   protected readonly switchMode = signal(false);
   protected readonly signingOut = signal(false);
   protected readonly switching = signal(false);
@@ -98,13 +131,10 @@ export class AppShellComponent {
 
   protected readonly breadcrumb = computed(() => {
     const path = this.currentPath();
-    const salesMatch = this.salesItems.find((item) => path.startsWith(item.route));
-    if (salesMatch) return { group: 'Sales', page: salesMatch.label };
-    const purchaseMatch = this.purchaseItems.find((item) => path.startsWith(item.route));
-    if (purchaseMatch) return { group: 'Purchase', page: purchaseMatch.label };
-    const othersMatch = this.othersItems.find((item) => path.startsWith(item.route));
-    if (othersMatch) return { group: 'Others', page: othersMatch.label };
-    return { group: 'Sales', page: 'Workspace' };
+    const match = NAV_ITEMS.find((item) => path.startsWith(item.route));
+    return match
+      ? { group: match.section, page: match.label }
+      : { group: 'Sales', page: 'Workspace' };
   });
 
   constructor() {
@@ -117,7 +147,36 @@ export class AppShellComponent {
         this.currentPath.set(event.urlAfterRedirects.split('?')[0]);
         this.mobileOpen.set(false);
         this.accountMenuOpen.set(false);
+        this.stockAlertsOpen.set(false);
+        this.refreshStockAlerts();
       });
+  }
+
+  ngOnInit(): void {
+    this.refreshStockAlerts();
+  }
+
+  protected refreshStockAlerts(): void {
+    if (!this.session.can('sales:read')) return;
+    this.othersApi
+      .getStockAlerts()
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        catchError(() => of(null)),
+      )
+      .subscribe((alerts) => {
+        if (alerts) this.stockAlerts.set(alerts);
+      });
+  }
+
+  protected toggleStockAlerts(): void {
+    this.accountMenuOpen.set(false);
+    this.stockAlertsOpen.update((open) => !open);
+  }
+
+  protected goToStocks(): void {
+    this.stockAlertsOpen.set(false);
+    void this.router.navigate(['/others/stocks']);
   }
 
   @HostListener('window:keydown', ['$event'])
@@ -133,6 +192,104 @@ export class AppShellComponent {
         searchInput.focus();
         searchInput.select();
       }
+    }
+  }
+
+  @HostListener('window:resize')
+  protected closeMobileSidebarOnDesktop(): void {
+    if (!this.mobileOpen()) return;
+    const breakpoint = getComputedStyle(document.documentElement)
+      .getPropertyValue('--sidebar-breakpoint')
+      .trim();
+    if (breakpoint && window.matchMedia(`(min-width: ${breakpoint})`).matches) {
+      this.mobileOpen.set(false);
+    }
+  }
+
+  protected positionNavTree(trigger: HTMLElement, menu: HTMLElement): void {
+    if (CSS.supports('position-area: inline-end span-block-end')) return;
+    const { right, top } = trigger.getBoundingClientRect();
+    menu.style.setProperty('--nav-tree-left', `${right + 8}px`);
+    menu.style.setProperty(
+      '--nav-tree-top',
+      `${Math.max(8, Math.min(top, window.innerHeight - 280))}px`,
+    );
+  }
+
+  protected startSidebarResize(event: PointerEvent): void {
+    if (event.button !== 0 || this.sidebarDrag()) return;
+    const handle = event.currentTarget as HTMLElement;
+    handle.setPointerCapture(event.pointerId);
+    handle.focus({ preventScroll: true });
+    this.sidebarDrag.set({
+      pointerId: event.pointerId,
+      offset: event.clientX - this.sidebarWidth(),
+    });
+    event.preventDefault();
+  }
+
+  protected moveSidebarResize(event: PointerEvent): void {
+    const drag = this.sidebarDrag();
+    if (drag?.pointerId === event.pointerId) {
+      this.sidebarWidth.set(this.clampSidebarWidth(event.clientX - drag.offset));
+    }
+  }
+
+  protected endSidebarResize(event: PointerEvent): void {
+    if (this.sidebarDrag()?.pointerId !== event.pointerId) return;
+    this.sidebarDrag.set(null);
+    this.saveSidebarWidth();
+  }
+
+  protected resizeSidebarWithKey(event: KeyboardEvent): void {
+    const width = this.sidebarWidth();
+    const step = event.shiftKey ? 32 : 8;
+    let nextWidth: number;
+    switch (event.key) {
+      case 'ArrowLeft':
+        nextWidth = width - step;
+        break;
+      case 'ArrowRight':
+        nextWidth = width + step;
+        break;
+      case 'Home':
+        nextWidth = this.sidebarBounds.min;
+        break;
+      case 'End':
+        nextWidth = this.sidebarBounds.max;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this.sidebarWidth.set(this.clampSidebarWidth(nextWidth));
+    this.saveSidebarWidth();
+  }
+
+  protected resetSidebarWidth(): void {
+    this.sidebarWidth.set(this.sidebarBounds.defaultWidth);
+    this.saveSidebarWidth();
+  }
+
+  private clampSidebarWidth(width: number): number {
+    return Math.round(Math.min(this.sidebarBounds.max, Math.max(this.sidebarBounds.min, width)));
+  }
+
+  private loadSidebarWidth(): number {
+    try {
+      const width = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+      if (Number.isFinite(width) && width > 0) return this.clampSidebarWidth(width);
+    } catch {
+      // The sidebar can still be resized when browser storage is unavailable.
+    }
+    return this.sidebarBounds.defaultWidth;
+  }
+
+  private saveSidebarWidth(): void {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(this.sidebarWidth()));
+    } catch {
+      // Keep the width selected for this session if it cannot be saved.
     }
   }
 
@@ -197,21 +354,10 @@ export class AppShellComponent {
       });
   }
 
-  protected toggleSales(): void {
-    this.salesOpen.update((open) => !open);
-  }
-
-  protected togglePurchase(): void {
-    this.purchaseOpen.update((open) => !open);
-  }
-
-  protected toggleOthers(): void {
-    this.othersOpen.update((open) => !open);
-  }
-
   protected closeMenus(): void {
     this.mobileOpen.set(false);
     this.accountMenuOpen.set(false);
+    this.stockAlertsOpen.set(false);
     this.switchMode.set(false);
   }
 }

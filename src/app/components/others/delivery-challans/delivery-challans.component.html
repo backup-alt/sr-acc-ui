@@ -1,169 +1,221 @@
-<div class="page-header">
-  <div>
-    <h1>Delivery Challans</h1>
-    <p class="subtitle">
-      Dispatch gate passes, transport &amp; vehicle tracking, e-Way bills, and conversion into GST sales invoices.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Delivery challans">
+  <app-page-header
+    title="Delivery challans"
+    description="Dispatch gate passes, transport &amp; vehicle tracking, e-Way bills, and conversion into GST sales invoices."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ New Delivery Challan</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New delivery challan
+    </button>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Delivery Challans</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Total Challans</div>
-    <div class="stat-value">{{ kpis().total }}</div>
-    <div class="stat-hint">All outward dispatches</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">In Transit / Dispatched</div>
-    <div class="stat-value">{{ kpis().inTransit }}</div>
-    <div class="stat-hint">Currently on road</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Delivered</div>
-    <div class="stat-value">{{ kpis().delivered }}</div>
-    <div class="stat-hint">POD confirmed</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Pending Billing</div>
-    <div class="stat-value">{{ kpis().pendingBilling }}</div>
-    <div class="stat-hint">Ready to convert to invoice</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Delivery Challans</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search DC #, vehicle, e-Way bill, customer…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No delivery challans found</h3>
-      <p>Issue a delivery challan from a confirmed sales order or as a standalone dispatch.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ New Delivery Challan</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Challan #</th>
-            <th>Customer</th>
-            <th>Sales Order #</th>
-            <th>Date</th>
-            <th>Transport / Vehicle</th>
-            <th>e-Way Bill</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (dc of filtered(); track dc._id) {
-            <tr class="clickable-row" (click)="selected.set(dc)">
-              <td>
-                <strong class="mono">{{ dc.challanNumber }}</strong>
-                <div class="muted">{{ dc.challanType.replace('_', ' ') }}</div>
-              </td>
-              <td><strong>{{ dc.customerSnapshot.name }}</strong></td>
-              <td class="mono">{{ dc.salesOrderNumber || 'Standalone' }}</td>
-              <td class="tnum">{{ dateFmt(dc.challanDate) }}</td>
-              <td>
-                <div>{{ dc.transporterName || '—' }}</div>
-                <small class="mono muted">{{ dc.vehicleNumber }}</small>
-              </td>
-              <td class="mono">{{ dc.ewayBillNumber || '—' }}</td>
-              <td><span [class]="pillClass(dc.status)">{{ dc.status.replace('_', ' ') }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(dc); $event.stopPropagation()">View</button>
-                  @if (dc.status !== 'invoiced' && dc.status !== 'cancelled') {
-                    <button type="button" class="btn sm" (click)="openEdit(dc, $event)">Edit</button>
-                  }
-                  @if (dc.status !== 'invoiced') {
-                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(dc, $event)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Delivery challans summary">
+    <app-stat-card
+      tone="primary"
+      icon="▤"
+      label="Total challans"
+      [value]="kpis().total"
+      note="All outward dispatches"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="In transit / dispatched"
+      [value]="kpis().inTransit"
+      note="Currently on road"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Delivered"
+      [value]="kpis().delivered"
+      note="POD confirmed"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Pending billing"
+      [value]="kpis().pendingBilling"
+      note="Ready to convert to invoice"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Delivery challans list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search delivery challans"
+          placeholder="Search DC #, vehicle, e-Way bill, customer…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No delivery challans found"
+        description="Issue a delivery challan from a confirmed sales order or as a standalone dispatch."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + New delivery challan
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Delivery challans table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Challan #</th>
+              <th scope="col">Customer</th>
+              <th scope="col">Sales order #</th>
+              <th scope="col">Date</th>
+              <th scope="col">Transport / vehicle</th>
+              <th scope="col">e-way bill</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (dc of listSort.sortedRows(); track dc._id) {
+              <tr class="clickable-row" (click)="selected.set(dc)">
+                <td>
+                  <strong class="ds-record-number ds-nowrap">{{ dc.challanNumber }}</strong>
+                  <div class="muted">{{ dc.challanType.replace('_', ' ') }}</div>
+                </td>
+                <td>
+                  <strong>{{ dc.customerSnapshot.name }}</strong>
+                </td>
+                <td class="mono">{{ dc.salesOrderNumber || 'Standalone' }}</td>
+                <td class="ds-nowrap">{{ dateFmt(dc.challanDate) }}</td>
+                <td>
+                  <div>{{ dc.transporterName || '—' }}</div>
+                  <small class="mono muted">{{ dc.vehicleNumber }}</small>
+                </td>
+                <td class="mono">{{ dc.ewayBillNumber || '—' }}</td>
+                <td>
+                  <span [class]="pillClass(dc.status)"
+                    ><span>{{ dc.status.split('_').join(' ') }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="dc.challanNumber"
+                    [menuId]="'delivery-challans-actions-' + $index"
+                    (view)="selected.set(dc); $event.stopPropagation()"
+                  >
+                    @if (dc.status !== 'invoiced' && dc.status !== 'cancelled') {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(dc, $event)"
+                      >
+                        Edit
+                      </button>
+                    }
+                    @if (dc.status !== 'invoiced') {
+                      <button
+                        *salesScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); requestDelete(dc, $event)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Create / Edit Delivery Challan Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Delivery challans editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New Delivery Challan' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Dispatch & Transport Details' : 'Issue Delivery Challan' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Dispatch & Transport Details' : 'Issue Delivery Challan' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
         @if (!editingId() && conversionSource(); as src) {
           <div class="conversion-banner" role="status">
             <div class="conversion-banner-copy">
-              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+              <div
+                class="flow-strip"
+                style="margin-bottom: 4px; padding: 0; border: 0; background: transparent"
+              >
                 <span class="flow-chip">{{ src.sourceLabel }}</span>
                 <span class="flow-arrow" aria-hidden="true">→</span>
                 <span class="flow-chip target">New Delivery Challan</span>
               </div>
-              <p>You are now in <strong>Others → Delivery Challans</strong>. Review the prefilled dispatch items and save to issue it.</p>
+              <p>
+                You are now in <strong>Others → Delivery Challans</strong>. Review the prefilled
+                dispatch items and save to issue it.
+              </p>
             </div>
             <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
           </div>
@@ -209,111 +261,182 @@
             </label>
             <label>
               Transporter Name
-              <input type="text" [ngModel]="formTransporter()" (ngModelChange)="formTransporter.set($event)" placeholder="VRL / Sri Murugan Logistics" />
+              <input
+                type="text"
+                [ngModel]="formTransporter()"
+                (ngModelChange)="formTransporter.set($event)"
+                placeholder="VRL / Sri Murugan Logistics"
+              />
             </label>
             <label>
               Vehicle Number
-              <input type="text" [ngModel]="formVehicle()" (ngModelChange)="formVehicle.set($event)" placeholder="TN09CD4812" />
+              <input
+                type="text"
+                [ngModel]="formVehicle()"
+                (ngModelChange)="formVehicle.set($event)"
+                placeholder="TN09CD4812"
+              />
             </label>
             <label>
               LR / Waybill #
-              <input type="text" [ngModel]="formLrNumber()" (ngModelChange)="formLrNumber.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formLrNumber()"
+                (ngModelChange)="formLrNumber.set($event)"
+              />
             </label>
             <label>
               e-Way Bill Number
-              <input type="text" [ngModel]="formEwayBill()" (ngModelChange)="formEwayBill.set($event)" placeholder="12-digit e-Way Bill" />
+              <input
+                type="text"
+                [ngModel]="formEwayBill()"
+                (ngModelChange)="formEwayBill.set($event)"
+                placeholder="12-digit e-Way Bill"
+              />
             </label>
             <label>
               Driver Name
-              <input type="text" [ngModel]="formDriver()" (ngModelChange)="formDriver.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formDriver()"
+                (ngModelChange)="formDriver.set($event)"
+              />
             </label>
             <label>
               Driver Phone
-              <input type="text" [ngModel]="formDriverPhone()" (ngModelChange)="formDriverPhone.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formDriverPhone()"
+                (ngModelChange)="formDriverPhone.set($event)"
+              />
             </label>
             <label>
               Packages (Drums / Bags)
-              <input type="number" min="0" [ngModel]="formPackages()" (ngModelChange)="formPackages.set(+$event)" />
+              <input
+                type="number"
+                min="0"
+                [ngModel]="formPackages()"
+                (ngModelChange)="formPackages.set(+$event)"
+              />
             </label>
             <label>
               Gross Weight (kg)
-              <input type="number" min="0" [ngModel]="formGrossKg()" (ngModelChange)="formGrossKg.set(+$event)" />
+              <input
+                type="number"
+                min="0"
+                [ngModel]="formGrossKg()"
+                (ngModelChange)="formGrossKg.set(+$event)"
+              />
             </label>
             <label>
               Tare Weight (kg) — Net: {{ netWeightPreview() }} kg
-              <input type="number" min="0" [ngModel]="formTareKg()" (ngModelChange)="formTareKg.set(+$event)" />
+              <input
+                type="number"
+                min="0"
+                [ngModel]="formTareKg()"
+                (ngModelChange)="formTareKg.set(+$event)"
+              />
             </label>
             <label>
               Receiver Name
-              <input type="text" [ngModel]="formReceiver()" (ngModelChange)="formReceiver.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formReceiver()"
+                (ngModelChange)="formReceiver.set($event)"
+              />
             </label>
           </div>
         </div>
 
         @if (!editingId()) {
-          <div class="line-items-box">
+          <section class="line-items-box ds-operational-items">
             <div class="line-items-header">
               <strong>Dispatched Items &amp; Batch Numbers</strong>
-              <button type="button" class="btn sm" (click)="addItem()">+ Add Line</button>
+              <button type="button" class="btn sm" (click)="addItem()">+ Add line</button>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Product</th>
-                    <th>Batch #</th>
-                    <th>Packing</th>
-                    <th style="width: 96px">Qty</th>
-                    <th style="width: 72px">Unit</th>
-                    <th style="width: 46px"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (item of formItems(); track $index; let idx = $index) {
-                    <tr>
-                      <td>
-                        <app-select
-                          size="sm"
-                          placeholder="Custom…"
-                          searchPlaceholder="Search SKU or product…"
-                          [options]="catalogOptions()"
-                          [value]="item.catalogItemId || ''"
-                          (valueChange)="pickCatalogItem(idx, $event)"
-                          ariaLabel="Product"
-                        />
-                      </td>
-                      <td><input type="text" [(ngModel)]="item.batchNumber" placeholder="B-2026-..." /></td>
-                      <td><input type="text" [(ngModel)]="item.packingDetails" placeholder="10 x 200kg Drums" /></td>
-                      <td><input type="number" min="0.001" [(ngModel)]="item.dispatchedQty" /></td>
-                      <td><input type="text" [(ngModel)]="item.unit" /></td>
-                      <td>
-                        <button type="button" class="btn sm ghost" [disabled]="formItems().length <= 1" (click)="removeItem(idx)">✕</button>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+            <div class="ds-operational-items-body">
+              @for (item of formItems(); track $index; let idx = $index) {
+                <section class="ds-operational-item">
+                  <h4>Item {{ idx + 1 }}</h4>
+                  <label
+                    >Product<app-select
+                      size="sm"
+                      placeholder="Custom…"
+                      searchPlaceholder="Search SKU or product…"
+                      [options]="catalogOptions()"
+                      [value]="item.catalogItemId || ''"
+                      (valueChange)="pickCatalogItem(idx, $event)"
+                      ariaLabel="Product"
+                  /></label>
+                  <label
+                    >Batch number<input
+                      type="text"
+                      [(ngModel)]="item.batchNumber"
+                      placeholder="B-2026-..."
+                  /></label>
+                  <label
+                    >Packing<input
+                      type="text"
+                      [(ngModel)]="item.packingDetails"
+                      placeholder="10 x 200kg Drums"
+                  /></label>
+                  <label
+                    >Quantity<input
+                      type="number"
+                      min="0.001"
+                      [ngModel]="item.dispatchedQty || null"
+                      (ngModelChange)="setQuantity(idx, $event)"
+                  /></label>
+                  <label>Unit<input type="text" [(ngModel)]="item.unit" /></label>
+                  <button
+                    type="button"
+                    class="btn sm ghost"
+                    (click)="removeItem(idx)"
+                    [attr.aria-label]="'Remove item ' + (idx + 1)"
+                  >
+                    Remove
+                  </button>
+                </section>
+              }
             </div>
-          </div>
+          </section>
         }
 
         <div class="modal-card-section">
           <div class="form-grid">
             <label>
               Delivery Address
-              <textarea [ngModel]="formAddress()" (ngModelChange)="formAddress.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formAddress()"
+                (ngModelChange)="formAddress.set($event)"
+                rows="2"
+              ></textarea>
             </label>
             <label>
               Dispatch Remarks
-              <textarea [ngModel]="formRemarks()" (ngModelChange)="formRemarks.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formRemarks()"
+                (ngModelChange)="formRemarks.set($event)"
+                rows="2"
+              ></textarea>
             </label>
           </div>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveChallan()">
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          [disabled]="saving() || !canSaveChallan()"
+          type="button"
+          class="btn primary"
+          (click)="saveChallan()"
+        >
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Issue Delivery Challan' }}
         </button>
       </div>
@@ -324,7 +447,11 @@
 <!-- Blurred Detail Drawer -->
 @if (selected(); as dc) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Delivery challan details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Delivery challan details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -350,7 +477,9 @@
             </div>
             <div class="detail-meta-item">
               <small>Vehicle / LR #</small>
-              <strong class="mono">{{ dc.vehicleNumber || '—' }} {{ dc.lrNumber ? '· ' + dc.lrNumber : '' }}</strong>
+              <strong class="mono"
+                >{{ dc.vehicleNumber || '—' }} {{ dc.lrNumber ? '· ' + dc.lrNumber : '' }}</strong
+              >
             </div>
             <div class="detail-meta-item">
               <small>e-Way Bill #</small>
@@ -384,10 +513,14 @@
               <tbody>
                 @for (item of dc.items; track $index) {
                   <tr>
-                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                    </td>
                     <td class="mono">{{ item.batchNumber || '—' }}</td>
                     <td>{{ item.packingDetails || '—' }}</td>
-                    <td class="num"><strong>{{ item.dispatchedQty }} {{ item.unit }}</strong></td>
+                    <td class="num">
+                      <strong>{{ item.dispatchedQty }} {{ item.unit }}</strong>
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -398,23 +531,49 @@
 
       <div class="pp-drawer-foot">
         @if (dc.status !== 'invoiced') {
-          <button type="button" class="btn danger-ghost" (click)="requestDelete(dc)">Delete</button>
+          <button
+            *salesScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="requestDelete(dc)"
+          >
+            Delete
+          </button>
         }
         @if (dc.status !== 'invoiced' && dc.status !== 'cancelled') {
-          <button type="button" class="btn" (click)="openEdit(dc)">Edit</button>
+          <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(dc)">
+            Edit
+          </button>
         }
         @if (dc.status === 'dispatched') {
-          <button type="button" class="btn" [disabled]="saving()" (click)="updateStatus(dc, 'in_transit')">
+          <button
+            *salesScope="'update'"
+            type="button"
+            class="btn"
+            [disabled]="saving()"
+            (click)="updateStatus(dc, 'in_transit')"
+          >
             Mark In Transit
           </button>
         }
         @if (dc.status === 'dispatched' || dc.status === 'in_transit') {
-          <button type="button" class="btn success" [disabled]="saving()" (click)="updateStatus(dc, 'delivered')">
+          <button
+            *salesScope="'update'"
+            type="button"
+            class="btn success"
+            [disabled]="saving()"
+            (click)="updateStatus(dc, 'delivered')"
+          >
             Mark Delivered
           </button>
         }
         @if (dc.status !== 'invoiced' && dc.status !== 'cancelled' && dc.challanType === 'supply') {
-          <button type="button" class="btn primary" (click)="requestConvertToInvoice(dc)">
+          <button
+            *salesScope="'write'"
+            type="button"
+            class="btn primary"
+            (click)="requestConvertToInvoice(dc)"
+          >
             Convert to Sales Invoice
           </button>
         }
@@ -426,7 +585,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Delivery Challan ' + (deleteTarget()?.challanNumber || '')"
-  [message]="'Remove delivery challan ' + (deleteTarget()?.challanNumber || '') + '? Invoiced challans cannot be deleted.'"
+  [message]="
+    'Remove delivery challan ' +
+    (deleteTarget()?.challanNumber || '') +
+    '? Invoiced challans cannot be deleted.'
+  "
   confirmLabel="Delete Challan"
   [busy]="saving()"
   (confirmed)="confirmDelete()"
@@ -440,7 +603,11 @@
   [flowFrom]="'Delivery Challan · ' + (invoiceTarget()?.challanNumber || '')"
   flowTo="Sales Invoices"
   [title]="'Convert ' + (invoiceTarget()?.challanNumber || '') + ' to Sales Invoice'"
-  [message]="'You will be taken to Sales Invoices to create a GST invoice prefilled from ' + (invoiceTarget()?.challanNumber || '') + '. Continue?'"
+  [message]="
+    'You will be taken to Sales Invoices to create a GST invoice prefilled from ' +
+    (invoiceTarget()?.challanNumber || '') +
+    '. Continue?'
+  "
   confirmLabel="Go to Sales Invoices"
   (confirmed)="confirmConvertToInvoice()"
   (cancelled)="invoiceTarget.set(null)"

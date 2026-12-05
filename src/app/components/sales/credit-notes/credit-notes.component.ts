@@ -1,3 +1,5 @@
+import { hasCompleteBillingLines } from '../../../shared/billing-lines';
+import { isInspectedForCredit } from '../../../shared/return-credit';
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -16,6 +18,7 @@ import {
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { alphabetical, dateSorts, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-credit-notes',
@@ -43,12 +46,17 @@ export class CreditNotesComponent implements OnInit {
     { value: 'other', label: 'Other' },
   ];
   protected readonly saveActionOptions: readonly SelectOption[] = [
-    { value: 'issued', label: 'Issue & Apply Immediately', badge: 'Auto-apply', badgeTone: 'green' },
+    {
+      value: 'issued',
+      label: 'Issue & Apply Immediately',
+      badge: 'Auto-apply',
+      badgeTone: 'green',
+    },
     { value: 'draft', label: 'Save as Draft' },
   ];
   protected readonly returnOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'None' },
-    ...this.returns().map((sr) => ({
+    ...this.availableReturns().map((sr) => ({
       value: sr._id,
       label: `${sr.returnNumber} — ${sr.customerSnapshot.name}`,
     })),
@@ -78,6 +86,11 @@ export class CreditNotesComponent implements OnInit {
 
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<CreditNoteRecord>(
+    (row) => row.creditNoteDate,
+    highestFirst<CreditNoteRecord>('Highest total', (row) => row.totals.grandTotal),
+    alphabetical<CreditNoteRecord>('Customer A–Z', (row) => row.customerSnapshot.name),
+  );
   protected readonly selected = signal<CreditNoteRecord | null>(null);
   protected readonly deleteTarget = signal<CreditNoteRecord | null>(null);
   protected readonly conversionSource = signal<{
@@ -103,7 +116,7 @@ export class CreditNotesComponent implements OnInit {
   protected readonly formReasonDetails = signal('');
   protected readonly formIrn = signal('');
   protected readonly formNotes = signal('');
-  protected readonly formStatus = signal<'draft' | 'issued'>('issued');
+  protected readonly formStatus = signal<'draft' | 'issued'>('draft');
   protected readonly formItems = signal<TaxLineItemInput[]>([]);
 
   protected readonly statusTabs = computed(() => {
@@ -206,7 +219,7 @@ export class CreditNotesComponent implements OnInit {
     this.formReasonDetails.set('');
     this.formIrn.set('');
     this.formNotes.set('');
-    this.formStatus.set('issued');
+    this.formStatus.set('draft');
 
     if (prefillReturnId) {
       this.onReturnPicked(prefillReturnId);
@@ -226,25 +239,7 @@ export class CreditNotesComponent implements OnInit {
       });
     } else {
       this.conversionSource.set(null);
-      const cust = this.customers()[0];
-      const cat = this.catalog()[0];
-      this.formCustomerId.set(cust?._id ?? '');
-      this.formPlaceCode.set(cust?.billingAddress?.stateCode || '33');
-      this.formReason.set('rate_difference');
-      this.formItems.set([
-        {
-          catalogItemId: cat?._id,
-          sku: cat?.sku ?? '',
-          itemName: cat?.name ?? '',
-          description: '',
-          hsnCode: cat?.hsnCode ?? '39073010',
-          unit: cat?.unit ?? 'kg',
-          quantity: 100,
-          unitPrice: 10,
-          discountPercent: 0,
-          gstRate: cat?.gstRate ?? 18,
-        },
-      ]);
+      this.clearCreditSource();
     }
     this.editorOpen.set(true);
   }
@@ -281,9 +276,11 @@ export class CreditNotesComponent implements OnInit {
   }
 
   protected onReturnPicked(returnId: string): void {
-    this.formReturnId.set(returnId);
+    this.clearCreditSource();
     const sr = this.returns().find((r) => r._id === returnId);
     if (!sr) return;
+    this.formStatus.set('draft');
+    this.formReturnId.set(sr._id);
     this.formInvoiceId.set(sr.salesInvoiceId || '');
     this.formCustomerId.set(sr.customerId);
     this.formPlaceCode.set(sr.placeOfSupplyCode || '33');
@@ -306,9 +303,10 @@ export class CreditNotesComponent implements OnInit {
   }
 
   protected onInvoicePicked(invId: string): void {
-    this.formInvoiceId.set(invId);
+    this.clearCreditSource();
     const inv = this.invoices().find((i) => i._id === invId);
     if (!inv) return;
+    this.formInvoiceId.set(inv._id);
     this.formCustomerId.set(inv.customerId);
     this.formPlaceCode.set(inv.placeOfSupplyCode || '33');
     this.formReason.set('rate_difference');
@@ -330,7 +328,7 @@ export class CreditNotesComponent implements OnInit {
 
   protected saveCreditNote(): void {
     if (this.saving()) return;
-    if (!this.formCustomerId() || this.formItems().length === 0) {
+    if (!this.canSaveCreditNote()) {
       this.error.set('Select a customer and include at least one credit line item.');
       return;
     }
@@ -399,6 +397,7 @@ export class CreditNotesComponent implements OnInit {
   }
 
   protected applyNote(cn: CreditNoteRecord): void {
+    if (!this.canIssueForReturn(cn.salesReturnId)) return;
     this.saving.set(true);
     this.api
       .applyCreditNote(cn._id)
@@ -465,7 +464,17 @@ export class CreditNotesComponent implements OnInit {
   protected exportCsv(): void {
     downloadCsv(
       `credit-notes-${todayIsoDate()}.csv`,
-      ['Credit Note #', 'Customer', 'Invoice #', 'Return #', 'Date', 'Reason', 'Grand Total', 'Applied', 'Status'],
+      [
+        'Credit Note #',
+        'Customer',
+        'Invoice #',
+        'Return #',
+        'Date',
+        'Reason',
+        'Grand Total',
+        'Applied',
+        'Status',
+      ],
       this.filtered().map((c) => [
         c.creditNoteNumber,
         c.customerSnapshot.name,
@@ -492,4 +501,34 @@ export class CreditNotesComponent implements OnInit {
         return 'pill';
     }
   }
+
+  private clearCreditSource(): void {
+    this.formInvoiceId.set('');
+    this.formReturnId.set('');
+    this.formCustomerId.set('');
+    this.formPlaceCode.set('33');
+    this.formReason.set('rate_difference');
+    this.formReasonDetails.set('');
+    this.formItems.set([]);
+  }
+
+  protected onCustomerChange(customerId: string): void {
+    this.formCustomerId.set(customerId);
+    this.formPlaceCode.set(this.customers().find((customer) => customer._id === customerId)
+      ?.billingAddress?.stateCode || '33');
+  }
+
+  protected canIssueForReturn(returnId?: string): boolean {
+    return !returnId || isInspectedForCredit(this.returns().find((r) => r._id === returnId));
+  }
+
+  protected readonly canSaveCreditNote = computed(() =>
+    !!this.formCustomerId() && hasCompleteBillingLines(this.formItems()) &&
+    (this.formStatus() === 'draft' || this.canIssueForReturn(this.formReturnId())),
+  );
+
+  protected readonly availableReturns = computed(() =>
+    this.returns().filter((r) => !r.creditNoteId && (r.status === 'received' || r.status === 'inspected')),
+
+  );
 }

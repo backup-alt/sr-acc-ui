@@ -1,165 +1,220 @@
-<div class="page-header">
-  <div>
-    <h1>Credit Notes</h1>
-    <p class="subtitle">
-      Issue GST credit notes against sales returns, rate differences, or rebates and automatically adjust invoice balances.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Credit notes">
+  <app-page-header
+    title="Credit notes"
+    description="Issue GST credit notes against sales returns, rate differences, or rebates and automatically adjust invoice balances."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ New Credit Note</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New credit note
+    </button>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Credit Notes</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Total Credit Value</div>
-    <div class="stat-value">{{ money(kpis().totalCredit) }}</div>
-    <div class="stat-hint">{{ kpis().count }} active credit notes</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Applied to Invoices</div>
-    <div class="stat-value">{{ money(kpis().appliedValue) }}</div>
-    <div class="stat-hint">Adjusted against receivables</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Draft Credit Notes</div>
-    <div class="stat-value">{{ kpis().draftCount }}</div>
-    <div class="stat-hint">Awaiting issue &amp; application</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Credit Notes</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search CN #, invoice #, return #, customer…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No credit notes found</h3>
-      <p>Issue a GST credit note against a sales return or invoice.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ New Credit Note</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Credit Note #</th>
-            <th>Customer</th>
-            <th>Linked Invoice / Return</th>
-            <th>Date</th>
-            <th>Reason</th>
-            <th class="num">Total</th>
-            <th class="num">Applied</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (cn of filtered(); track cn._id) {
-            <tr class="clickable-row" (click)="selected.set(cn)">
-              <td><strong class="mono">{{ cn.creditNoteNumber }}</strong></td>
-              <td><strong>{{ cn.customerSnapshot.name }}</strong></td>
-              <td>
-                <div class="mono">{{ cn.salesInvoiceNumber || 'Unlinked' }}</div>
-                @if (cn.salesReturnNumber) {
-                  <small class="mono muted">{{ cn.salesReturnNumber }}</small>
-                }
-              </td>
-              <td class="tnum">{{ dateFmt(cn.creditNoteDate) }}</td>
-              <td>{{ cn.reason.replaceAll('_', ' ') }}</td>
-              <td class="num"><strong>{{ money(cn.totals.grandTotal) }}</strong></td>
-              <td class="num">{{ money(cn.appliedAmount) }}</td>
-              <td><span [class]="pillClass(cn.status)">{{ cn.status }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(cn); $event.stopPropagation()">View</button>
-                  @if (cn.status === 'draft') {
-                    <button type="button" class="btn sm" (click)="openEdit(cn, $event)">Edit</button>
-                  }
-                  @if (cn.status !== 'applied') {
-                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(cn, $event)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid" aria-label="Credit notes summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Total credit value"
+      [value]="money(kpis().totalCredit)"
+      note="{{ kpis().count }} active credit notes"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Applied to invoices"
+      [value]="money(kpis().appliedValue)"
+      note="Adjusted against receivables"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Draft credit notes"
+      [value]="kpis().draftCount"
+      note="Awaiting issue &amp; application"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Credit notes list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search credit notes"
+          placeholder="Search CN #, invoice #, return #, customer…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No credit notes found"
+        description="Issue a GST credit note against a sales return or invoice."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + New credit note
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Credit notes table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Credit note #</th>
+              <th scope="col">Customer</th>
+              <th scope="col">Linked invoice / return</th>
+              <th scope="col">Date</th>
+              <th scope="col">Reason</th>
+              <th scope="col" class="ds-number">Total</th>
+              <th scope="col" class="ds-number">Applied</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (cn of listSort.sortedRows(); track cn._id) {
+              <tr class="clickable-row" (click)="selected.set(cn)">
+                <td>
+                  <strong class="ds-record-number ds-nowrap">{{ cn.creditNoteNumber }}</strong>
+                </td>
+                <td>
+                  <strong>{{ cn.customerSnapshot.name }}</strong>
+                </td>
+                <td>
+                  <div class="mono">{{ cn.salesInvoiceNumber || 'Unlinked' }}</div>
+                  @if (cn.salesReturnNumber) {
+                    <small class="mono muted">{{ cn.salesReturnNumber }}</small>
+                  }
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(cn.creditNoteDate) }}</td>
+                <td>{{ cn.reason.replaceAll('_', ' ') }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(cn.totals.grandTotal) }}</strong>
+                </td>
+                <td class="ds-number">{{ money(cn.appliedAmount) }}</td>
+                <td>
+                  <span [class]="pillClass(cn.status)"
+                    ><span>{{ cn.status }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="cn.creditNoteNumber"
+                    [menuId]="'credit-notes-actions-' + $index"
+                    (view)="selected.set(cn); $event.stopPropagation()"
+                  >
+                    @if (cn.status === 'draft') {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(cn, $event)"
+                      >
+                        Edit
+                      </button>
+                    }
+                    @if (cn.status !== 'applied') {
+                      <button
+                        *salesScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); requestDelete(cn, $event)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Create / Edit Credit Note Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      #recordEditor="recordEditor"
+      aria-label="Credit notes editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New GST Credit Note' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Credit Note' : 'Create GST Credit Note' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Credit Note' : 'Create GST Credit Note' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
         @if (!editingId() && conversionSource(); as src) {
           <div class="conversion-banner" role="status">
             <div class="conversion-banner-copy">
-              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+              <div
+                class="flow-strip"
+                style="margin-bottom: 4px; padding: 0; border: 0; background: transparent"
+              >
                 <span class="flow-chip">{{ src.sourceLabel }}</span>
                 <span class="flow-arrow" aria-hidden="true">→</span>
                 <span class="flow-chip target">New Credit Note</span>
               </div>
-              <p>You are now in <strong>Credit Notes</strong>. Review the prefilled items and save to issue a new credit note.</p>
+              <p>
+                You are now in <strong>Credit Notes</strong>. Review the prefilled items and save to
+                issue a new credit note.
+              </p>
             </div>
             <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
           </div>
@@ -233,6 +288,7 @@
         </div>
 
         <app-line-items-editor
+          [cardLayout]="true"
           [catalog]="catalog()"
           [items]="formItems()"
           [placeOfSupplyCode]="formPlaceCode()"
@@ -244,19 +300,38 @@
           <div class="form-grid">
             <label>
               Reason Details
-              <textarea [ngModel]="formReasonDetails()" (ngModelChange)="formReasonDetails.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formReasonDetails()"
+                (ngModelChange)="formReasonDetails.set($event)"
+                rows="2"
+              ></textarea>
             </label>
             <label>
               Notes
-              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formNotes()"
+                (ngModelChange)="formNotes.set($event)"
+                rows="2"
+              ></textarea>
             </label>
           </div>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveCreditNote()">
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <app-editor-total [total]="recordEditor.lines()?.grandTotal()" />
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          [disabled]="saving() || !canSaveCreditNote()"
+          type="button"
+          class="btn primary"
+          (click)="saveCreditNote()"
+        >
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Credit Note' }}
         </button>
       </div>
@@ -267,7 +342,11 @@
 <!-- Blurred Detail Drawer -->
 @if (selected(); as cn) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Credit note details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Credit note details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -321,11 +400,15 @@
               <tbody>
                 @for (item of cn.items; track $index) {
                   <tr>
-                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                    </td>
                     <td class="num">{{ item.quantity }} {{ item.unit }}</td>
                     <td class="num">{{ money(item.unitPrice) }}</td>
                     <td class="num">{{ item.gstRate }}%</td>
-                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                    <td class="num">
+                      <strong>{{ money(item.lineTotal) }}</strong>
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -350,16 +433,37 @@
 
       <div class="pp-drawer-foot">
         @if (cn.status !== 'applied') {
-          <button type="button" class="btn danger-ghost" (click)="requestDelete(cn)">Delete</button>
+          <button
+            *salesScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="requestDelete(cn)"
+          >
+            Delete
+          </button>
         }
         @if (cn.status === 'draft') {
-          <button type="button" class="btn" (click)="openEdit(cn)">Edit</button>
-          <button type="button" class="btn primary" [disabled]="saving()" (click)="applyNote(cn)">
+          <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(cn)">
+            Edit
+          </button>
+          <button
+            *salesScope="'update'"
+            type="button"
+            class="btn primary"
+            [disabled]="saving()"
+            (click)="applyNote(cn)"
+          >
             Issue &amp; Apply to Invoice
           </button>
         }
         @if (cn.status !== 'cancelled') {
-          <button type="button" class="btn danger" [disabled]="saving()" (click)="cancelNote(cn)">
+          <button
+            *salesScope="'update'"
+            type="button"
+            class="btn danger"
+            [disabled]="saving()"
+            (click)="cancelNote(cn)"
+          >
             Cancel Note
           </button>
         }
@@ -371,7 +475,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Credit Note ' + (deleteTarget()?.creditNoteNumber || '')"
-  [message]="'Remove credit note ' + (deleteTarget()?.creditNoteNumber || '') + '? Applied credit notes must be cancelled first.'"
+  [message]="
+    'Remove credit note ' +
+    (deleteTarget()?.creditNoteNumber || '') +
+    '? Applied credit notes must be cancelled first.'
+  "
   confirmLabel="Delete Credit Note"
   [busy]="saving()"
   (confirmed)="confirmDelete()"

@@ -1,159 +1,212 @@
-<div class="page-header">
-  <div>
-    <h1>Sales Orders</h1>
-    <p class="subtitle">
-      Track confirmed customer orders, production progress, dispatches via delivery challans, and invoicing.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Sales orders">
+  <app-page-header
+    title="Sales orders"
+    description="Track confirmed customer orders, production progress, dispatches via delivery challans, and invoicing."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Order</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New sales order
+    </button>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Sales Orders</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Open Order Book</div>
-    <div class="stat-value">{{ money(kpis().openValue) }}</div>
-    <div class="stat-hint">{{ kpis().openCount }} active orders</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">In Production</div>
-    <div class="stat-value">{{ kpis().inProd }}</div>
-    <div class="stat-hint">Linked to kettle work orders</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Pending Dispatch</div>
-    <div class="stat-value">{{ kpis().pendingDispatch }}</div>
-    <div class="stat-hint">Ready for delivery challan</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Sales Orders</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search SO #, PO #, customer…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No sales orders found</h3>
-      <p>Create a sales order directly or convert an approved quotation.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Order</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Order #</th>
-            <th>Customer</th>
-            <th>PO / Quote Ref</th>
-            <th>Order Date</th>
-            <th>Expected</th>
-            <th class="num">Grand Total</th>
-            <th>Priority</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (o of filtered(); track o._id) {
-            <tr class="clickable-row" (click)="selected.set(o)">
-              <td><strong class="mono">{{ o.orderNumber }}</strong></td>
-              <td>
-                <div><strong>{{ o.customerSnapshot.name }}</strong></div>
-                <small class="muted">{{ o.placeOfSupply }}</small>
-              </td>
-              <td>
-                <div class="mono">{{ o.customerPoNumber || '—' }}</div>
-                @if (o.quotationNumber) {
-                  <small class="muted">{{ o.quotationNumber }}</small>
-                }
-              </td>
-              <td class="tnum">{{ dateFmt(o.orderDate) }}</td>
-              <td class="tnum">{{ dateFmt(o.expectedDeliveryDate) }}</td>
-              <td class="num"><strong>{{ money(o.totals.grandTotal) }}</strong></td>
-              <td>
-                <span class="pill" [class.red]="o.priority === 'urgent'" [class.amber]="o.priority === 'high'">
-                  {{ o.priority }}
-                </span>
-              </td>
-              <td><span [class]="pillClass(o.status)">{{ o.status.replace('_', ' ') }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(o); $event.stopPropagation()">View</button>
-                  @if (canEdit(o)) {
-                    <button type="button" class="btn sm" (click)="openEdit(o, $event)">Edit</button>
-                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(o, $event)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid" aria-label="Sales orders summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Open order book"
+      [value]="money(kpis().openValue)"
+      note="{{ kpis().openCount }} active orders"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="In production"
+      [value]="kpis().inProd"
+      note="Linked to kettle work orders"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Pending dispatch"
+      [value]="kpis().pendingDispatch"
+      note="Ready for delivery challan"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Sales orders list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search sales orders"
+          placeholder="Search SO #, PO #, customer…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No sales orders found"
+        description="Create a sales order directly or convert an approved quotation."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + New sales order
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Sales orders table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Order #</th>
+              <th scope="col">Customer</th>
+              <th scope="col">PO / quote ref</th>
+              <th scope="col">Order date</th>
+              <th scope="col">Expected</th>
+              <th scope="col" class="ds-number">Grand total</th>
+              <th scope="col">Priority</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (o of listSort.sortedRows(); track o._id) {
+              <tr class="clickable-row" (click)="selected.set(o)">
+                <td>
+                  <strong class="ds-record-number ds-nowrap">{{ o.orderNumber }}</strong>
+                </td>
+                <td>
+                  <div>
+                    <strong>{{ o.customerSnapshot.name }}</strong>
+                  </div>
+                  <small class="muted">{{ o.placeOfSupply }}</small>
+                </td>
+                <td>
+                  <div class="mono">{{ o.customerPoNumber || '—' }}</div>
+                  @if (o.quotationNumber) {
+                    <small class="muted">{{ o.quotationNumber }}</small>
+                  }
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(o.orderDate) }}</td>
+                <td class="ds-nowrap">{{ dateFmt(o.expectedDeliveryDate) }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(o.totals.grandTotal) }}</strong>
+                </td>
+                <td>
+                  <span
+                    class="pill"
+                    [class.red]="o.priority === 'urgent'"
+                    [class.amber]="o.priority === 'high'"
+                  >
+                    {{ o.priority }}
+                  </span>
+                </td>
+                <td>
+                  <span [class]="pillClass(o.status)"
+                    ><span>{{ o.status.split('_').join(' ') }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="o.orderNumber"
+                    [menuId]="'sales-orders-actions-' + $index"
+                    (view)="selected.set(o); $event.stopPropagation()"
+                  >
+                    @if (canEdit(o)) {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(o, $event)"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        *salesScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); requestDelete(o, $event)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Create / Edit Sales Order Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      #recordEditor="recordEditor"
+      aria-label="Sales orders editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New Sales Order' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Sales Order' : 'Create Sales Order' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Sales Order' : 'Create Sales Order' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
@@ -162,6 +215,7 @@
             <label>
               Customer
               <app-select
+                [disabled]="editingFulfilledOrder()"
                 placeholder="Select customer…"
                 searchPlaceholder="Search customer…"
                 [options]="customerOptions()"
@@ -181,15 +235,24 @@
             </label>
             <label>
               Order Date
-              <input type="date" [ngModel]="formOrderDate()" (ngModelChange)="formOrderDate.set($event)" />
+              <input
+                type="date"
+                [ngModel]="formOrderDate()"
+                (ngModelChange)="formOrderDate.set($event)"
+              />
             </label>
             <label>
               Expected Delivery
-              <input type="date" [ngModel]="formExpectedDate()" (ngModelChange)="formExpectedDate.set($event)" />
+              <input
+                type="date"
+                [ngModel]="formExpectedDate()"
+                (ngModelChange)="formExpectedDate.set($event)"
+              />
             </label>
             <label>
               Place of Supply
               <app-select
+                [disabled]="editingFulfilledOrder()"
                 [options]="stateOptions"
                 [value]="formPlaceCode()"
                 (valueChange)="formPlaceCode.set($event)"
@@ -209,33 +272,55 @@
           </div>
         </div>
 
-        <app-line-items-editor
-          [catalog]="catalog()"
-          [items]="formItems()"
-          [placeOfSupplyCode]="formPlaceCode()"
-          [freightCharges]="formFreight()"
-          [packingCharges]="formPacking()"
-          (itemsChange)="formItems.set($event)"
-          (freightChargesChange)="formFreight.set($event)"
-          (packingChargesChange)="formPacking.set($event)"
-        />
+        @if (editingFulfilledOrder()) {
+          <p class="notice">
+            Fulfillment has started, so order lines, customer, and charges are locked. You can still
+            edit notes and delivery details.
+          </p>
+        } @else {
+          <app-line-items-editor
+            [cardLayout]="true"
+            [catalog]="catalog()"
+            [items]="formItems()"
+            [placeOfSupplyCode]="formPlaceCode()"
+            [freightCharges]="formFreight()"
+            [packingCharges]="formPacking()"
+            (itemsChange)="formItems.set($event)"
+            (freightChargesChange)="formFreight.set($event)"
+            (packingChargesChange)="formPacking.set($event)"
+          />
+        }
 
         <div class="modal-card-section">
           <div class="form-grid">
             <label>
               Delivery Terms
-              <textarea [ngModel]="formDeliveryTerms()" (ngModelChange)="formDeliveryTerms.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formDeliveryTerms()"
+                (ngModelChange)="formDeliveryTerms.set($event)"
+                rows="2"
+              ></textarea>
             </label>
             <label>
               Order Notes
-              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formNotes()"
+                (ngModelChange)="formNotes.set($event)"
+                rows="2"
+              ></textarea>
             </label>
           </div>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <app-editor-total [total]="recordEditor.lines()?.grandTotal()" />
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
         <button type="button" class="btn primary" [disabled]="saving()" (click)="saveOrder()">
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Confirm Sales Order' }}
         </button>
@@ -247,7 +332,11 @@
 <!-- Blurred View Detail Drawer -->
 @if (selected(); as o) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Sales order details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Sales order details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -270,7 +359,14 @@
             <div class="detail-meta-item">
               <small>Source Quotation</small>
               <strong class="mono">
-                {{ o.quotationNumber ? o.quotationNumber + (o.quotationVersion && o.quotationVersion > 1 ? ' (Revised Edition)' : ' (Original)') : 'Direct Order' }}
+                {{
+                  o.quotationNumber
+                    ? o.quotationNumber +
+                      (o.quotationVersion && o.quotationVersion > 1
+                        ? ' (Revised Edition)'
+                        : ' (Original)')
+                    : 'Direct Order'
+                }}
               </strong>
             </div>
             <div class="detail-meta-item">
@@ -315,7 +411,9 @@
                     <td class="num">{{ item.producedQty }}</td>
                     <td class="num">{{ item.dispatchedQty }}</td>
                     <td class="num">{{ item.invoicedQty }}</td>
-                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                    <td class="num">
+                      <strong>{{ money(item.lineTotal) }}</strong>
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -332,14 +430,47 @@
 
       <div class="pp-drawer-foot">
         @if (canEdit(o)) {
-          <button type="button" class="btn danger-ghost" (click)="requestDelete(o)">Delete</button>
-          <button type="button" class="btn" (click)="openEdit(o)">Edit</button>
+          <button
+            *salesScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="requestDelete(o)"
+          >
+            Delete
+          </button>
+          <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(o)">
+            Edit
+          </button>
         }
         @if (o.status !== 'cancelled' && o.status !== 'closed') {
-          <button type="button" class="btn" [disabled]="saving()" (click)="setStatus(o, 'closed')">Close Order</button>
-          <button type="button" class="btn" (click)="requestWorkOrder(o)">+ Work Order</button>
-          <button type="button" class="btn" (click)="requestDeliveryChallan(o)">+ Delivery Challan</button>
-          <button type="button" class="btn primary" (click)="requestInvoice(o)">+ Sales Invoice</button>
+          <button
+            *salesScope="'update'"
+            type="button"
+            class="btn"
+            [disabled]="saving()"
+            (click)="setStatus(o, 'closed')"
+          >
+            Close Order
+          </button>
+          <button *salesScope="'write'" type="button" class="btn" (click)="requestWorkOrder(o)">
+            + Work Order
+          </button>
+          <button
+            *salesScope="'write'"
+            type="button"
+            class="btn"
+            (click)="requestDeliveryChallan(o)"
+          >
+            + Delivery Challan
+          </button>
+          <button
+            *salesScope="'write'"
+            type="button"
+            class="btn primary"
+            (click)="requestInvoice(o)"
+          >
+            + Sales Invoice
+          </button>
         }
       </div>
     </aside>
@@ -349,7 +480,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Sales Order ' + (deleteTarget()?.orderNumber || '')"
-  [message]="'Delete sales order ' + (deleteTarget()?.orderNumber || '') + '? Orders with linked work orders, challans, or invoices cannot be deleted.'"
+  [message]="
+    'Delete sales order ' +
+    (deleteTarget()?.orderNumber || '') +
+    '? Orders with linked work orders, challans, or invoices cannot be deleted.'
+  "
   confirmLabel="Delete Order"
   [busy]="saving()"
   (confirmed)="confirmDelete()"

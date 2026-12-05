@@ -1,4 +1,12 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import {
@@ -14,6 +22,7 @@ import {
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { alphabetical, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-customers',
@@ -56,9 +65,17 @@ export class CustomersComponent implements OnInit {
   protected readonly customers = signal<CustomerRecord[]>([]);
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = [
+    alphabetical<CustomerRecord>('Name A–Z', (row) => row.name),
+    alphabetical<CustomerRecord>('Name Z–A', (row) => row.name, true),
+    highestFirst<CustomerRecord>('Highest outstanding', (row) => row.outstandingBalance ?? 0),
+    highestFirst<CustomerRecord>('Highest credit limit', (row) => row.creditLimit),
+  ];
 
   protected readonly detail = signal<CustomerDetailResponse | null>(null);
-  protected readonly detailTab = signal<'quotations' | 'orders' | 'invoices' | 'creditNotes'>('invoices');
+  protected readonly detailTab = signal<'quotations' | 'orders' | 'invoices' | 'creditNotes'>(
+    'invoices',
+  );
   protected readonly deleteTarget = signal<CustomerRecord | null>(null);
 
   // Blurred Create / Edit Modal (Multi-step wizard)
@@ -337,7 +354,9 @@ export class CustomersComponent implements OnInit {
     this.saving.set(true);
     this.error.set('');
     const editId = this.editingId();
-    const req$ = editId ? this.api.updateCustomer(editId, payload) : this.api.createCustomer(payload);
+    const req$ = editId
+      ? this.api.updateCustomer(editId, payload)
+      : this.api.createCustomer(payload);
 
     req$
       .pipe(
@@ -349,7 +368,9 @@ export class CustomersComponent implements OnInit {
           this.editorOpen.set(false);
           this.editingId.set(null);
           this.notice.set(
-            editId ? `Updated customer ${saved.name}.` : `Added customer ${saved.name} (${saved.customerCode}).`,
+            editId
+              ? `Updated customer ${saved.name}.`
+              : `Added customer ${saved.name} (${saved.customerCode}).`,
           );
           this.loadCustomers();
         },
@@ -406,7 +427,17 @@ export class CustomersComponent implements OnInit {
   protected exportCsv(): void {
     downloadCsv(
       `customers-${todayIsoDate()}.csv`,
-      ['Code', 'Customer', 'GSTIN', 'City', 'State', 'Terms (Days)', 'Credit Limit', 'Outstanding', 'Status'],
+      [
+        'Code',
+        'Customer',
+        'GSTIN',
+        'City',
+        'State',
+        'Terms (Days)',
+        'Credit Limit',
+        'Outstanding',
+        'Status',
+      ],
       this.filtered().map((c) => [
         c.customerCode,
         c.name,

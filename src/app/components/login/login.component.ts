@@ -7,6 +7,13 @@ import { finalize } from 'rxjs';
 import { accessError } from '../../services/access-api.service';
 import { SessionService } from '../../services/session.service';
 
+// Only these internal workspace paths can be resumed after sign-in.
+export function postLoginDestination(next: string | null): string {
+  return next && /^\/(sales|others|purchase)(\/[a-z-]+)*\/?(?=[?#]|$)/.test(next)
+    ? next
+    : '/sales/quotations';
+}
+
 @Component({
   selector: 'app-login',
   standalone: false,
@@ -38,8 +45,7 @@ export class LoginComponent {
       .subscribe({
         next: () => {
           const next = this.route.snapshot.queryParamMap.get('next');
-          const safeNext = next && next.startsWith('/sales') ? next : '/sales/quotations';
-          void this.router.navigateByUrl(safeNext);
+          void this.router.navigateByUrl(postLoginDestination(next ?? (!this.session.can('sales:read') && this.session.can('purchase:read') ? '/purchase/orders' : null)));
         },
         error: (error: unknown) =>
           this.error.set(

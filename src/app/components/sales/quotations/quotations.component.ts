@@ -1,3 +1,4 @@
+import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -14,7 +15,15 @@ import {
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
-import { downloadCsv, formatDate, formatDateTime, formatMoney, todayIsoDate } from '../../../utils/format';
+import {
+  downloadCsv,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  todayIsoDate,
+} from '../../../utils/format';
+
+import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-quotations',
@@ -30,7 +39,7 @@ export class QuotationsComponent implements OnInit {
   protected readonly states = INDIAN_GST_STATES;
   protected readonly stateOptions = STATE_SELECT_OPTIONS;
   protected readonly statusOptions: readonly SelectOption[] = [
-    { value: 'sent', label: 'Sent to Customer' },
+    { value: 'sent', label: 'Sent to customer' },
     { value: 'approved', label: 'Approved', badge: 'Approved', badgeTone: 'green' },
   ];
   protected readonly customerOptions = computed<SelectOption[]>(() => [
@@ -38,6 +47,11 @@ export class QuotationsComponent implements OnInit {
     ...this.customers().map((c) => ({ value: c._id, label: `${c.name} (${c.customerCode})` })),
   ]);
   protected readonly money = formatMoney;
+  protected readonly pipelineMoney = new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  });
   protected readonly dateFmt = formatDate;
   protected readonly dateTimeFmt = formatDateTime;
 
@@ -52,6 +66,11 @@ export class QuotationsComponent implements OnInit {
 
   protected readonly statusFilter = signal<string>('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<QuotationRecord>(
+    (row) => row.quotationDate,
+    highestFirst<QuotationRecord>('Highest total', (row) => row.totals.grandTotal),
+    earliestUpcoming<QuotationRecord>('Expiring soon', (row) => row.validUntil),
+  );
 
   // Blurred Modal Create / Revise state
   protected readonly editorOpen = signal(false);
@@ -64,7 +83,7 @@ export class QuotationsComponent implements OnInit {
   protected readonly formDate = signal(todayIsoDate());
   protected readonly formValidUntil = signal('');
   protected readonly formPlaceCode = signal('33');
-  protected readonly formTerms = signal('Payment 30 days net. Prices ex-Chennai plant.');
+  protected readonly formTerms = signal('');
   protected readonly formNotes = signal('');
   protected readonly formStatus = signal<'sent' | 'approved'>('sent');
   protected readonly formFreight = signal(0);
@@ -149,7 +168,8 @@ export class QuotationsComponent implements OnInit {
     const q = this.selected();
     if (!q) return null;
     const chosenNo = this.selectedEditionNo() ?? q.currentVersion;
-    const hist = chosenNo !== q.currentVersion ? q.versions.find((v) => v.version === chosenNo) : null;
+    const hist =
+      chosenNo !== q.currentVersion ? q.versions.find((v) => v.version === chosenNo) : null;
     if (hist) {
       return {
         editionLabel: this.editionName(hist.version, q.currentVersion),
@@ -166,7 +186,7 @@ export class QuotationsComponent implements OnInit {
       };
     }
     return {
-      editionLabel: q.isRevised ? 'Latest Revision' : 'Original Quotation',
+      editionLabel: q.isRevised ? 'Latest revision' : 'Original quotation',
       savedAt: q.updatedAt ?? q.quotationDate,
       subject: q.subject,
       validUntil: q.validUntil,
@@ -230,10 +250,10 @@ export class QuotationsComponent implements OnInit {
 
   protected editionName(version: number, currentVersion: number): string {
     if (version === currentVersion) {
-      return currentVersion > 1 ? 'Latest Revision' : 'Original Quotation';
+      return currentVersion > 1 ? 'Latest revision' : 'Original quotation';
     }
-    if (version === 1) return 'Original Quotation';
-    return 'Revised Edition';
+    if (version === 1) return 'Original quotation';
+    return 'Revised edition';
   }
 
   protected editionOptionLabel(ver: QuotationVersionRecord, q: QuotationRecord): string {
@@ -241,35 +261,22 @@ export class QuotationsComponent implements OnInit {
   }
 
   protected openCreate(): void {
+    this.error.set('');
+    this.revisingVersion.set(1);
     this.revisingId.set(null);
     this.revisingNumber.set('');
-    const firstCust = this.customers()[0];
-    const firstCat = this.catalog()[0];
-    this.formCustomerId.set(firstCust?._id ?? '');
-    this.formPlaceCode.set(firstCust?.billingAddress?.stateCode || '33');
+    this.formCustomerId.set('');
+    this.formPlaceCode.set('33');
     this.formSubject.set('');
     this.formEnquiryRef.set('');
     this.formDate.set(todayIsoDate());
     this.formValidUntil.set('');
-    this.formTerms.set('Payment 30 days net. Delivery ex-Chennai plant.');
+    this.formTerms.set('');
     this.formNotes.set('');
     this.formStatus.set('sent');
     this.formFreight.set(0);
     this.formPacking.set(0);
-    this.formItems.set([
-      {
-        catalogItemId: firstCat?._id,
-        sku: firstCat?.sku ?? '',
-        itemName: firstCat?.name ?? '',
-        description: '',
-        hsnCode: firstCat?.hsnCode ?? '39073010',
-        unit: firstCat?.unit ?? 'kg',
-        quantity: 500,
-        unitPrice: firstCat?.defaultPrice ?? 0,
-        discountPercent: 0,
-        gstRate: firstCat?.gstRate ?? 18,
-      },
-    ]);
+    this.formItems.set([]);
     this.editorOpen.set(true);
   }
 
@@ -317,7 +324,7 @@ export class QuotationsComponent implements OnInit {
 
   protected saveQuotation(): void {
     if (this.saving()) return;
-    if (!this.formCustomerId() || !this.formSubject().trim() || this.formItems().length === 0) {
+    if (!this.canSaveQuotation()) {
       this.error.set('Select a customer, enter a subject, and include at least one item.');
       return;
     }
@@ -366,8 +373,8 @@ export class QuotationsComponent implements OnInit {
           this.revisingNumber.set('');
           this.notice.set(
             revId
-              ? `Saved Revised Quotation ${saved.quotationNumber}.`
-              : `Created Quotation ${saved.quotationNumber}.`,
+              ? `Saved revised quotation ${saved.quotationNumber}.`
+              : `Created quotation ${saved.quotationNumber}.`,
           );
           this.loadAll();
           this.openDetail(saved);
@@ -408,6 +415,7 @@ export class QuotationsComponent implements OnInit {
   }
 
   protected changeStatus(q: QuotationRecord, status: 'sent' | 'approved' | 'lost'): void {
+    if (this.saving() || this.displayedSnapshot()?.isHistorical) return;
     if (status === 'lost' && !this.lostReason().trim()) {
       this.error.set('Please enter a reason before marking the quotation as lost.');
       return;
@@ -452,7 +460,9 @@ export class QuotationsComponent implements OnInit {
       .subscribe({
         next: ({ salesOrder }) => {
           this.convertTarget.set(null);
-          this.notice.set(`Converted ${q.quotationNumber} into Sales Order ${salesOrder.orderNumber}.`);
+          this.notice.set(
+            `Converted ${q.quotationNumber} into sales order ${salesOrder.orderNumber}.`,
+          );
           this.closeDetail();
           void this.router.navigate(['/sales/orders'], {
             queryParams: { highlightId: salesOrder._id },
@@ -485,7 +495,7 @@ export class QuotationsComponent implements OnInit {
         next: () => {
           this.deleteTarget.set(null);
           if (this.selected()?._id === target._id) this.closeDetail();
-          this.notice.set(`Deleted Quotation ${target.quotationNumber}.`);
+          this.notice.set(`Deleted quotation ${target.quotationNumber}.`);
           this.loadAll();
         },
         error: (err: unknown) => {
@@ -498,7 +508,16 @@ export class QuotationsComponent implements OnInit {
   protected exportCsv(): void {
     downloadCsv(
       `quotations-${todayIsoDate()}.csv`,
-      ['Quotation No', 'Edition', 'Customer', 'Subject', 'Date', 'Valid Until', 'Grand Total', 'Status'],
+      [
+        'Quotation No',
+        'Edition',
+        'Customer',
+        'Subject',
+        'Date',
+        'Valid Until',
+        'Grand Total',
+        'Status',
+      ],
       this.filtered().map((q) => [
         q.quotationNumber,
         q.isRevised ? 'Revised' : 'Original',
@@ -527,5 +546,9 @@ export class QuotationsComponent implements OnInit {
       default:
         return 'pill';
     }
+  }
+
+  protected canSaveQuotation(): boolean {
+    return !!this.formCustomerId() && !!this.formSubject().trim() && hasCompleteBillingLines(this.formItems());
   }
 }

@@ -1,167 +1,228 @@
-<div class="page-header">
-  <div>
-    <h1>Sales Returns</h1>
-    <p class="subtitle">
-      Record customer material returns, batch &amp; condition QC inspection, and issue linked credit notes.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Sales returns">
+  <app-page-header
+    title="Sales returns"
+    description="Record customer material returns, batch &amp; condition QC inspection, and issue linked credit notes."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ Log Sales Return</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Log Sales Return
+    </button>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Sales Returns</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Total Return Value</div>
-    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
-    <div class="stat-hint">{{ returns().length }} return entries</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Pending QC</div>
-    <div class="stat-value">{{ kpis().pendingQc }}</div>
-    <div class="stat-hint">Awaiting lab check</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Approved Restock</div>
-    <div class="stat-value">{{ kpis().approvedRestock }}</div>
-    <div class="stat-hint">Cleared for re-drumming/stock</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Credited</div>
-    <div class="stat-value">{{ kpis().credited }}</div>
-    <div class="stat-hint">Linked to credit note</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Sales Returns</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search SR #, invoice #, customer…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No sales returns found</h3>
-      <p>Log a customer sales return from an issued invoice or create one directly.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ Log Sales Return</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Return #</th>
-            <th>Customer</th>
-            <th>Invoice #</th>
-            <th>Date</th>
-            <th>Reason</th>
-            <th>QC Status</th>
-            <th class="num">Total</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (r of filtered(); track r._id) {
-            <tr class="clickable-row" (click)="selected.set(r)">
-              <td><strong class="mono">{{ r.returnNumber }}</strong></td>
-              <td><strong>{{ r.customerSnapshot.name }}</strong></td>
-              <td class="mono">{{ r.salesInvoiceNumber || 'Standalone' }}</td>
-              <td class="tnum">{{ dateFmt(r.returnDate) }}</td>
-              <td>{{ r.reason.replaceAll('_', ' ') }}</td>
-              <td>
-                <span class="pill" [class.green]="r.qcInspectionStatus === 'approved_restock'" [class.amber]="r.qcInspectionStatus === 'pending'">
-                  {{ r.qcInspectionStatus.replaceAll('_', ' ') }}
-                </span>
-              </td>
-              <td class="num"><strong>{{ money(r.totals.grandTotal) }}</strong></td>
-              <td><span [class]="pillClass(r.status)">{{ r.status }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(r); $event.stopPropagation()">View</button>
-                  @if (r.status !== 'credited' && !r.creditNoteId) {
-                    <button type="button" class="btn sm" (click)="openEdit(r, $event)">Edit</button>
-                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(r, $event)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Sales returns summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Total return value"
+      [value]="money(kpis().totalValue)"
+      note="{{ returns().length }} return entries"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Pending QC"
+      [value]="kpis().pendingQc"
+      note="Awaiting lab check"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Approved restock"
+      [value]="kpis().approvedRestock"
+      note="Cleared for re-drumming/stock"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Credited"
+      [value]="kpis().credited"
+      note="Linked to credit note"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Sales returns list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search sales returns"
+          placeholder="Search SR #, invoice #, customer…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No sales returns found"
+        description="Log a customer sales return from an issued invoice or create one directly."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + Log Sales Return
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Sales returns table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Return #</th>
+              <th scope="col">Customer</th>
+              <th scope="col">Invoice #</th>
+              <th scope="col">Date</th>
+              <th scope="col">Reason</th>
+              <th scope="col">QC status</th>
+              <th scope="col" class="ds-number">Total</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (r of listSort.sortedRows(); track r._id) {
+              <tr class="clickable-row" (click)="selected.set(r)">
+                <td>
+                  <strong class="ds-record-number ds-nowrap">{{ r.returnNumber }}</strong>
+                </td>
+                <td>
+                  <strong>{{ r.customerSnapshot.name }}</strong>
+                </td>
+                <td class="mono">{{ r.salesInvoiceNumber || 'Standalone' }}</td>
+                <td class="ds-nowrap">{{ dateFmt(r.returnDate) }}</td>
+                <td>{{ r.reason.replaceAll('_', ' ') }}</td>
+                <td>
+                  <span
+                    class="pill"
+                    [class.green]="r.qcInspectionStatus === 'approved_restock'"
+                    [class.amber]="r.qcInspectionStatus === 'pending'"
+                  >
+                    {{ r.qcInspectionStatus.replaceAll('_', ' ') }}
+                  </span>
+                </td>
+                <td class="ds-number">
+                  <strong>{{ money(r.totals.grandTotal) }}</strong>
+                </td>
+                <td>
+                  <span [class]="pillClass(r.status)"
+                    ><span>{{ r.status }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="r.returnNumber"
+                    [menuId]="'sales-returns-actions-' + $index"
+                    (view)="selected.set(r); $event.stopPropagation()"
+                  >
+                    @if (r.status !== 'credited' && !r.creditNoteId) {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(r, $event)"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        *salesScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); requestDelete(r, $event)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Create / Edit Sales Return Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      #recordEditor="recordEditor"
+      aria-label="Sales returns editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New Sales Return' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Sales Return' : 'Log Customer Sales Return' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Sales Return' : 'Log Customer Sales Return' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
         @if (!editingId() && conversionSource(); as src) {
           <div class="conversion-banner" role="status">
             <div class="conversion-banner-copy">
-              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+              <div
+                class="flow-strip"
+                style="margin-bottom: 4px; padding: 0; border: 0; background: transparent"
+              >
                 <span class="flow-chip">{{ src.sourceLabel }}</span>
                 <span class="flow-arrow" aria-hidden="true">→</span>
                 <span class="flow-chip target">New Sales Return</span>
               </div>
-              <p>You are now in <strong>Sales Returns</strong>. Review the prefilled items and save to log a new return.</p>
+              <p>
+                You are now in <strong>Sales Returns</strong>. Review the prefilled items and save
+                to log a new return.
+              </p>
             </div>
             <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
           </div>
@@ -216,12 +277,18 @@
             </label>
             <label>
               Batch #
-              <input type="text" [ngModel]="formBatch()" (ngModelChange)="formBatch.set($event)" placeholder="B-2026-..." />
+              <input
+                type="text"
+                [ngModel]="formBatch()"
+                (ngModelChange)="formBatch.set($event)"
+                placeholder="B-2026-..."
+              />
             </label>
           </div>
         </div>
 
         <app-line-items-editor
+          [cardLayout]="true"
           [catalog]="catalog()"
           [items]="formItems()"
           [placeOfSupplyCode]="formPlaceCode()"
@@ -233,19 +300,38 @@
           <div class="form-grid">
             <label>
               Reason Details
-              <textarea [ngModel]="formReasonDetails()" (ngModelChange)="formReasonDetails.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formReasonDetails()"
+                (ngModelChange)="formReasonDetails.set($event)"
+                rows="2"
+              ></textarea>
             </label>
             <label>
               Warehouse / QC Notes
-              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formNotes()"
+                (ngModelChange)="formNotes.set($event)"
+                rows="2"
+              ></textarea>
             </label>
           </div>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveReturn()">
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <app-editor-total [total]="recordEditor.lines()?.grandTotal()" />
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          [disabled]="saving() || !canSaveReturn()"
+          type="button"
+          class="btn primary"
+          (click)="saveReturn()"
+        >
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Sales Return' }}
         </button>
       </div>
@@ -256,7 +342,11 @@
 <!-- Blurred Detail Drawer -->
 @if (selected(); as r) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Sales return details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Sales return details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -309,10 +399,14 @@
               <tbody>
                 @for (item of r.items; track $index) {
                   <tr>
-                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                    </td>
                     <td>{{ item.batchNumber || '—' }} · {{ item.condition }}</td>
                     <td class="num">{{ item.quantity }} {{ item.unit }}</td>
-                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                    <td class="num">
+                      <strong>{{ money(item.lineTotal) }}</strong>
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -323,13 +417,31 @@
         <div class="drawer-section">
           <div class="drawer-section-title">QC Inspection Disposition</div>
           <div class="action-row">
-            <button type="button" class="btn sm success" [disabled]="saving()" (click)="updateQc(r, 'approved_restock')">
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm success"
+              [disabled]="saving()"
+              (click)="updateQc(r, 'approved_restock')"
+            >
               Approve Restock
             </button>
-            <button type="button" class="btn sm" [disabled]="saving()" (click)="updateQc(r, 'rework_required')">
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm"
+              [disabled]="saving()"
+              (click)="updateQc(r, 'rework_required')"
+            >
               Rework Required
             </button>
-            <button type="button" class="btn sm danger" [disabled]="saving()" (click)="updateQc(r, 'scrap')">
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm danger"
+              [disabled]="saving()"
+              (click)="updateQc(r, 'scrap')"
+            >
               Scrap
             </button>
           </div>
@@ -338,12 +450,27 @@
 
       <div class="pp-drawer-foot">
         @if (r.status !== 'credited' && !r.creditNoteId) {
-          <button type="button" class="btn danger-ghost" (click)="requestDelete(r)">Delete</button>
-          <button type="button" class="btn" (click)="openEdit(r)">Edit</button>
+          <button
+            *salesScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="requestDelete(r)"
+          >
+            Delete
+          </button>
+          <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(r)">
+            Edit
+          </button>
         }
         @if (!r.creditNoteId && r.status !== 'rejected') {
-          <button type="button" class="btn primary" (click)="requestCreditNote(r)">
-            + Issue Credit Note
+          <button
+            [disabled]="!isInspectedForCredit(r)"
+            *salesScope="'write'"
+            type="button"
+            class="btn primary"
+            (click)="requestCreditNote(r)"
+          >
+            + Issue credit note
           </button>
         }
       </div>
@@ -354,7 +481,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Sales Return ' + (deleteTarget()?.returnNumber || '')"
-  [message]="'Remove sales return ' + (deleteTarget()?.returnNumber || '') + '? Returns with issued credit notes cannot be deleted.'"
+  [message]="
+    'Remove sales return ' +
+    (deleteTarget()?.returnNumber || '') +
+    '? Returns with issued credit notes cannot be deleted.'
+  "
   confirmLabel="Delete Return"
   [busy]="saving()"
   (confirmed)="confirmDelete()"
@@ -368,7 +499,11 @@
   [flowFrom]="'Sales Return · ' + (creditNoteTarget()?.returnNumber || '')"
   flowTo="Credit Notes"
   [title]="'Issue Credit Note for ' + (creditNoteTarget()?.returnNumber || '')"
-  [message]="'You will be taken to Credit Notes to issue a new credit note prefilled from ' + (creditNoteTarget()?.returnNumber || '') + '. Continue?'"
+  [message]="
+    'You will be taken to Credit Notes to issue a new credit note prefilled from ' +
+    (creditNoteTarget()?.returnNumber || '') +
+    '. Continue?'
+  "
   confirmLabel="Go to Credit Notes"
   (confirmed)="confirmCreditNote()"
   (cancelled)="creditNoteTarget.set(null)"

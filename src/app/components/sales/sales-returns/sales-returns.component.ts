@@ -1,3 +1,5 @@
+import { hasCompleteBillingLines } from '../../../shared/billing-lines';
+import { isInspectedForCredit } from '../../../shared/return-credit';
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -17,6 +19,7 @@ import {
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { alphabetical, dateSorts, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-sales-returns',
@@ -71,6 +74,11 @@ export class SalesReturnsComponent implements OnInit {
 
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<SalesReturnRecord>(
+    (row) => row.returnDate,
+    highestFirst<SalesReturnRecord>('Highest total', (row) => row.totals.grandTotal),
+    alphabetical<SalesReturnRecord>('Customer A–Z', (row) => row.customerSnapshot.name),
+  );
   protected readonly selected = signal<SalesReturnRecord | null>(null);
   protected readonly deleteTarget = signal<SalesReturnRecord | null>(null);
   protected readonly creditNoteTarget = signal<SalesReturnRecord | null>(null);
@@ -92,9 +100,9 @@ export class SalesReturnsComponent implements OnInit {
   protected readonly formCustomerId = signal('');
   protected readonly formDate = signal(todayIsoDate());
   protected readonly formPlaceCode = signal('33');
-  protected readonly formReason = signal<SalesReturnReason>('damaged_in_transit');
+  protected readonly formReason = signal<SalesReturnReason | ''>('');
   protected readonly formReasonDetails = signal('');
-  protected readonly formCondition = signal<ReturnItemCondition>('damaged');
+  protected readonly formCondition = signal<ReturnItemCondition | ''>('');
   protected readonly formBatch = signal('');
   protected readonly formNotes = signal('');
   protected readonly formItems = signal<TaxLineItemInput[]>([]);
@@ -192,9 +200,9 @@ export class SalesReturnsComponent implements OnInit {
     this.editingNumber.set('');
     this.formInvoiceId.set(prefillInvoiceId);
     this.formDate.set(todayIsoDate());
-    this.formReason.set('damaged_in_transit');
+    this.formReason.set('');
     this.formReasonDetails.set('');
-    this.formCondition.set('damaged');
+    this.formCondition.set('');
     this.formBatch.set('');
     this.formNotes.set('');
 
@@ -208,24 +216,7 @@ export class SalesReturnsComponent implements OnInit {
       });
     } else {
       this.conversionSource.set(null);
-      const cust = this.customers()[0];
-      const cat = this.catalog()[0];
-      this.formCustomerId.set(cust?._id ?? '');
-      this.formPlaceCode.set(cust?.billingAddress?.stateCode || '33');
-      this.formItems.set([
-        {
-          catalogItemId: cat?._id,
-          sku: cat?.sku ?? '',
-          itemName: cat?.name ?? '',
-          description: '',
-          hsnCode: cat?.hsnCode ?? '39073010',
-          unit: cat?.unit ?? 'kg',
-          quantity: 200,
-          unitPrice: cat?.defaultPrice ?? 0,
-          discountPercent: 0,
-          gstRate: cat?.gstRate ?? 18,
-        },
-      ]);
+      this.resetSourceFields();
     }
     this.editorOpen.set(true);
   }
@@ -264,7 +255,10 @@ export class SalesReturnsComponent implements OnInit {
   protected onInvoicePicked(invId: string): void {
     this.formInvoiceId.set(invId);
     const inv = this.invoices().find((i) => i._id === invId);
-    if (!inv) return;
+    if (!inv) {
+      this.resetSourceFields();
+      return;
+    }
     this.formCustomerId.set(inv.customerId);
     this.formPlaceCode.set(inv.placeOfSupplyCode || '33');
     this.formItems.set(
@@ -275,7 +269,7 @@ export class SalesReturnsComponent implements OnInit {
         description: i.description,
         hsnCode: i.hsnCode,
         unit: i.unit,
-        quantity: i.quantity,
+        quantity: 0,
         unitPrice: i.unitPrice,
         discountPercent: i.discountPercent,
         gstRate: i.gstRate,
@@ -285,8 +279,10 @@ export class SalesReturnsComponent implements OnInit {
 
   protected saveReturn(): void {
     if (this.saving()) return;
-    if (!this.formCustomerId() || this.formItems().length === 0) {
-      this.error.set('Select a customer and include at least one returned item.');
+    const reason = this.formReason();
+    const condition = this.formCondition();
+    if (!reason || !condition || !this.canSaveReturn()) {
+      this.error.set('Enter the customer, actual returned quantity, reason, and condition.');
       return;
     }
 
@@ -296,14 +292,14 @@ export class SalesReturnsComponent implements OnInit {
     const mappedItems = this.formItems().map((item) => ({
       ...item,
       batchNumber: this.formBatch().trim(),
-      condition: this.formCondition(),
+      condition,
     }));
 
     const req$ = editId
       ? this.api.updateReturn(editId, {
           returnDate: this.formDate(),
           placeOfSupplyCode: this.formPlaceCode(),
-          reason: this.formReason(),
+          reason,
           reasonDetails: this.formReasonDetails().trim(),
           items: mappedItems,
           freightCharges: 0,
@@ -315,7 +311,7 @@ export class SalesReturnsComponent implements OnInit {
           customerId: this.formCustomerId(),
           returnDate: this.formDate(),
           placeOfSupplyCode: this.formPlaceCode(),
-          reason: this.formReason(),
+          reason,
           reasonDetails: this.formReasonDetails().trim(),
           qcInspectionStatus: 'pending',
           items: mappedItems,
@@ -360,7 +356,7 @@ export class SalesReturnsComponent implements OnInit {
   protected updateQc(r: SalesReturnRecord, qcInspectionStatus: ReturnQcStatus): void {
     this.saving.set(true);
     this.api
-      .updateReturnStatus(r._id, { qcInspectionStatus, status: 'inspected' })
+      .updateReturnStatus(r._id, { qcInspectionStatus, status: 'inspected', expectedUpdatedAt: r.updatedAt })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.saving.set(false)),
@@ -404,7 +400,10 @@ export class SalesReturnsComponent implements OnInit {
       });
   }
 
+  protected readonly isInspectedForCredit = isInspectedForCredit;
+
   protected requestCreditNote(r: SalesReturnRecord): void {
+    if (!isInspectedForCredit(r)) return;
     this.creditNoteTarget.set(r);
   }
 
@@ -413,13 +412,25 @@ export class SalesReturnsComponent implements OnInit {
     if (!target) return;
     this.creditNoteTarget.set(null);
     this.selected.set(null);
-    void this.router.navigate(['/sales/credit-notes'], { queryParams: { fromReturnId: target._id } });
+    void this.router.navigate(['/sales/credit-notes'], {
+      queryParams: { fromReturnId: target._id },
+    });
   }
 
   protected exportCsv(): void {
     downloadCsv(
       `sales-returns-${todayIsoDate()}.csv`,
-      ['Return #', 'Customer', 'Invoice #', 'Return Date', 'Reason', 'QC', 'Total', 'Credit Note', 'Status'],
+      [
+        'Return #',
+        'Customer',
+        'Invoice #',
+        'Return Date',
+        'Reason',
+        'QC',
+        'Total',
+        'Credit Note',
+        'Status',
+      ],
       this.filtered().map((r) => [
         r.returnNumber,
         r.customerSnapshot.name,
@@ -448,5 +459,15 @@ export class SalesReturnsComponent implements OnInit {
       default:
         return 'pill';
     }
+  }
+
+  private resetSourceFields(): void {
+    this.formCustomerId.set('');
+    this.formPlaceCode.set('33');
+    this.formItems.set([]);
+  }
+
+  protected canSaveReturn(): boolean {
+    return !!this.formCustomerId() && !!this.formReason() && !!this.formCondition() && hasCompleteBillingLines(this.formItems());
   }
 }

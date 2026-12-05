@@ -1,0 +1,262 @@
+@if (invoice; as inv) {
+  <div class="ti-modal-backdrop" (click)="closed.emit()">
+    <div class="ti-modal-shell" role="dialog" aria-modal="true" aria-label="Tax Invoice Print Preview" (click)="$event.stopPropagation()">
+      <div class="ti-toolbar print-hide">
+        <div>
+          <strong>Tax Invoice Print View</strong>
+          <span class="muted"> · {{ inv.invoiceNumber }}</span>
+        </div>
+        <div class="action-row">
+          <button type="button" class="btn sm primary" (click)="triggerPrint()">Print / Save PDF</button>
+          <button type="button" class="btn sm" (click)="closed.emit()">Close</button>
+        </div>
+      </div>
+
+      <div class="ti-scroll-stage">
+        <div class="tax-invoice-print-root">
+          <div class="ti-top-caption">
+            Original for Recipient | Duplicate for Transporter | Triplicate for Supplier
+          </div>
+
+          <div class="ti-sheet">
+            <!-- Header -->
+            <div class="ti-header">
+              <img src="/sr-logo-icon.png" alt="SR Resins and Chemicals" class="ti-logo" />
+              <div class="ti-header-right">
+                <div class="ti-doc-title">Tax Invoice</div>
+                <div class="ti-doc-number">{{ inv.invoiceNumber }}</div>
+              </div>
+            </div>
+
+            <!-- Party 3-Column Block -->
+            <div class="ti-parties">
+              <div class="ti-party-col">
+                <div class="ti-col-label">Invoice From</div>
+                <div class="ti-bold">SR Resin and Chemicals Industries</div>
+                <div>105, Athipalayam Road, Chinnavedampatti</div>
+                <div>Coimbatore (Tamil Nadu - 33)</div>
+                <div>India - 641049</div>
+                <div><span class="ti-bold">Contact Person:</span> S.R.Resins and Chemicals Industries</div>
+                <div><span class="ti-bold">Email:</span> thakshiny&#64;srresins.com</div>
+                <div><span class="ti-bold">Contact No:</span> 9842230072</div>
+                <div><span class="ti-bold">GSTIN:</span> 33AAHFS0117M1ZB</div>
+              </div>
+
+              <div class="ti-party-col">
+                <div class="ti-col-label">Invoice To</div>
+                <div class="ti-bold ti-upper">{{ inv.customerSnapshot.companyName || inv.customerSnapshot.name }}</div>
+                <div class="ti-pre">{{ inv.customerSnapshot.billingAddressText || '-' }}</div>
+                <div><span class="ti-bold">Email:</span> {{ inv.customerSnapshot.email || '-' }}</div>
+                <div><span class="ti-bold">GSTIN:</span> {{ inv.customerSnapshot.gstin || 'Unregistered' }}</div>
+                <div><span class="ti-bold">Place of Supply:</span> {{ placeOfSupplyDisplay }}</div>
+              </div>
+
+              <div class="ti-party-col">
+                <div class="ti-col-label">Shipped To</div>
+                <div class="ti-bold ti-upper">{{ inv.customerSnapshot.companyName || inv.customerSnapshot.name }}</div>
+                <div class="ti-pre">{{ inv.customerSnapshot.shippingAddressText || inv.customerSnapshot.billingAddressText || '-' }}</div>
+                <div><span class="ti-bold">GSTIN:</span> {{ inv.customerSnapshot.gstin || 'Unregistered' }}</div>
+              </div>
+            </div>
+
+            <!-- Invoice Details Banner -->
+            <div class="ti-banner">Invoice Details</div>
+
+            <!-- Invoice Details Grid -->
+            <div class="ti-details-grid">
+              <div class="ti-detail-label">IRN Number</div>
+              <div class="ti-detail-val ti-span-3 ti-break">{{ inv.irn || '-' }}</div>
+
+              <div class="ti-detail-label">Ack. No</div>
+              <div class="ti-detail-val">{{ inv.ackNumber || '-' }}</div>
+              <div class="ti-detail-label">Ack. Date</div>
+              <div class="ti-detail-val">{{ ackDateDisplay }}</div>
+
+              <div class="ti-detail-label">Invoice Number</div>
+              <div class="ti-detail-val">{{ inv.invoiceNumber }}</div>
+              <div class="ti-detail-label">Invoice Date</div>
+              <div class="ti-detail-val">{{ formatSlashDate(inv.invoiceDate) }}</div>
+
+              <div class="ti-detail-label">Payment Date</div>
+              <div class="ti-detail-val ti-span-3">{{ paymentDateDisplay }}</div>
+
+              <div class="ti-detail-label">Logistic Details</div>
+              <div class="ti-detail-val ti-span-3">{{ logisticDetailsDisplay }}</div>
+            </div>
+
+            <!-- Line Items Table -->
+            <table class="ti-items-table">
+              <thead>
+                <tr>
+                  <th rowspan="2" class="ti-c">#</th>
+                  <th rowspan="2" class="ti-l">Description</th>
+                  <th rowspan="2" class="ti-c">HSN/SAC Code</th>
+                  <th rowspan="2" class="ti-r">Quantity</th>
+                  <th rowspan="2" class="ti-r">Rate</th>
+                  <th rowspan="2" class="ti-r">Taxable Amount</th>
+                  @if (inv.totals.supplyType === 'intra_state') {
+                    <th colspan="2" class="ti-c">CGST</th>
+                    <th colspan="2" class="ti-c">SGST</th>
+                  } @else {
+                    <th colspan="2" class="ti-c">IGST</th>
+                  }
+                  <th rowspan="2" class="ti-r">Total</th>
+                </tr>
+                <tr>
+                  @if (inv.totals.supplyType === 'intra_state') {
+                    <th class="ti-c">Rate</th>
+                    <th class="ti-r">Amount</th>
+                    <th class="ti-c">Rate</th>
+                    <th class="ti-r">Amount</th>
+                  } @else {
+                    <th class="ti-c">Rate</th>
+                    <th class="ti-r">Amount</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of inv.items; track $index) {
+                  <tr>
+                    <td class="ti-c">{{ $index + 1 }}</td>
+                    <td class="ti-l">
+                      <div>{{ item.itemName }}</div>
+                      <div class="ti-item-sub">Item ID:{{ item.sku || '-' }}</div>
+                    </td>
+                    <td class="ti-c">{{ item.hsnCode }}</td>
+                    <td class="ti-r">{{ formatQty(item.quantity) }} {{ item.unit }}</td>
+                    <td class="ti-r">{{ formatInr(item.unitPrice) }}</td>
+                    <td class="ti-r">{{ formatInr(item.taxableAmount) }}</td>
+                    @if (inv.totals.supplyType === 'intra_state') {
+                      <td class="ti-c">{{ item.gstRate / 2 }}%</td>
+                      <td class="ti-r">{{ formatInr(item.cgstAmount) }}</td>
+                      <td class="ti-c">{{ item.gstRate / 2 }}%</td>
+                      <td class="ti-r">{{ formatInr(item.sgstAmount) }}</td>
+                    } @else {
+                      <td class="ti-c">{{ item.gstRate }}%</td>
+                      <td class="ti-r">{{ formatInr(item.igstAmount) }}</td>
+                    }
+                    <td class="ti-r">{{ formatInr(item.lineTotal) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+
+            <!-- Amount in Words & Totals Split -->
+            <div class="ti-summary-split">
+              <div class="ti-words-grid">
+                <div class="ti-bold">Invoice Amount</div>
+                <div>{{ toWords(inv.totals.grandTotal) }}</div>
+
+                @if (inv.totals.supplyType === 'intra_state') {
+                  <div class="ti-bold">CGST</div>
+                  <div>{{ toWords(inv.totals.cgstTotal) }}</div>
+                  <div class="ti-bold">SGST</div>
+                  <div>{{ toWords(inv.totals.sgstTotal) }}</div>
+                } @else {
+                  <div class="ti-bold">IGST</div>
+                  <div>{{ toWords(inv.totals.igstTotal) }}</div>
+                }
+
+                <div class="ti-bold">Payable Amount</div>
+                <div>{{ toWords(inv.totals.grandTotal) }}</div>
+              </div>
+
+              <div class="ti-totals-box">
+                <div class="ti-total-row">
+                  <span class="ti-bold">Total (before Tax) :</span>
+                  <span>{{ formatInr(inv.totals.taxableTotal) }}</span>
+                </div>
+                @if (inv.totals.freightCharges > 0) {
+                  <div class="ti-total-row">
+                    <span>Freight Charges :</span>
+                    <span>{{ formatInr(inv.totals.freightCharges) }}</span>
+                  </div>
+                }
+                @if (inv.totals.packingCharges > 0) {
+                  <div class="ti-total-row">
+                    <span>Packing Charges :</span>
+                    <span>{{ formatInr(inv.totals.packingCharges) }}</span>
+                  </div>
+                }
+
+                <table class="ti-tax-mini">
+                  <thead>
+                    <tr>
+                      <th>CGST</th>
+                      <th>SGST</th>
+                      <th>IGST</th>
+                      <th>Cess</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>{{ formatInr(inv.totals.cgstTotal) }}</td>
+                      <td>{{ formatInr(inv.totals.sgstTotal) }}</td>
+                      <td>{{ formatInr(inv.totals.igstTotal) }}</td>
+                      <td>₹0.00</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div class="ti-total-row">
+                  <span class="ti-bold">Total Tax :</span>
+                  <span>{{ formatInr(inv.totals.taxTotal) }}</span>
+                </div>
+                <div class="ti-total-row ti-grand-row">
+                  <span>Grand Total :</span>
+                  <span>{{ formatInr(inv.totals.grandTotal) }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Comments -->
+            <div class="ti-comments-block">
+              <div class="ti-col-label">Comments</div>
+              <div class="ti-pre">{{ inv.notes || '-' }}</div>
+            </div>
+
+            <!-- Terms And Conditions -->
+            <div class="ti-terms-box">
+              <div class="ti-bold">Terms And Conditions:</div>
+              <div>This is a computer generated document</div>
+            </div>
+
+            <!-- E-Invoice QR Code -->
+            <div class="ti-qr-block">
+              <div class="ti-bold">E-Invoice QR Code:</div>
+              @if (qrDataUrl()) {
+                <img [src]="qrDataUrl()" alt="E-Invoice QR Code" class="ti-qr-img" />
+              }
+            </div>
+
+            <!-- Bank Details & Authorised Signatory Footer -->
+            <div class="ti-footer-band">
+              <div class="ti-bank-wrap">
+                <div class="ti-bold ti-bank-title">Bank Details:</div>
+                <div class="ti-bank-grid">
+                  <div>
+                    <div>Bank Name: Tamilnad Mercantile Bank</div>
+                    <div>Branch: COIMBATORE Main Branch</div>
+                    <div>SWIFT Code: TMBLINBB</div>
+                  </div>
+                  <div>
+                    <div>A/C Name: SR Resins and Chemicals Industries</div>
+                    <div>IFSC: TMBL0000016</div>
+                  </div>
+                  <div>
+                    <div>A/C Number: 016700150340778</div>
+                    <div>MICR: -</div>
+                  </div>
+                </div>
+              </div>
+              <div class="ti-signatory">
+                <div class="ti-bold">For SR Resin and Chemicals Industries</div>
+                <div class="ti-bold">Authorised Signatory</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+}

@@ -1,11 +1,21 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
+import type { StockOptionProduct } from '../../../interface/others';
 import type {
   PurchaseOrderPayload,
   PurchaseOrderRecord,
   PurchaseOrderStatus,
+  PurchaseStockEntryPayload,
   VendorRecord,
 } from '../../../interface/purchase';
 import {
@@ -16,8 +26,8 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
+import type { StockTransferSourceLine } from '../../../shared/stock-transfer-modal/stock-transfer-modal.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
-import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
@@ -31,6 +41,7 @@ interface PendingOrderAction {
   flowTo?: string;
   tone: 'primary' | 'danger';
 }
+import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-purchase-orders',
@@ -40,7 +51,6 @@ interface PendingOrderAction {
 })
 export class PurchaseOrdersComponent implements OnInit {
   private readonly api = inject(PurchaseApiService);
-  private readonly salesApi = inject(SalesApiService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -69,10 +79,34 @@ export class PurchaseOrdersComponent implements OnInit {
   protected readonly catalog = signal<CatalogItemRecord[]>([]);
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<PurchaseOrderRecord>(
+    (row) => row.orderDate,
+    highestFirst<PurchaseOrderRecord>('Highest total', (row) => row.totals.grandTotal),
+    earliestUpcoming<PurchaseOrderRecord>('Delivery soon', (row) => row.expectedDeliveryDate),
+  );
 
   protected readonly selected = signal<PurchaseOrderRecord | null>(null);
   protected readonly deleteTarget = signal<PurchaseOrderRecord | null>(null);
   protected readonly pendingAction = signal<PendingOrderAction | null>(null);
+
+  // Stock integration modal (only eligible when BOTH Invoiced and Received)
+  protected readonly stockTarget = signal<PurchaseOrderRecord | null>(null);
+  protected readonly stockOptions = signal<StockOptionProduct[]>([]);
+  protected readonly stockModalError = signal('');
+  protected readonly stockTransferLines = computed<StockTransferSourceLine[]>(() => {
+    const po = this.stockTarget();
+    if (!po) return [];
+    return po.items.map((item, idx) => ({
+      lineIndex: idx,
+      itemName: item.itemName,
+      sku: item.sku,
+      hsnCode: item.hsnCode,
+      unit: item.unit,
+      totalQty: item.quantity,
+      stockedQty: item.stockedQty ?? 0,
+      unitPrice: item.unitPrice,
+    }));
+  });
 
   // Create / Edit Modal
   protected readonly editorOpen = signal(false);
@@ -121,16 +155,22 @@ export class PurchaseOrdersComponent implements OnInit {
   protected readonly kpis = computed(() => {
     const active = this.orders().filter((o) => o.status !== 'cancelled');
     const totalValue = active.reduce((s, o) => s + o.totals.grandTotal, 0);
-    const openCount = active.filter((o) => o.status === 'ordered' || o.status === 'partially_received').length;
+    const openCount = active.filter(
+      (o) => o.status === 'ordered' || o.status === 'partially_received',
+    ).length;
     const receivedCount = active.filter((o) => o.status === 'received').length;
-    const invoicedCount = active.filter((o) => o.status === 'invoiced' || o.status === 'closed').length;
+    const invoicedCount = active.filter(
+      (o) => o.status === 'invoiced' || o.status === 'closed',
+    ).length;
     return { totalValue, openCount, receivedCount, invoicedCount };
   });
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.deleteTarget() || this.pendingAction()) return;
-    if (this.editorOpen() && !this.saving()) {
+    if (this.stockTarget() && !this.saving()) {
+      this.stockTarget.set(null);
+    } else if (this.editorOpen() && !this.saving()) {
       this.editorOpen.set(false);
     } else if (this.selected()) {
       this.selected.set(null);
@@ -139,6 +179,9 @@ export class PurchaseOrdersComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadAll();
+    this.api.listOptionalCatalog()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((catalog) => this.catalog.set(catalog));
   }
 
   protected loadAll(): void {
@@ -147,17 +190,15 @@ export class PurchaseOrdersComponent implements OnInit {
     forkJoin({
       orders: this.api.listPurchaseOrders(),
       vendors: this.api.listVendors({ status: 'active' }),
-      catalog: this.salesApi.listCatalog(),
     })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: ({ orders, vendors, catalog }) => {
+        next: ({ orders, vendors }) => {
           this.orders.set(orders);
           this.vendors.set(vendors);
-          this.catalog.set(catalog);
           if (this.selected()) {
             this.selected.set(orders.find((o) => o._id === this.selected()?._id) ?? null);
           }
@@ -199,7 +240,8 @@ export class PurchaseOrdersComponent implements OnInit {
   }
 
   protected canEdit(po: PurchaseOrderRecord): boolean {
-    return po.status === 'ordered' || po.status === 'partially_received' || po.status === 'received';
+    return ['ordered', 'partially_received', 'received'].includes(po.status) &&
+      !po.items.some((line) => line.receivedQty > 0 || line.invoicedQty > 0);
   }
 
   protected openEdit(po: PurchaseOrderRecord): void {
@@ -250,7 +292,9 @@ export class PurchaseOrdersComponent implements OnInit {
       return;
     }
     if (!hasCompleteBillingLines(this.formItems())) {
-      this.modalError.set('Every line item requires an item name, positive quantity, and positive rate.');
+      this.modalError.set(
+        'Every line item requires an item name, positive quantity, and positive rate.',
+      );
       return;
     }
     const state = this.states.find((s) => s.code === this.formPlaceCode())?.name || 'Tamil Nadu';
@@ -273,7 +317,9 @@ export class PurchaseOrdersComponent implements OnInit {
     this.saving.set(true);
     this.modalError.set('');
     const id = this.editingId();
-    const req$ = id ? this.api.updatePurchaseOrder(id, payload) : this.api.createPurchaseOrder(payload);
+    const req$ = id
+      ? this.api.updatePurchaseOrder(id, payload)
+      : this.api.createPurchaseOrder(payload);
     req$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -346,11 +392,12 @@ export class PurchaseOrdersComponent implements OnInit {
       return;
     }
 
-    const statusMap: Record<'mark_received' | 'close_order' | 'cancel_order', PurchaseOrderStatus> = {
-      mark_received: 'received',
-      close_order: 'closed',
-      cancel_order: 'cancelled',
-    };
+    const statusMap: Record<'mark_received' | 'close_order' | 'cancel_order', PurchaseOrderStatus> =
+      {
+        mark_received: 'received',
+        close_order: 'closed',
+        cancel_order: 'cancelled',
+      };
     const nextStatus = statusMap[action.kind];
     this.saving.set(true);
     this.api
@@ -368,6 +415,58 @@ export class PurchaseOrdersComponent implements OnInit {
           this.loadAll();
         },
         error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected isBothInvoicedAndReceived(po: PurchaseOrderRecord): boolean {
+    if (po.status === 'cancelled' || !po.items?.length) return false;
+    return po.items.every((line) => (line.receivedQty ?? 0) >= line.quantity && (line.invoicedQty ?? 0) >= line.quantity);
+  }
+
+  protected needsReceipt(po: PurchaseOrderRecord): boolean {
+    if (po.status === 'cancelled' || po.status === 'closed') return false;
+    return po.items.some((line) => (line.receivedQty ?? 0) < line.quantity);
+  }
+
+  protected canAddToStock(po: PurchaseOrderRecord): boolean {
+    return this.isBothInvoicedAndReceived(po) && po.items.some((line) => line.quantity > (line.stockedQty ?? 0));
+  }
+
+  protected openAddToStock(po: PurchaseOrderRecord): void {
+    if (!this.isBothInvoicedAndReceived(po)) return;
+    this.stockModalError.set('');
+    this.stockTarget.set(po);
+    this.api
+      .listStockOptions()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (options) => this.stockOptions.set(options),
+        error: (err: unknown) => this.stockModalError.set(purchaseError(err)),
+      });
+  }
+
+  protected submitAddToStock(entries: PurchaseStockEntryPayload[]): void {
+    const po = this.stockTarget();
+    if (!po) return;
+    this.saving.set(true);
+    this.stockModalError.set('');
+    this.api
+      .addPurchaseOrderToStock(po._id, { entries })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: ({ order, transfers }) => {
+          this.stockTarget.set(null);
+          if (this.selected()?._id === order._id) {
+            this.selected.set(order);
+          }
+          const summary = transfers.map((t) => `${t.quantityAdded} to ${t.productName} (${t.batchSku})`).join(', ');
+          this.notice.set(`Added Purchase Order ${order.orderNumber} to Stock: ${summary}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.stockModalError.set(purchaseError(err)),
       });
   }
 

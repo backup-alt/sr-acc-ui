@@ -10,9 +10,19 @@
 
 .batch-row {
   display: grid;
-  grid-template-columns: minmax(140px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr);
-  gap: 8px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: end;
+
+  input {
+    min-width: 0;
+  }
+}
+
+@media (width <= 680px) {
+  .batch-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .batch-item-name {

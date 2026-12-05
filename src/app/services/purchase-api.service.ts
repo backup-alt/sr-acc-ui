@@ -1,6 +1,12 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { catchError, of } from 'rxjs';
+import type { StockOptionProduct } from '../interface/others';
+import type { CatalogItemRecord } from '../interface/sales';
+import { SalesApiService } from './sales-api.service';
+import { SessionService } from './session.service';
 import type {
+  AddPurchaseToStockPayload,
   DebitNotePayload,
   DebitNoteRecord,
   DebitNoteStatus,
@@ -13,7 +19,10 @@ import type {
   PurchaseReturnPayload,
   PurchaseReturnQcStatus,
   PurchaseReturnRecord,
+  PurchaseReturnRefundPayload,
+  PurchaseReturnReplacementPayload,
   PurchaseReturnStatus,
+  PurchaseStockTransferResult,
   VendorDetailResponse,
   VendorPayload,
   VendorRecord,
@@ -37,6 +46,15 @@ export function purchaseError(error: unknown): string {
 export class PurchaseApiService {
   private readonly http = inject(HttpClient);
   private readonly base = '/api/purchase';
+  private readonly salesApi = inject(SalesApiService);
+  private readonly session = inject(SessionService);
+
+  // Catalog suggestions are optional; Purchase documents and manual lines work without them.
+  listOptionalCatalog() {
+    return this.session.can('sales:read')
+      ? this.salesApi.listCatalog().pipe(catchError(() => of<CatalogItemRecord[]>([])))
+      : of<CatalogItemRecord[]>([]);
+  }
 
   private buildParams(query?: Record<string, string | undefined>): HttpParams {
     let params = new HttpParams();
@@ -47,6 +65,12 @@ export class PurchaseApiService {
       }
     }
     return params;
+  }
+
+  // ── Stock Options (Purchase-scoped) ────────────────────────────────────────
+
+  listStockOptions() {
+    return this.http.get<StockOptionProduct[]>(`${this.base}/invoices/stock-options`);
   }
 
   // ── Vendors ────────────────────────────────────────────────────────────────
@@ -97,6 +121,13 @@ export class PurchaseApiService {
     return this.http.patch<PurchaseOrderRecord>(`${this.base}/orders/${id}/status`, { status });
   }
 
+  addPurchaseOrderToStock(id: string, payload: AddPurchaseToStockPayload) {
+    return this.http.post<{ order: PurchaseOrderRecord; transfers: PurchaseStockTransferResult[] }>(
+      `${this.base}/orders/${id}/add-to-stock`,
+      payload,
+    );
+  }
+
   deletePurchaseOrder(id: string) {
     return this.http.delete<{ deleted: boolean }>(`${this.base}/orders/${id}`);
   }
@@ -123,6 +154,13 @@ export class PurchaseApiService {
 
   recordPurchasePayment(id: string, payload: PurchasePaymentPayload) {
     return this.http.post<PurchaseInvoiceRecord>(`${this.base}/invoices/${id}/payments`, payload);
+  }
+
+  addPurchaseInvoiceToStock(id: string, payload: AddPurchaseToStockPayload) {
+    return this.http.post<{ invoice: PurchaseInvoiceRecord; transfers: PurchaseStockTransferResult[] }>(
+      `${this.base}/invoices/${id}/add-to-stock`,
+      payload,
+    );
   }
 
   updatePurchaseInvoiceStatus(id: string, status: 'unpaid' | 'cancelled') {
@@ -158,6 +196,21 @@ export class PurchaseApiService {
     payload: { status?: PurchaseReturnStatus; qcStatus?: PurchaseReturnQcStatus; notes?: string },
   ) {
     return this.http.patch<PurchaseReturnRecord>(`${this.base}/returns/${id}/status`, payload);
+  }
+
+  recordPurchaseReturnRefund(id: string, payload: PurchaseReturnRefundPayload) {
+    return this.http.post<PurchaseReturnRecord>(`${this.base}/returns/${id}/refund`, payload);
+  }
+
+  recordPurchaseReturnReplacement(id: string, payload: PurchaseReturnReplacementPayload) {
+    return this.http.post<PurchaseReturnRecord>(`${this.base}/returns/${id}/replacement`, payload);
+  }
+
+  addPurchaseReturnReplacementToStock(id: string, payload: AddPurchaseToStockPayload) {
+    return this.http.post<{ purchaseReturn: PurchaseReturnRecord; transfers: PurchaseStockTransferResult[] }>(
+      `${this.base}/returns/${id}/replacement/add-to-stock`,
+      payload,
+    );
   }
 
   deletePurchaseReturn(id: string) {

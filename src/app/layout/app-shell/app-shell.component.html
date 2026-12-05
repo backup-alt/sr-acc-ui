@@ -1,4 +1,9 @@
-<div class="shell" [class.collapsed]="collapsed()">
+<div
+  class="shell"
+  [class.collapsed]="collapsed()"
+  [class.resizing-sidebar]="resizingSidebar()"
+  [style.--sidebar-expanded-width]="sidebarWidth() + 'px'"
+>
   @if (mobileOpen()) {
     <button
       type="button"
@@ -12,19 +17,13 @@
     <div class="brand-row">
       <a
         class="brand"
+        aria-label="SR Resins and Chemicals Industries"
         routerLink="/sales/quotations"
         (click)="mobileOpen.set(false)"
         title="SR Resins and Chemicals Industries — Sales"
       >
-        @if (!collapsed()) {
-          <img
-            src="sr-logo-full.png"
-            alt="SR Resins and Chemicals Industries"
-            class="brand-logo-full"
-          />
-        } @else {
-          <img src="sr-logo-icon.png" alt="SR Resins" class="brand-logo-icon" />
-        }
+        <img class="brand-logo-full" src="sr-logo-full.png" alt="" width="852" height="250" />
+        <img class="brand-logo-icon" src="sr-logo-icon.png" alt="" width="189" height="250" />
       </a>
       <button
         type="button"
@@ -38,149 +37,86 @@
     </div>
 
     <nav class="nav-list" aria-label="Workspace navigation">
-      @if (!collapsed()) {
-        <div class="nav-group-surface">
-          <button
-            type="button"
-            class="nav-section-btn"
-            [attr.aria-expanded]="salesOpen()"
-            (click)="toggleSales()"
-          >
-            <span>Sales</span>
-            <span class="section-caret" aria-hidden="true">{{ salesOpen() ? '▾' : '▸' }}</span>
-          </button>
-
-          @if (salesOpen()) {
-            <div class="nav-group-rail">
-              @for (item of salesItems; track item.route) {
-                <a
-                  [routerLink]="item.route"
-                  routerLinkActive="active"
-                  ariaCurrentWhenActive="page"
-                  class="nav-item"
-                  [title]="item.label"
-                  (click)="mobileOpen.set(false)"
-                >
-                  <span class="nav-ico" aria-hidden="true">
-                    <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
-                  </span>
-                  <span class="nav-label">{{ item.label }}</span>
-                </a>
-              }
+      @for (group of navGroups; track group.section) {
+        <div class="sidebar-section">
+          @if (collapsed() && !mobileOpen()) {
+            <button
+              #treeTrigger
+              type="button"
+              class="nav-tree-trigger"
+              [class.active]="breadcrumb().group === group.section"
+              [attr.popovertarget]="'nav-tree-' + group.section"
+              [attr.aria-label]="group.section + ' navigation'"
+              [title]="group.section"
+              (click)="positionNavTree(treeTrigger, treeMenu)"
+            >
+              <span class="nav-ico" aria-hidden="true">
+                <ng-container *ngTemplateOutlet="navIcon; context: { icon: group.icon }" />
+              </span>
+              <span class="nav-tree-label">{{ group.section }}</span>
+            </button>
+            <div #treeMenu popover="auto" class="nav-tree" [id]="'nav-tree-' + group.section">
+              <div role="group" [attr.aria-label]="group.section + ' pages'">
+                <p class="nav-tree-title">{{ group.section }}</p>
+                <div class="nav-tree-branches">
+                  <ng-container
+                    *ngTemplateOutlet="navLinks; context: { items: group.items, menu: treeMenu }"
+                  />
+                </div>
+              </div>
             </div>
+          } @else {
+            <button
+              type="button"
+              class="nav-section-btn"
+              [attr.aria-expanded]="group.open()"
+              (click)="group.open.set(!group.open())"
+            >
+              <span class="nav-section-label">
+                <span class="nav-ico" aria-hidden="true">
+                  <ng-container *ngTemplateOutlet="navIcon; context: { icon: group.icon }" />
+                </span>
+                {{ group.section }}
+              </span>
+              <svg
+                class="section-chevron"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 4 4 4-4 4" />
+              </svg>
+            </button>
+            @if (group.open()) {
+              <ng-container *ngTemplateOutlet="navLinks; context: { items: group.items }" />
+            }
           }
         </div>
-
-        <div class="nav-group-surface">
-          <button
-            type="button"
-            class="nav-section-btn"
-            [attr.aria-expanded]="purchaseOpen()"
-            (click)="togglePurchase()"
-          >
-            <span>Purchase</span>
-            <span class="section-caret" aria-hidden="true">{{ purchaseOpen() ? '▾' : '▸' }}</span>
-          </button>
-
-          @if (purchaseOpen()) {
-            <div class="nav-group-rail">
-              @for (item of purchaseItems; track item.route) {
-                <a
-                  [routerLink]="item.route"
-                  routerLinkActive="active"
-                  ariaCurrentWhenActive="page"
-                  class="nav-item"
-                  [title]="item.label"
-                  (click)="mobileOpen.set(false)"
-                >
-                  <span class="nav-ico" aria-hidden="true">
-                    <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
-                  </span>
-                  <span class="nav-label">{{ item.label }}</span>
-                </a>
-              }
-            </div>
-          }
-        </div>
-
-        <div class="nav-group-surface">
-          <button
-            type="button"
-            class="nav-section-btn"
-            [attr.aria-expanded]="othersOpen()"
-            (click)="toggleOthers()"
-          >
-            <span>Others</span>
-            <span class="section-caret" aria-hidden="true">{{ othersOpen() ? '▾' : '▸' }}</span>
-          </button>
-
-          @if (othersOpen()) {
-            <div class="nav-group-rail">
-              @for (item of othersItems; track item.route) {
-                <a
-                  [routerLink]="item.route"
-                  routerLinkActive="active"
-                  ariaCurrentWhenActive="page"
-                  class="nav-item"
-                  [title]="item.label"
-                  (click)="mobileOpen.set(false)"
-                >
-                  <span class="nav-ico" aria-hidden="true">
-                    <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
-                  </span>
-                  <span class="nav-label">{{ item.label }}</span>
-                </a>
-              }
-            </div>
-          }
-        </div>
-      } @else {
-        @for (item of salesItems; track item.route) {
-          <a
-            [routerLink]="item.route"
-            routerLinkActive="active"
-            ariaCurrentWhenActive="page"
-            class="nav-item"
-            [title]="item.label"
-            (click)="mobileOpen.set(false)"
-          >
-            <span class="nav-ico" aria-hidden="true">
-              <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
-            </span>
-          </a>
-        }
-        <div class="nav-collapsed-divider" role="separator"></div>
-        @for (item of purchaseItems; track item.route) {
-          <a
-            [routerLink]="item.route"
-            routerLinkActive="active"
-            ariaCurrentWhenActive="page"
-            class="nav-item"
-            [title]="item.label"
-            (click)="mobileOpen.set(false)"
-          >
-            <span class="nav-ico" aria-hidden="true">
-              <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
-            </span>
-          </a>
-        }
-        <div class="nav-collapsed-divider" role="separator"></div>
-        @for (item of othersItems; track item.route) {
-          <a
-            [routerLink]="item.route"
-            routerLinkActive="active"
-            ariaCurrentWhenActive="page"
-            class="nav-item"
-            [title]="item.label"
-            (click)="mobileOpen.set(false)"
-          >
-            <span class="nav-ico" aria-hidden="true">
-              <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
-            </span>
-          </a>
-        }
       }
     </nav>
+
+    <ng-template #navLinks let-items="items" let-menu="menu">
+      @for (item of items; track item.route) {
+        <a
+          [routerLink]="item.route"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          class="nav-item"
+          [attr.aria-label]="item.label"
+          [title]="item.label"
+          (click)="menu?.hidePopover(); mobileOpen.set(false)"
+        >
+          <span class="nav-ico" aria-hidden="true">
+            <ng-container *ngTemplateOutlet="navIcon; context: { icon: item.icon }" />
+          </span>
+          <span class="nav-label">{{ item.label }}</span>
+        </a>
+      }
+    </ng-template>
 
     <ng-template #navIcon let-icon="icon">
       @switch (icon) {
@@ -412,7 +348,9 @@
             stroke-linejoin="round"
             aria-hidden="true"
           >
-            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            <path
+              d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
+            />
             <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
             <line x1="12" y1="22.08" x2="12" y2="12" />
           </svg>
@@ -421,60 +359,6 @@
     </ng-template>
 
     <div class="sidebar-foot">
-      <span class="status-dot" aria-hidden="true"></span>
-      @if (!collapsed()) {
-        <span>{{ session.user()?.role?.label || 'Sales' }}</span>
-      }
-    </div>
-  </aside>
-
-  <div class="workarea">
-    <header class="topbar">
-      <button
-        type="button"
-        class="menu-toggle"
-        aria-label="Toggle navigation"
-        aria-controls="workspace-nav"
-        [attr.aria-expanded]="mobileOpen()"
-        (click)="mobileOpen.set(!mobileOpen())"
-      >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <line x1="3" y1="6" x2="21" y2="6" />
-          <line x1="3" y1="12" x2="21" y2="12" />
-          <line x1="3" y1="18" x2="21" y2="18" />
-        </svg>
-      </button>
-
-      <div class="crumbs" aria-label="Breadcrumb">
-        <span class="muted">{{ breadcrumb().group }}</span>
-        <span class="sep" aria-hidden="true">/</span>
-        <strong>{{ breadcrumb().page }}</strong>
-      </div>
-
-      <div class="topbar-spacer"></div>
-
-      <span class="pp-date-badge tnum" title="Current operating date">{{ todayLabel }}</span>
-
-      <button
-        type="button"
-        class="button sm search-trigger"
-        (click)="focusSearch()"
-        title="Jump to search (Ctrl+K)"
-      >
-        <span>Search</span>
-        <kbd>Ctrl+K</kbd>
-      </button>
-
       @if (session.user(); as account) {
         <div class="pp-pop-anchor">
           <button
@@ -556,6 +440,126 @@
           }
         </div>
       }
+    </div>
+    @if (!collapsed()) {
+      <div
+        class="sidebar-resize-handle"
+        role="separator"
+        tabindex="0"
+        aria-label="Resize sidebar"
+        aria-orientation="vertical"
+        aria-controls="workspace-nav"
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+        [attr.aria-valuemin]="sidebarBounds.min"
+        [attr.aria-valuemax]="sidebarBounds.max"
+        [attr.aria-valuenow]="sidebarWidth()"
+        [attr.aria-valuetext]="sidebarWidth() + ' pixels'"
+        title="Drag or use the arrow keys to resize. Double-click to reset."
+        (pointerdown)="startSidebarResize($event)"
+        (pointermove)="moveSidebarResize($event)"
+        (pointerup)="endSidebarResize($event)"
+        (pointercancel)="endSidebarResize($event)"
+        (lostpointercapture)="endSidebarResize($event)"
+        (keydown)="resizeSidebarWithKey($event)"
+        (dblclick)="resetSidebarWidth()"
+      ></div>
+    }
+  </aside>
+
+  <div class="workarea">
+    <header class="topbar">
+      <button
+        type="button"
+        class="menu-toggle"
+        aria-label="Toggle navigation"
+        aria-controls="workspace-nav"
+        [attr.aria-expanded]="mobileOpen()"
+        (click)="mobileOpen.set(!mobileOpen())"
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+
+      <div class="crumbs" aria-label="Breadcrumb" role="navigation">
+        <span class="muted">{{ breadcrumb().group }}</span>
+        <span class="sep" aria-hidden="true">/</span>
+        <strong aria-current="page">{{ breadcrumb().page }}</strong>
+      </div>
+
+      <div class="topbar-spacer"></div>
+
+      <span class="topbar-pill date-pill" title="Current operating date">{{ todayLabel }}</span>
+
+      @if (stockAlerts(); as alerts) {
+        @if (alerts.summary.totalAlerts > 0) {
+          <div class="pp-pop-anchor">
+            <button
+              type="button"
+              class="topbar-pill"
+              [attr.aria-expanded]="stockAlertsOpen()"
+              aria-label="Stock low-quantity and batch expiry alerts"
+              (click)="toggleStockAlerts()"
+            >
+              <span>Stock Alerts ({{ alerts.summary.totalAlerts }})</span>
+            </button>
+
+            @if (stockAlertsOpen()) {
+              <div class="pp-pop-backdrop" (click)="closeMenus()"></div>
+              <div class="pp-popover account-pop" role="dialog" aria-label="Stock alerts">
+                <div class="pp-pop-head">
+                  <strong>Stock Dashboard Alerts</strong>
+                  <span class="pp-pill accent">{{ alerts.summary.totalAlerts }}</span>
+                </div>
+                <div class="pp-pop-sub muted">
+                  {{ alerts.lowStockProducts.length }} low/out-of-stock ·
+                  {{ alerts.expiringBatches.length }} expiring/expired batches
+                </div>
+                @for (prod of alerts.lowStockProducts.slice(0, 4); track prod.productId) {
+                  <div style="padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px">
+                    <strong>{{ prod.itemName }}</strong>
+                    <div class="muted">{{ prod.currentQty }} / min {{ prod.reorderLevel }} {{ prod.unit }}</div>
+                  </div>
+                }
+                @for (batch of alerts.expiringBatches.slice(0, 4); track batch.batchId) {
+                  <div style="padding: 6px 0; border-top: 1px solid var(--border); font-size: 12px">
+                    <strong>{{ batch.productName }} ({{ batch.batchSku }})</strong>
+                    <div class="muted">
+                      {{ batch.expiryStatus === 'expired' ? 'Expired' : 'Expires in ' + batch.daysToExpiry + 'd' }} ·
+                      {{ batch.quantity }} {{ batch.unit }}
+                    </div>
+                  </div>
+                }
+                <div class="pp-pop-actions" style="margin-top: 8px">
+                  <button type="button" class="button sm primary" (click)="goToStocks()">Open Stocks</button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      }
+
+      <button
+        type="button"
+        class="topbar-pill search-trigger"
+        (click)="focusSearch()"
+        title="Jump to search (Ctrl+K)"
+      >
+        <span>Search</span>
+        <kbd>Ctrl K</kbd>
+      </button>
     </header>
 
     @if (error()) {

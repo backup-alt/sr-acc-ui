@@ -1,144 +1,191 @@
-<div class="page-header">
-  <div>
-    <h1>Customers</h1>
-    <p class="subtitle">
-      Customer master, GSTIN &amp; place-of-supply directory, credit limit monitoring, and account transaction history.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Customers">
+  <app-page-header
+    title="Customers"
+    description="Customer master, GSTIN &amp; place-of-supply directory, credit limit monitoring, and account transaction history."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">+ Add Customer</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Add customer
+    </button>
+  </app-page-header>
 
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card positive">
-    <div class="stat-label">Active Customers</div>
-    <div class="stat-value">{{ kpis().active }}</div>
-    <div class="stat-hint">{{ customers().length }} total accounts</div>
-  </div>
-  <div class="stat-card accent">
-    <div class="stat-label">Total Receivables</div>
-    <div class="stat-value">{{ money(kpis().totalReceivables) }}</div>
-    <div class="stat-hint">Opening + unpaid invoices</div>
-  </div>
-  <div class="stat-card negative">
-    <div class="stat-label">Over Credit Limit</div>
-    <div class="stat-value">{{ kpis().overLimit }}</div>
-    <div class="stat-hint">Accounts requiring review</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">New Accounts</div>
-    <div class="stat-value">{{ kpis().newCount }}</div>
-    <div class="stat-hint">Classified as new buyers</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
-        </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search customer, code, GSTIN, city…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No customers found</h3>
-      <p>Add your first B2B industrial customer to start issuing quotations and sales orders.</p>
-      <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">+ Add Customer</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Customer</th>
-            <th>GSTIN &amp; State</th>
-            <th>Contact</th>
-            <th class="num">Credit Limit</th>
-            <th class="num">Outstanding</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (c of filtered(); track c._id) {
-            <tr class="clickable-row" (click)="openDetail(c)">
-              <td>
-                <div><strong>{{ c.name }}</strong></div>
-                <small class="mono muted">{{ c.customerCode }} · {{ c.customerType }}</small>
-              </td>
-              <td>
-                <div class="mono">{{ c.gstin || 'Unregistered' }}</div>
-                <small class="muted">{{ c.billingAddress.city }}, {{ c.billingAddress.state }}</small>
-              </td>
-              <td>
-                <div>{{ c.contactPerson || '—' }}</div>
-                <small class="muted">{{ c.phone }}</small>
-              </td>
-              <td class="num tnum">{{ money(c.creditLimit) }}</td>
-              <td class="num">
-                <strong>{{ money(c.outstandingBalance ?? 0) }}</strong>
-              </td>
-              <td><span [class]="pillClass(c.status)">{{ c.status.replace('_', ' ') }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="openDetail(c, $event)">View</button>
-                  <button *salesScope="'update'" type="button" class="btn sm" (click)="openEdit(c, $event)">Edit</button>
-                  <button *salesScope="'delete'" type="button" class="btn sm danger-ghost" (click)="requestDelete(c, $event)">Delete</button>
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-    </div>
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
   }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Customers summary">
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Active customers"
+      [value]="kpis().active"
+      note="{{ customers().length }} total accounts"
+    />
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Total receivables"
+      [value]="money(kpis().totalReceivables)"
+      note="Opening + unpaid invoices"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="!"
+      label="Over credit limit"
+      [value]="kpis().overLimit"
+      note="Accounts requiring review"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="New accounts"
+      [value]="kpis().newCount"
+      note="Classified as new buyers"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Customers list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search customers"
+          placeholder="Search customer, code, GSTIN, city…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No customers found"
+        description="Add your first B2B industrial customer to start issuing quotations and sales orders."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + Add customer
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Customers table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Customer</th>
+              <th scope="col">GSTIN &amp; state</th>
+              <th scope="col">Contact</th>
+              <th scope="col" class="ds-number">Credit limit</th>
+              <th scope="col" class="ds-number">Outstanding</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of listSort.sortedRows(); track c._id) {
+              <tr class="clickable-row" (click)="openDetail(c)">
+                <td>
+                  <div>
+                    <strong>{{ c.name }}</strong>
+                  </div>
+                  <small class="mono muted">{{ c.customerCode }} · {{ c.customerType }}</small>
+                </td>
+                <td>
+                  <div class="mono">{{ c.gstin || 'Unregistered' }}</div>
+                  <small class="muted"
+                    >{{ c.billingAddress.city }}, {{ c.billingAddress.state }}</small
+                  >
+                </td>
+                <td>
+                  <div>{{ c.contactPerson || '—' }}</div>
+                  <small class="muted">{{ c.phone }}</small>
+                </td>
+                <td class="ds-number">{{ money(c.creditLimit) }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(c.outstandingBalance ?? 0) }}</strong>
+                </td>
+                <td>
+                  <span [class]="pillClass(c.status)"
+                    ><span>{{ c.status.split('_').join(' ') }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="c.name"
+                    [menuId]="'customers-actions-' + $index"
+                    (view)="openDetail(c, $event)"
+                  >
+                    <button
+                      *salesScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(c, $event)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      *salesScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); requestDelete(c, $event)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Add / Edit Customer Modal (4-Step Wizard) -->
 @if (editorOpen()) {
-  <div *salesScope="editingId() ? 'update' : 'write'" class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Customers editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
-            {{ editingId() ? 'Editing ' + editingCode() : 'New Customer' }} · Step {{ currentStep() }} of 4
+            {{ editingId() ? 'Editing ' + editingCode() : 'New Customer' }} · Step
+            {{ currentStep() }} of 4
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Customer Account' : 'Add Customer Account' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Customer Account' : 'Add Customer Account' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
@@ -173,11 +220,21 @@
               <div class="form-grid">
                 <label>
                   Display Name *
-                  <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="Precision Coatings" />
+                  <input
+                    type="text"
+                    [ngModel]="formName()"
+                    (ngModelChange)="formName.set($event)"
+                    placeholder="Precision Coatings"
+                  />
                 </label>
                 <label>
                   Legal Company Name
-                  <input type="text" [ngModel]="formCompany()" (ngModelChange)="formCompany.set($event)" placeholder="Precision Industrial Coatings Ltd" />
+                  <input
+                    type="text"
+                    [ngModel]="formCompany()"
+                    (ngModelChange)="formCompany.set($event)"
+                    placeholder="Precision Industrial Coatings Ltd"
+                  />
                 </label>
                 <label>
                   Customer Type
@@ -190,15 +247,30 @@
                 </label>
                 <label>
                   Contact Person
-                  <input type="text" [ngModel]="formContact()" (ngModelChange)="formContact.set($event)" placeholder="Primary point of contact" />
+                  <input
+                    type="text"
+                    [ngModel]="formContact()"
+                    (ngModelChange)="formContact.set($event)"
+                    placeholder="Primary point of contact"
+                  />
                 </label>
                 <label>
                   Phone *
-                  <input type="text" [ngModel]="formPhone()" (ngModelChange)="formPhone.set($event)" placeholder="9840998877" />
+                  <input
+                    type="text"
+                    [ngModel]="formPhone()"
+                    (ngModelChange)="formPhone.set($event)"
+                    placeholder="9840998877"
+                  />
                 </label>
                 <label>
                   Email
-                  <input type="email" [ngModel]="formEmail()" (ngModelChange)="formEmail.set($event)" placeholder="accounts@company.in" />
+                  <input
+                    type="email"
+                    [ngModel]="formEmail()"
+                    (ngModelChange)="formEmail.set($event)"
+                    placeholder="accounts@company.in"
+                  />
                 </label>
               </div>
             </div>
@@ -210,11 +282,21 @@
               <div class="form-grid">
                 <label>
                   GSTIN (auto-detects state &amp; PAN)
-                  <input type="text" [ngModel]="formGstin()" (ngModelChange)="onGstinInput($event)" placeholder="33AAACP4321D1Z9" />
+                  <input
+                    type="text"
+                    [ngModel]="formGstin()"
+                    (ngModelChange)="onGstinInput($event)"
+                    placeholder="33AAACP4321D1Z9"
+                  />
                 </label>
                 <label>
                   PAN
-                  <input type="text" [ngModel]="formPan()" (ngModelChange)="formPan.set($event)" placeholder="AAACP4321D" />
+                  <input
+                    type="text"
+                    [ngModel]="formPan()"
+                    (ngModelChange)="formPan.set($event)"
+                    placeholder="AAACP4321D"
+                  />
                 </label>
                 <label>
                   GST Treatment
@@ -235,11 +317,19 @@
               <div class="form-grid">
                 <label>
                   Billing Street / Plot
-                  <input type="text" [ngModel]="formBillLine1()" (ngModelChange)="formBillLine1.set($event)" />
+                  <input
+                    type="text"
+                    [ngModel]="formBillLine1()"
+                    (ngModelChange)="formBillLine1.set($event)"
+                  />
                 </label>
                 <label>
                   Billing City
-                  <input type="text" [ngModel]="formBillCity()" (ngModelChange)="formBillCity.set($event)" />
+                  <input
+                    type="text"
+                    [ngModel]="formBillCity()"
+                    (ngModelChange)="formBillCity.set($event)"
+                  />
                 </label>
                 <label>
                   Billing State (GST Code)
@@ -253,12 +343,20 @@
                 </label>
                 <label>
                   Pincode
-                  <input type="text" [ngModel]="formBillPin()" (ngModelChange)="formBillPin.set($event)" />
+                  <input
+                    type="text"
+                    [ngModel]="formBillPin()"
+                    (ngModelChange)="formBillPin.set($event)"
+                  />
                 </label>
               </div>
 
               <label class="checkbox-row">
-                <input type="checkbox" [ngModel]="formSameShipping()" (ngModelChange)="formSameShipping.set($event)" />
+                <input
+                  type="checkbox"
+                  [ngModel]="formSameShipping()"
+                  (ngModelChange)="formSameShipping.set($event)"
+                />
                 Shipping address same as billing address
               </label>
 
@@ -266,11 +364,19 @@
                 <div class="form-grid">
                   <label>
                     Shipping Street / Yard
-                    <input type="text" [ngModel]="formShipLine1()" (ngModelChange)="formShipLine1.set($event)" />
+                    <input
+                      type="text"
+                      [ngModel]="formShipLine1()"
+                      (ngModelChange)="formShipLine1.set($event)"
+                    />
                   </label>
                   <label>
                     Shipping City
-                    <input type="text" [ngModel]="formShipCity()" (ngModelChange)="formShipCity.set($event)" />
+                    <input
+                      type="text"
+                      [ngModel]="formShipCity()"
+                      (ngModelChange)="formShipCity.set($event)"
+                    />
                   </label>
                   <label>
                     Shipping State
@@ -284,7 +390,11 @@
                   </label>
                   <label>
                     Shipping Pincode
-                    <input type="text" [ngModel]="formShipPin()" (ngModelChange)="formShipPin.set($event)" />
+                    <input
+                      type="text"
+                      [ngModel]="formShipPin()"
+                      (ngModelChange)="formShipPin.set($event)"
+                    />
                   </label>
                 </div>
               }
@@ -297,19 +407,37 @@
               <div class="form-grid">
                 <label>
                   Credit Limit (₹)
-                  <input type="number" min="0" [ngModel]="formCreditLimit()" (ngModelChange)="formCreditLimit.set(+$event)" />
+                  <input
+                    type="number"
+                    min="0"
+                    [ngModel]="formCreditLimit()"
+                    (ngModelChange)="formCreditLimit.set(+$event)"
+                  />
                 </label>
                 <label>
                   Payment Terms (Days)
-                  <input type="number" min="0" [ngModel]="formPaymentTerms()" (ngModelChange)="formPaymentTerms.set(+$event)" />
+                  <input
+                    type="number"
+                    min="0"
+                    [ngModel]="formPaymentTerms()"
+                    (ngModelChange)="formPaymentTerms.set(+$event)"
+                  />
                 </label>
                 <label>
                   Opening Balance (₹)
-                  <input type="number" [ngModel]="formOpeningBal()" (ngModelChange)="formOpeningBal.set(+$event)" />
+                  <input
+                    type="number"
+                    [ngModel]="formOpeningBal()"
+                    (ngModelChange)="formOpeningBal.set(+$event)"
+                  />
                 </label>
                 <label>
                   Sales Owner
-                  <input type="text" [ngModel]="formSalesOwner()" (ngModelChange)="formSalesOwner.set($event)" />
+                  <input
+                    type="text"
+                    [ngModel]="formSalesOwner()"
+                    (ngModelChange)="formSalesOwner.set($event)"
+                  />
                 </label>
                 <label>
                   Account Status
@@ -323,7 +451,11 @@
               </div>
               <label class="notes-field">
                 Notes
-                <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+                <textarea
+                  [ngModel]="formNotes()"
+                  (ngModelChange)="formNotes.set($event)"
+                  rows="2"
+                ></textarea>
               </label>
             </div>
           }
@@ -331,17 +463,29 @@
       </div>
 
       <div class="sales-modal-foot wizard-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
         <div class="wizard-foot-actions">
           @if (currentStep() > 1) {
-            <button type="button" class="btn" [disabled]="saving()" (click)="prevStep()">Back</button>
+            <button type="button" class="btn" [disabled]="saving()" (click)="prevStep()">
+              Back
+            </button>
           }
           @if (currentStep() < 4) {
             <button type="button" class="btn primary" [disabled]="saving()" (click)="nextStep()">
               Next Step →
             </button>
           } @else {
-            <button type="button" class="btn primary" [disabled]="saving()" (click)="saveCustomer()">
+            <button
+              type="button"
+              class="btn primary"
+              [disabled]="saving()"
+              (click)="saveCustomer()"
+            >
               {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Customer' }}
             </button>
           }
@@ -355,7 +499,11 @@
 @if (detail(); as d) {
   @let c = d.customer;
   <div class="pp-drawer-backdrop" (click)="detail.set(null)">
-    <aside class="pp-drawer sales-drawer wide" (click)="$event.stopPropagation()" aria-label="Customer 360">
+    <aside
+      class="pp-drawer sales-drawer wide"
+      (click)="$event.stopPropagation()"
+      aria-label="Customer 360"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -364,7 +512,10 @@
             <span class="pill blue mono">{{ c.customerCode }}</span>
             <span [class]="pillClass(c.status)">{{ c.status.replace('_', ' ') }}</span>
           </div>
-          <p class="muted">GSTIN {{ c.gstin || 'Unregistered' }} · {{ c.billingAddress.city }}, {{ c.billingAddress.state }}</p>
+          <p class="muted">
+            GSTIN {{ c.gstin || 'Unregistered' }} · {{ c.billingAddress.city }},
+            {{ c.billingAddress.state }}
+          </p>
         </div>
         <button type="button" class="btn sm" (click)="detail.set(null)">Close</button>
       </div>
@@ -392,7 +543,11 @@
                   <div
                     class="fulfill-fill"
                     [class.danger]="(c.creditUtilizationPercent ?? 0) > 100"
-                    [style.width.%]="(c.creditUtilizationPercent ?? 0) > 100 ? 100 : (c.creditUtilizationPercent ?? 0)"
+                    [style.width.%]="
+                      (c.creditUtilizationPercent ?? 0) > 100
+                        ? 100
+                        : (c.creditUtilizationPercent ?? 0)
+                    "
                   ></div>
                 </div>
               }
@@ -401,16 +556,32 @@
         </div>
 
         <div class="tabs">
-          <button type="button" [class.active]="detailTab() === 'invoices'" (click)="detailTab.set('invoices')">
+          <button
+            type="button"
+            [class.active]="detailTab() === 'invoices'"
+            (click)="detailTab.set('invoices')"
+          >
             Invoices ({{ d.invoices.length }})
           </button>
-          <button type="button" [class.active]="detailTab() === 'orders'" (click)="detailTab.set('orders')">
+          <button
+            type="button"
+            [class.active]="detailTab() === 'orders'"
+            (click)="detailTab.set('orders')"
+          >
             Orders ({{ d.orders.length }})
           </button>
-          <button type="button" [class.active]="detailTab() === 'quotations'" (click)="detailTab.set('quotations')">
+          <button
+            type="button"
+            [class.active]="detailTab() === 'quotations'"
+            (click)="detailTab.set('quotations')"
+          >
             Quotations ({{ d.quotations.length }})
           </button>
-          <button type="button" [class.active]="detailTab() === 'creditNotes'" (click)="detailTab.set('creditNotes')">
+          <button
+            type="button"
+            [class.active]="detailTab() === 'creditNotes'"
+            (click)="detailTab.set('creditNotes')"
+          >
             Credit Notes ({{ d.creditNotes.length }})
           </button>
         </div>
@@ -423,7 +594,13 @@
               <div class="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Invoice #</th><th>Date</th><th class="num">Total</th><th class="num">Balance</th><th>Status</th></tr>
+                    <tr>
+                      <th>Invoice #</th>
+                      <th>Date</th>
+                      <th class="num">Total</th>
+                      <th class="num">Balance</th>
+                      <th>Status</th>
+                    </tr>
                   </thead>
                   <tbody>
                     @for (i of d.invoices; track i._id) {
@@ -432,7 +609,9 @@
                         <td class="tnum">{{ dateFmt(i.invoiceDate) }}</td>
                         <td class="num">{{ money(i.totals.grandTotal) }}</td>
                         <td class="num">{{ money(i.balanceDue) }}</td>
-                        <td><span class="pill">{{ i.status }}</span></td>
+                        <td>
+                          <span class="pill">{{ i.status }}</span>
+                        </td>
                       </tr>
                     }
                   </tbody>
@@ -446,7 +625,13 @@
               <div class="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Order #</th><th>PO #</th><th>Date</th><th class="num">Total</th><th>Status</th></tr>
+                    <tr>
+                      <th>Order #</th>
+                      <th>PO #</th>
+                      <th>Date</th>
+                      <th class="num">Total</th>
+                      <th>Status</th>
+                    </tr>
                   </thead>
                   <tbody>
                     @for (o of d.orders; track o._id) {
@@ -455,7 +640,9 @@
                         <td class="mono">{{ o.customerPoNumber || '—' }}</td>
                         <td class="tnum">{{ dateFmt(o.orderDate) }}</td>
                         <td class="num">{{ money(o.totals.grandTotal) }}</td>
-                        <td><span class="pill">{{ o.status }}</span></td>
+                        <td>
+                          <span class="pill">{{ o.status }}</span>
+                        </td>
                       </tr>
                     }
                   </tbody>
@@ -469,7 +656,13 @@
               <div class="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Quote #</th><th>Edition</th><th>Subject</th><th class="num">Total</th><th>Status</th></tr>
+                    <tr>
+                      <th>Quote #</th>
+                      <th>Edition</th>
+                      <th>Subject</th>
+                      <th class="num">Total</th>
+                      <th>Status</th>
+                    </tr>
                   </thead>
                   <tbody>
                     @for (q of d.quotations; track q._id) {
@@ -478,7 +671,9 @@
                         <td>{{ q.isRevised ? 'Revised' : 'Original' }}</td>
                         <td>{{ q.subject }}</td>
                         <td class="num">{{ money(q.totals.grandTotal) }}</td>
-                        <td><span class="pill">{{ q.status }}</span></td>
+                        <td>
+                          <span class="pill">{{ q.status }}</span>
+                        </td>
                       </tr>
                     }
                   </tbody>
@@ -492,7 +687,13 @@
               <div class="table-wrap">
                 <table>
                   <thead>
-                    <tr><th>Credit Note #</th><th>Invoice #</th><th>Date</th><th class="num">Total</th><th>Status</th></tr>
+                    <tr>
+                      <th>Credit Note #</th>
+                      <th>Invoice #</th>
+                      <th>Date</th>
+                      <th class="num">Total</th>
+                      <th>Status</th>
+                    </tr>
                   </thead>
                   <tbody>
                     @for (cn of d.creditNotes; track cn._id) {
@@ -501,7 +702,9 @@
                         <td class="mono">{{ cn.salesInvoiceNumber || '—' }}</td>
                         <td class="tnum">{{ dateFmt(cn.creditNoteDate) }}</td>
                         <td class="num">{{ money(cn.totals.grandTotal) }}</td>
-                        <td><span class="pill">{{ cn.status }}</span></td>
+                        <td>
+                          <span class="pill">{{ cn.status }}</span>
+                        </td>
                       </tr>
                     }
                   </tbody>
@@ -513,8 +716,17 @@
       </div>
 
       <div class="pp-drawer-foot">
-        <button *salesScope="'delete'" type="button" class="btn danger-ghost" (click)="requestDelete(c)">Delete</button>
-        <button *salesScope="'update'" type="button" class="btn primary" (click)="openEdit(c)">Edit Customer</button>
+        <button
+          *salesScope="'delete'"
+          type="button"
+          class="btn danger-ghost"
+          (click)="requestDelete(c)"
+        >
+          Delete
+        </button>
+        <button *salesScope="'update'" type="button" class="btn primary" (click)="openEdit(c)">
+          Edit customer
+        </button>
       </div>
     </aside>
   </div>
@@ -523,7 +735,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Customer ' + (deleteTarget()?.name || '')"
-  [message]="'Remove customer ' + (deleteTarget()?.name || '') + '? Customers with linked quotations, orders, challans, or invoices cannot be deleted.'"
+  [message]="
+    'Remove customer ' +
+    (deleteTarget()?.name || '') +
+    '? Customers with linked quotations, orders, challans, or invoices cannot be deleted.'
+  "
   confirmLabel="Delete Customer"
   [busy]="saving()"
   (confirmed)="confirmDelete()"

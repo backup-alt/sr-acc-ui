@@ -10,11 +10,13 @@
       <div class="sales-modal-head" [class.danger]="tone === 'danger'">
         <div>
           <span class="mode-badge" [class.danger]="tone === 'danger'">
-            {{ badgeLabel || (tone === 'danger' ? 'Delete Confirmation' : 'Confirm Action') }}
+            {{ badgeLabel || (tone === 'danger' ? 'Delete confirmation' : 'Confirm action') }}
           </span>
           <h2 class="confirm-title">{{ title }}</h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="busy" (click)="cancelled.emit()">Close</button>
+        <button type="button" class="btn sm" [disabled]="busy" (click)="cancelled.emit()">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
@@ -31,7 +33,9 @@
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="busy" (click)="cancelled.emit()">Cancel</button>
+        <button type="button" class="btn" [disabled]="busy" (click)="cancelled.emit()">
+          Cancel
+        </button>
         <button
           type="button"
           class="btn"

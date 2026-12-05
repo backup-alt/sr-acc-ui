@@ -1,4 +1,12 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import {
@@ -13,6 +21,7 @@ import { INDIAN_GST_STATES, STATE_SELECT_OPTIONS } from '../../../interface/sale
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { alphabetical, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-vendors',
@@ -56,9 +65,17 @@ export class VendorsComponent implements OnInit {
   protected readonly vendors = signal<VendorRecord[]>([]);
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = [
+    alphabetical<VendorRecord>('Name A–Z', (row) => row.name),
+    alphabetical<VendorRecord>('Name Z–A', (row) => row.name, true),
+    highestFirst<VendorRecord>('Highest outstanding', (row) => row.outstandingPayable),
+    highestFirst<VendorRecord>('Highest credit limit', (row) => row.creditLimit),
+  ];
 
   protected readonly detail = signal<VendorDetailResponse | null>(null);
-  protected readonly detailTab = signal<'orders' | 'invoices' | 'returns' | 'debitNotes'>('invoices');
+  protected readonly detailTab = signal<'orders' | 'invoices' | 'returns' | 'debitNotes'>(
+    'invoices',
+  );
   protected readonly deleteTarget = signal<VendorRecord | null>(null);
 
   // 4-Step Wizard Modal
@@ -431,13 +448,24 @@ export class VendorsComponent implements OnInit {
     if (status === 'active' || status === 'paid' || status === 'received' || status === 'applied') {
       return 'pill green';
     }
-    if (status === 'on_hold' || status === 'partially_received' || status === 'partially_paid' || status === 'issued') {
+    if (
+      status === 'on_hold' ||
+      status === 'partially_received' ||
+      status === 'partially_paid' ||
+      status === 'issued'
+    ) {
       return 'pill amber';
     }
-    if (status === 'overdue' || status === 'cancelled' || status === 'rejected' || status === 'inactive') {
+    if (
+      status === 'overdue' ||
+      status === 'cancelled' ||
+      status === 'rejected' ||
+      status === 'inactive'
+    ) {
       return 'pill red';
     }
-    if (status === 'invoiced' || status === 'debited' || status === 'dispatched') return 'pill blue';
+    if (status === 'invoiced' || status === 'debited' || status === 'dispatched')
+      return 'pill blue';
     return 'pill neutral';
   }
 

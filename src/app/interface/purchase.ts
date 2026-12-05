@@ -1,3 +1,4 @@
+import type { StockItemType } from './others';
 import type {
   AddressBlock,
   OrderPriority,
@@ -62,6 +63,60 @@ export interface VendorRecord extends VendorPayload {
   openOrdersCount: number;
 }
 
+export interface PurchaseStockTransferRecord {
+  transferredAt: string;
+  lineIndex: number;
+  itemName: string;
+  mode: 'new_batch' | 'existing_batch';
+  productId: string;
+  productName: string;
+  batchId: string;
+  batchSku: string;
+  quantity: number;
+  purchasePrice: number;
+  expiryDate?: string;
+  recordedBy: string;
+}
+
+export interface InlineNewStockProductPayload {
+  itemName: string;
+  itemType?: StockItemType;
+  category?: string;
+  hsnCode?: string;
+  unit?: string;
+  reorderLevel?: number;
+  expiryAlertDays?: number;
+  location?: string;
+}
+
+export interface PurchaseStockEntryPayload {
+  lineIndex: number;
+  mode: 'new_batch' | 'existing_batch';
+  productId?: string;
+  newProduct?: InlineNewStockProductPayload;
+  batchId?: string;
+  batchSku?: string;
+  expiryDate?: string | null;
+  purchasePrice?: number;
+  quantity: number;
+  packSize?: string;
+  notes?: string;
+}
+
+export interface AddPurchaseToStockPayload {
+  entries: PurchaseStockEntryPayload[];
+}
+
+export interface PurchaseStockTransferResult {
+  productId: string;
+  productName: string;
+  batchId: string;
+  batchSku: string;
+  quantityAdded: number;
+  newBatchQty: number;
+  newProductQty: number;
+}
+
 export type PurchaseOrderStatus =
   | 'ordered'
   | 'partially_received'
@@ -73,6 +128,7 @@ export type PurchaseOrderStatus =
 export interface PurchaseOrderLineItem extends TaxLineItem {
   receivedQty: number;
   invoicedQty: number;
+  stockedQty?: number;
 }
 
 export interface PurchaseOrderPayload {
@@ -108,12 +164,17 @@ export interface PurchaseOrderRecord {
   totals: TaxTotals;
   paymentTermsDays: number;
   deliveryTerms: string;
+  stockTransfers?: PurchaseStockTransferRecord[];
   notes: string;
   createdAt?: string;
   updatedAt?: string;
 }
 
 export type PurchaseInvoiceStatus = 'unpaid' | 'partially_paid' | 'paid' | 'overdue' | 'cancelled';
+
+export interface PurchaseInvoiceLineItem extends TaxLineItem {
+  stockedQty?: number;
+}
 
 export interface PurchasePaymentRecord {
   paymentDate: string;
@@ -163,13 +224,14 @@ export interface PurchaseInvoiceRecord {
   paymentTermsDays: number;
   placeOfSupply: string;
   placeOfSupplyCode: string;
-  items: TaxLineItem[];
+  items: PurchaseInvoiceLineItem[];
   totals: TaxTotals;
   ewayBillNumber: string;
   amountPaid: number;
   debitedAmount: number;
   balanceDue: number;
   payments: PurchasePaymentRecord[];
+  stockTransfers?: PurchaseStockTransferRecord[];
   status: PurchaseInvoiceStatus;
   notes: string;
   createdAt?: string;
@@ -185,7 +247,15 @@ export type PurchaseReturnReason =
   | 'other';
 
 export type PurchaseReturnQcStatus = 'pending' | 'approved_return' | 'rejected';
-export type PurchaseReturnStatus = 'initiated' | 'dispatched' | 'debited' | 'closed' | 'rejected';
+export type PurchaseReturnSettlementType = 'debit_note' | 'refund' | 'replacement';
+export type PurchaseReturnStatus =
+  | 'initiated'
+  | 'dispatched'
+  | 'debited'
+  | 'refunded'
+  | 'replaced'
+  | 'closed'
+  | 'rejected';
 
 export interface PurchaseReturnItemInput extends TaxLineItemInput {
   batchNumber?: string;
@@ -197,6 +267,54 @@ export interface PurchaseReturnItem extends TaxLineItem {
   condition: ReturnItemCondition;
 }
 
+export interface PurchaseReturnRefundRecord {
+  status: 'pending' | 'recorded';
+  amount: number;
+  refundDate?: string;
+  mode: PaymentMode;
+  referenceNumber: string;
+  notes: string;
+  recordedBy: string;
+}
+
+export interface PurchaseReturnRefundPayload {
+  refundDate: string;
+  amount: number;
+  mode: PaymentMode;
+  referenceNumber?: string;
+  notes?: string;
+}
+
+export interface PurchaseReturnReplacementItemInput {
+  itemName: string;
+  sku?: string;
+  hsnCode?: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface PurchaseReturnReplacementItemRecord extends PurchaseReturnReplacementItemInput {
+  sku: string;
+  hsnCode: string;
+  stockedQty: number;
+}
+
+export interface PurchaseReturnReplacementRecord {
+  status: 'pending' | 'received' | 'stocked';
+  receivedDate?: string;
+  notes: string;
+  recordedBy: string;
+  items: PurchaseReturnReplacementItemRecord[];
+  stockTransfers: PurchaseStockTransferRecord[];
+}
+
+export interface PurchaseReturnReplacementPayload {
+  receivedDate: string;
+  notes?: string;
+  items: PurchaseReturnReplacementItemInput[];
+}
+
 export interface PurchaseReturnPayload {
   purchaseInvoiceId?: string;
   vendorId: string;
@@ -206,6 +324,7 @@ export interface PurchaseReturnPayload {
   reason: PurchaseReturnReason;
   reasonDetails?: string;
   qcStatus?: PurchaseReturnQcStatus;
+  settlementType?: PurchaseReturnSettlementType;
   items: PurchaseReturnItemInput[];
   freightCharges: number;
   packingCharges: number;
@@ -226,11 +345,14 @@ export interface PurchaseReturnRecord {
   reason: PurchaseReturnReason;
   reasonDetails: string;
   qcStatus: PurchaseReturnQcStatus;
+  settlementType?: PurchaseReturnSettlementType;
   status: PurchaseReturnStatus;
   items: PurchaseReturnItem[];
   totals: TaxTotals;
   debitNoteId?: string;
   debitNoteNumber: string;
+  refund?: PurchaseReturnRefundRecord;
+  replacement?: PurchaseReturnReplacementRecord;
   notes: string;
   createdAt?: string;
   updatedAt?: string;

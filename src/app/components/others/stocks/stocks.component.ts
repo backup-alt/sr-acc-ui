@@ -2,15 +2,20 @@ import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal }
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { finalize } from 'rxjs';
 import type {
+  BatchExpiryStatus,
   StockAdjustMode,
+  StockBatchPayload,
+  StockBatchRecord,
   StockItemPayload,
   StockItemRecord,
   StockItemType,
+  StockItemUpdatePayload,
 } from '../../../interface/others';
 import { OthersApiService } from '../../../services/others-api.service';
 import { salesError } from '../../../services/sales-api.service';
 import { SessionService } from '../../../services/session.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
+import { alphabetical, highestFirst } from '../../../shared/list-sort';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
@@ -40,6 +45,7 @@ export class StocksComponent implements OnInit {
 
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
+  protected readonly seeding = signal(false);
   protected readonly error = signal('');
   protected readonly modalError = signal('');
   protected readonly notice = signal('');
@@ -47,29 +53,58 @@ export class StocksComponent implements OnInit {
   protected readonly stocks = signal<StockItemRecord[]>([]);
   protected readonly filterTab = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = [
+    alphabetical<StockItemRecord>('Item name A–Z', (row) => row.itemName),
+    alphabetical<StockItemRecord>('Item name Z–A', (row) => row.itemName, true),
+    highestFirst<StockItemRecord>('Highest stock value', (row) => row.stockValue),
+    alphabetical<StockItemRecord>('SKU A–Z', (row) => row.sku),
+  ];
+  protected readonly expandedIds = signal<Record<string, boolean>>({});
 
   protected readonly selected = signal<StockItemRecord | null>(null);
   protected readonly deleteTarget = signal<StockItemRecord | null>(null);
+  protected readonly deleteBatchTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord } | null>(null);
 
-  // Add / Edit Modal
+  // Add / Edit Product Modal
   protected readonly editorOpen = signal(false);
-  protected readonly editingId = signal<string | null>(null);
+  private readonly editingItem = signal<StockItemRecord | null>(null);
+  protected readonly editingId = computed(() => this.editingItem()?._id ?? null);
   protected readonly formSku = signal('');
   protected readonly formName = signal('');
-  protected readonly formType = signal<StockItemType>('raw_material');
-  protected readonly formCategory = signal('Raw Material');
+  protected readonly formType = signal<StockItemType>('finished_good');
+  protected readonly formCategory = signal('Polyester Resin');
   protected readonly formHsn = signal('');
   protected readonly formUnit = signal('kg');
   protected readonly formQty = signal(0);
-  protected readonly formReorder = signal(0);
+  protected readonly formReorder = signal(100);
+  protected readonly formExpiryAlertDays = signal(30);
   protected readonly formUnitCost = signal(0);
   protected readonly formLocation = signal('Main Store');
   protected readonly formBatch = signal('');
+  protected readonly formInitialBatchExpiry = signal('');
+  protected readonly formInitialBatchPackSize = signal('');
   protected readonly formSupplier = signal('');
   protected readonly formLastPurchaseDate = signal('');
   protected readonly formNotes = signal('');
 
-  // Quick Stock Adjustment Modal
+  // Add / Edit Batch Modal
+  protected readonly batchModalProduct = signal<StockItemRecord | null>(null);
+  protected readonly editingBatch = signal<StockBatchRecord | null>(null);
+  protected readonly batchMode = signal<'create' | 'edit' | 'add_qty'>('create');
+  protected readonly batchSku = signal('');
+  protected readonly batchExpiryDate = signal('');
+  protected readonly batchPurchasePrice = signal(0);
+  protected readonly batchQuantity = signal(0);
+  protected readonly batchPackSize = signal('');
+  protected readonly batchSupplier = signal('');
+  protected readonly batchNotes = signal('');
+
+  // Independent Product Configuration Modal
+  protected readonly configTarget = signal<StockItemRecord | null>(null);
+  protected readonly configMinQty = signal(0);
+  protected readonly configExpiryAlertDays = signal(30);
+
+  // Quick Stock Adjustment Modal (legacy & direct count)
   protected readonly adjustTarget = signal<StockItemRecord | null>(null);
   protected readonly adjustMode = signal<StockAdjustMode>('in');
   protected readonly adjustQty = signal(0);
@@ -77,17 +112,38 @@ export class StocksComponent implements OnInit {
   protected readonly adjustSupplier = signal('');
   protected readonly adjustNotes = signal('');
 
+  protected readonly lowStockAlerts = computed(() =>
+    this.stocks().filter((r) => r.status === 'low_stock' || r.status === 'out_of_stock'),
+  );
+
+  protected readonly expiryAlerts = computed(() =>
+    this.stocks()
+      .flatMap((product) =>
+        (product.batches ?? [])
+          .filter((b) => b.quantity > 0 && (b.expiryStatus === 'expired' || b.expiryStatus === 'expiring_soon'))
+          .map((batch) => ({
+            product,
+            batch,
+          })),
+      )
+      .sort((a, b) => (a.batch.daysToExpiry ?? 9999) - (b.batch.daysToExpiry ?? 9999)),
+  );
+
   protected readonly filterTabs = computed(() => {
     const rows = this.stocks();
     const byType = (t: StockItemType) => rows.filter((r) => r.itemType === t).length;
-    const alerts = rows.filter((r) => r.status === 'low_stock' || r.status === 'out_of_stock').length;
+    const lowCount = this.lowStockAlerts().length;
+    const expiryProductCount = rows.filter(
+      (r) => (r.expiredBatchCount ?? 0) + (r.expiringSoonBatchCount ?? 0) > 0,
+    ).length;
     return [
-      { key: 'all', label: 'All Items', count: rows.length },
-      { key: 'raw_material', label: 'Raw Materials', count: byType('raw_material') },
+      { key: 'all', label: 'All Products', count: rows.length },
       { key: 'finished_good', label: 'Finished Goods', count: byType('finished_good') },
+      { key: 'raw_material', label: 'Raw Materials', count: byType('raw_material') },
       { key: 'packaging', label: 'Packaging', count: byType('packaging') },
       { key: 'consumable', label: 'Consumables', count: byType('consumable') },
-      { key: 'alerts', label: 'Low / Out of Stock', count: alerts },
+      { key: 'alerts', label: 'Low / Out of Stock', count: lowCount },
+      { key: 'expiring', label: 'Expiry Alerts', count: expiryProductCount },
     ];
   });
 
@@ -97,11 +153,20 @@ export class StocksComponent implements OnInit {
     return this.stocks().filter((row) => {
       if (tab === 'alerts') {
         if (row.status !== 'low_stock' && row.status !== 'out_of_stock') return false;
+      } else if (tab === 'expiring') {
+        if ((row.expiredBatchCount ?? 0) + (row.expiringSoonBatchCount ?? 0) === 0) return false;
       } else if (tab !== 'all' && row.itemType !== tab) {
         return false;
       }
       if (!q) return true;
+      const batchMatch = (row.batches ?? []).some(
+        (b) =>
+          b.sku.toLowerCase().includes(q) ||
+          (b.packSize || '').toLowerCase().includes(q) ||
+          (b.supplierName || '').toLowerCase().includes(q),
+      );
       return (
+        batchMatch ||
         row.sku.toLowerCase().includes(q) ||
         row.itemName.toLowerCase().includes(q) ||
         row.category.toLowerCase().includes(q) ||
@@ -115,18 +180,20 @@ export class StocksComponent implements OnInit {
   protected readonly kpis = computed(() => {
     const rows = this.stocks();
     const totalValue = rows.reduce((s, r) => s + r.stockValue, 0);
-    const rawCount = rows.filter((r) => r.itemType === 'raw_material').length;
-    const finishedCount = rows.filter((r) => r.itemType === 'finished_good').length;
-    const alertCount = rows.filter(
-      (r) => r.status === 'low_stock' || r.status === 'out_of_stock',
-    ).length;
-    return { total: rows.length, rawCount, finishedCount, alertCount, totalValue };
+    const totalBatches = rows.reduce((s, r) => s + (r.batches?.length ?? 0), 0);
+    const alertCount = this.lowStockAlerts().length;
+    const expiryCount = this.expiryAlerts().length;
+    return { total: rows.length, totalBatches, alertCount, expiryCount, totalValue };
   });
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
-    if (this.deleteTarget()) return;
-    if (this.adjustTarget() && !this.saving()) {
+    if (this.deleteTarget() || this.deleteBatchTarget()) return;
+    if (this.configTarget() && !this.saving()) {
+      this.configTarget.set(null);
+    } else if (this.batchModalProduct() && !this.saving()) {
+      this.batchModalProduct.set(null);
+    } else if (this.adjustTarget() && !this.saving()) {
       this.adjustTarget.set(null);
     } else if (this.editorOpen() && !this.saving()) {
       this.editorOpen.set(false);
@@ -159,20 +226,55 @@ export class StocksComponent implements OnInit {
       });
   }
 
+  protected loadProductMaster(): void {
+    this.seeding.set(true);
+    this.error.set('');
+    this.api
+      .loadSrResinsProductMaster()
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.seeding.set(false)),
+      )
+      .subscribe({
+        next: (res) => {
+          this.notice.set(
+            res.created > 0
+              ? `Loaded ${res.created} SR Resins stock products (${res.skipped} already present).`
+              : `All ${res.total} SR Resins stock products are already loaded.`,
+          );
+          this.loadStocks();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected toggleExpanded(productId: string): void {
+    this.expandedIds.update((curr) => ({ ...curr, [productId]: !curr[productId] }));
+  }
+
+  protected isExpanded(productId: string): boolean {
+    return !!this.expandedIds()[productId];
+  }
+
+  // ── Product Create / Edit ──────────────────────────────────────────────────
+
   protected openCreate(): void {
-    this.editingId.set(null);
+    this.editingItem.set(null);
     this.modalError.set('');
     this.formSku.set('');
     this.formName.set('');
-    this.formType.set('raw_material');
-    this.formCategory.set('Raw Material');
-    this.formHsn.set('');
+    this.formType.set('finished_good');
+    this.formCategory.set('Polyester Resin');
+    this.formHsn.set('39079120');
     this.formUnit.set('kg');
     this.formQty.set(0);
     this.formReorder.set(100);
+    this.formExpiryAlertDays.set(30);
     this.formUnitCost.set(0);
     this.formLocation.set('Main Store');
     this.formBatch.set('');
+    this.formInitialBatchExpiry.set('');
+    this.formInitialBatchPackSize.set('');
     this.formSupplier.set('');
     this.formLastPurchaseDate.set(todayIsoDate());
     this.formNotes.set('');
@@ -180,7 +282,7 @@ export class StocksComponent implements OnInit {
   }
 
   protected openEdit(row: StockItemRecord): void {
-    this.editingId.set(row._id);
+    this.editingItem.set(row);
     this.modalError.set('');
     this.formSku.set(row.sku);
     this.formName.set(row.itemName);
@@ -190,6 +292,7 @@ export class StocksComponent implements OnInit {
     this.formUnit.set(row.unit);
     this.formQty.set(row.currentQty);
     this.formReorder.set(row.reorderLevel);
+    this.formExpiryAlertDays.set(row.expiryAlertDays ?? 30);
     this.formUnitCost.set(row.unitCost);
     this.formLocation.set(row.location);
     this.formBatch.set(row.batchNumber || '');
@@ -202,32 +305,61 @@ export class StocksComponent implements OnInit {
   protected saveStock(): void {
     const sku = this.formSku().trim().toUpperCase();
     const itemName = this.formName().trim();
-    if (sku.length < 2 || itemName.length < 2) {
-      this.modalError.set('Enter a valid SKU and item name (at least 2 characters each).');
+    const original = this.editingItem();
+    if (itemName.length < 2) {
+      this.modalError.set('Enter a valid product name (at least 2 characters).');
+      return;
+    }
+    if (original && sku.length < 2) {
+      this.modalError.set('Enter a valid product code (at least 2 characters).');
       return;
     }
 
+    const initialBatchSku = this.formBatch().trim().toUpperCase();
+    const openingQty = Math.max(0, Number(this.formQty()) || 0);
+    const unitCost = Math.max(0, Number(this.formUnitCost()) || 0);
+
+    const batches: StockBatchPayload[] | undefined =
+      !original && initialBatchSku.length >= 2
+        ? [
+            {
+              sku: initialBatchSku,
+              expiryDate: this.formInitialBatchExpiry() || undefined,
+              purchasePrice: unitCost,
+              quantity: openingQty,
+              packSize: this.formInitialBatchPackSize().trim(),
+              supplierName: this.formSupplier().trim(),
+              receivedDate: this.formLastPurchaseDate() || undefined,
+              sourceType: 'manual',
+              notes: this.formNotes().trim(),
+            },
+          ]
+        : undefined;
+
     const payload: StockItemPayload = {
-      sku,
+      ...(sku.length >= 2 ? { sku } : {}),
       itemName,
       itemType: this.formType(),
       category: this.formCategory().trim() || 'General',
       hsnCode: this.formHsn().trim(),
       unit: this.formUnit().trim() || 'kg',
-      currentQty: Math.max(0, Number(this.formQty()) || 0),
+      currentQty: openingQty,
       reorderLevel: Math.max(0, Number(this.formReorder()) || 0),
-      unitCost: Math.max(0, Number(this.formUnitCost()) || 0),
+      expiryAlertDays: Math.min(365, Math.max(1, Number(this.formExpiryAlertDays()) || 30)),
+      unitCost,
       location: this.formLocation().trim() || 'Main Store',
-      batchNumber: this.formBatch().trim(),
+      batchNumber: initialBatchSku,
       supplierName: this.formSupplier().trim(),
       lastPurchaseDate: this.formLastPurchaseDate() || undefined,
       notes: this.formNotes().trim(),
+      ...(batches ? { batches } : {}),
     };
 
     this.saving.set(true);
     this.modalError.set('');
-    const id = this.editingId();
-    const req$ = id ? this.api.updateStock(id, payload) : this.api.createStock(payload);
+    const req$ = original
+      ? this.api.updateStock(original._id, this.changedStockDetails(payload, original))
+      : this.api.createStock(payload);
     req$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -236,12 +368,214 @@ export class StocksComponent implements OnInit {
       .subscribe({
         next: (saved) => {
           this.editorOpen.set(false);
-          this.notice.set(`Stock item ${saved.sku} (${saved.itemName}) saved.`);
+          this.notice.set(`Product ${saved.itemName} saved.`);
           this.loadStocks();
         },
         error: (err: unknown) => this.modalError.set(salesError(err)),
       });
   }
+
+  private changedStockDetails(payload: StockItemPayload, original: StockItemRecord): StockItemUpdatePayload {
+    const fields = <K extends keyof StockItemUpdatePayload>(key: K, previous = original[key]) =>
+      payload[key] === previous ? {} : { [key]: payload[key] };
+    return {
+      ...fields('sku'),
+      ...fields('itemName'),
+      ...fields('itemType'),
+      ...fields('category'),
+      ...fields('hsnCode', original.hsnCode ?? ''),
+      ...fields('unit'),
+      ...fields('reorderLevel'),
+      ...fields('expiryAlertDays', original.expiryAlertDays ?? 30),
+      ...fields('unitCost'),
+      ...fields('location'),
+      ...fields('batchNumber', original.batchNumber ?? ''),
+      ...fields('supplierName', original.supplierName ?? ''),
+      ...fields('notes', original.notes ?? ''),
+      ...fields('lastPurchaseDate', original.lastPurchaseDate?.slice(0, 10)),
+    };
+  }
+
+  // ── Batch Management ───────────────────────────────────────────────────────
+
+  protected openAddBatch(product: StockItemRecord): void {
+    this.batchModalProduct.set(product);
+    this.editingBatch.set(null);
+    this.batchMode.set('create');
+    this.batchSku.set('');
+    this.batchExpiryDate.set('');
+    this.batchPurchasePrice.set(product.unitCost || 0);
+    this.batchQuantity.set(0);
+    this.batchPackSize.set('');
+    this.batchSupplier.set(product.supplierName || '');
+    this.batchNotes.set('');
+    this.modalError.set('');
+  }
+
+  protected openEditBatch(product: StockItemRecord, batch: StockBatchRecord, mode: 'edit' | 'add_qty' = 'edit'): void {
+    this.batchModalProduct.set(product);
+    this.editingBatch.set(batch);
+    this.batchMode.set(mode);
+    this.batchSku.set(batch.sku);
+    this.batchExpiryDate.set(batch.expiryDate ? batch.expiryDate.slice(0, 10) : '');
+    this.batchPurchasePrice.set(batch.purchasePrice);
+    this.batchQuantity.set(mode === 'add_qty' ? 0 : batch.quantity);
+    this.batchPackSize.set(batch.packSize || '');
+    this.batchSupplier.set(batch.supplierName || '');
+    this.batchNotes.set(batch.notes || '');
+    this.modalError.set('');
+  }
+
+  protected saveBatch(): void {
+    const product = this.batchModalProduct();
+    if (!product) return;
+    const mode = this.batchMode();
+    const sku = this.batchSku().trim().toUpperCase();
+    const qty = Number(this.batchQuantity());
+
+    if (mode === 'create' || mode === 'edit') {
+      if (sku.length < 2) {
+        this.modalError.set('Enter a batch-specific SKU (at least 2 characters).');
+        return;
+      }
+      if (Number.isNaN(qty) || qty < 0) {
+        this.modalError.set('Enter a non-negative batch quantity.');
+        return;
+      }
+    } else if (Number.isNaN(qty) || qty <= 0) {
+      this.modalError.set('Enter a positive quantity to add to this batch.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.modalError.set('');
+
+    const existingBatch = this.editingBatch();
+    const req$ =
+      mode === 'create'
+        ? this.api.addStockBatch(product._id, {
+            sku,
+            expiryDate: this.batchExpiryDate() || undefined,
+            purchasePrice: Math.max(0, Number(this.batchPurchasePrice()) || 0),
+            quantity: qty,
+            packSize: this.batchPackSize().trim(),
+            supplierName: this.batchSupplier().trim(),
+            notes: this.batchNotes().trim(),
+          })
+        : mode === 'add_qty' && existingBatch
+          ? this.api.updateStockBatch(product._id, existingBatch._id, {
+              deltaQty: qty,
+              purchasePrice: Math.max(0, Number(this.batchPurchasePrice()) || 0),
+              expiryDate: this.batchExpiryDate() || undefined,
+              notes: this.batchNotes().trim() || undefined,
+            })
+          : existingBatch
+            ? this.api.updateStockBatch(product._id, existingBatch._id, {
+                sku,
+                ...(this.batchExpiryDate() ? { expiryDate: this.batchExpiryDate() } : { clearExpiryDate: true }),
+                purchasePrice: Math.max(0, Number(this.batchPurchasePrice()) || 0),
+                quantity: qty,
+                packSize: this.batchPackSize().trim(),
+                supplierName: this.batchSupplier().trim(),
+                notes: this.batchNotes().trim(),
+              })
+            : null;
+
+    if (!req$) {
+      this.saving.set(false);
+      return;
+    }
+
+    req$
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.batchModalProduct.set(null);
+          this.expandedIds.update((curr) => ({ ...curr, [updated._id]: true }));
+          this.notice.set(
+            mode === 'create'
+              ? `Batch ${sku} added to ${updated.itemName}. Total available: ${updated.currentQty} ${updated.unit}.`
+              : mode === 'add_qty'
+                ? `Added ${qty} ${updated.unit} to batch ${existingBatch?.sku}. Total available: ${updated.currentQty} ${updated.unit}.`
+                : `Batch ${sku} updated under ${updated.itemName}.`,
+          );
+          this.loadStocks();
+        },
+        error: (err: unknown) => this.modalError.set(salesError(err)),
+      });
+  }
+
+  protected confirmDeleteBatch(): void {
+    const target = this.deleteBatchTarget();
+    if (!target) return;
+    this.saving.set(true);
+    this.api
+      .deleteStockBatch(target.product._id, target.batch._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.saving.set(false);
+          this.deleteBatchTarget.set(null);
+        }),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.notice.set(
+            `Removed batch ${target.batch.sku} from ${updated.itemName}. Total available: ${updated.currentQty} ${updated.unit}.`,
+          );
+          this.loadStocks();
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  // ── Independent Product Configuration ──────────────────────────────────────
+
+  protected openConfig(product: StockItemRecord): void {
+    this.configTarget.set(product);
+    this.configMinQty.set(product.reorderLevel ?? 0);
+    this.configExpiryAlertDays.set(product.expiryAlertDays ?? 30);
+    this.modalError.set('');
+  }
+
+  protected saveConfig(): void {
+    const target = this.configTarget();
+    if (!target) return;
+    const minQty = Number(this.configMinQty());
+    const alertDays = Number(this.configExpiryAlertDays());
+    if (Number.isNaN(minQty) || minQty < 0) {
+      this.modalError.set('Minimum quantity threshold must be 0 or greater.');
+      return;
+    }
+    if (Number.isNaN(alertDays) || alertDays < 1 || alertDays > 365) {
+      this.modalError.set('Expiry warning window must be between 1 and 365 days.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.modalError.set('');
+    this.api
+      .updateProductConfig(target._id, { reorderLevel: minQty, expiryAlertDays: Math.round(alertDays) })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.configTarget.set(null);
+          this.notice.set(
+            `Updated alerts configuration for ${updated.itemName}: Min qty ${updated.reorderLevel} ${updated.unit}, expiry warning ${updated.expiryAlertDays} days.`,
+          );
+          this.loadStocks();
+        },
+        error: (err: unknown) => this.modalError.set(salesError(err)),
+      });
+  }
+
+  // ── Quick Stock Adjustment (Legacy / Physical Count) ───────────────────────
 
   protected openAdjust(row: StockItemRecord): void {
     this.adjustTarget.set(row);
@@ -261,20 +595,19 @@ export class StocksComponent implements OnInit {
       this.modalError.set('Enter a non-negative quantity.');
       return;
     }
-    if (this.adjustMode() === 'out' && quantity > target.currentQty) {
-      this.modalError.set(`Cannot deduct ${quantity} ${target.unit}; only ${target.currentQty} available.`);
-      return;
-    }
-
     this.saving.set(true);
     this.modalError.set('');
+    const mode = this.adjustMode();
+    const batchNumber = this.adjustBatch().trim();
+    const supplierName = this.adjustSupplier().trim();
+    const notes = this.adjustNotes().trim();
     this.api
       .adjustStock(target._id, {
-        mode: this.adjustMode(),
+        ...(mode === 'set' ? { mode, expectedCurrentQty: target.currentQty } : { mode }),
         quantity,
-        batchNumber: this.adjustBatch().trim(),
-        supplierName: this.adjustSupplier().trim(),
-        notes: this.adjustNotes().trim(),
+        ...(batchNumber !== (target.batchNumber ?? '') ? { batchNumber } : {}),
+        ...(supplierName !== (target.supplierName ?? '') ? { supplierName } : {}),
+        ...(notes !== (target.notes ?? '') ? { notes } : {}),
       })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
@@ -288,7 +621,10 @@ export class StocksComponent implements OnInit {
           );
           this.loadStocks();
         },
-        error: (err: unknown) => this.modalError.set(salesError(err)),
+        error: (err: unknown) => {
+          this.modalError.set(salesError(err));
+          this.loadStocks();
+        },
       });
   }
 
@@ -307,7 +643,7 @@ export class StocksComponent implements OnInit {
       )
       .subscribe({
         next: () => {
-          this.notice.set(`Stock item ${target.sku} removed.`);
+          this.notice.set(`Product ${target.itemName} removed.`);
           if (this.selected()?._id === target._id) this.selected.set(null);
           this.loadStocks();
         },
@@ -332,39 +668,78 @@ export class StocksComponent implements OnInit {
     return 'pill neutral';
   }
 
+  protected expiryPillClass(status: BatchExpiryStatus): string {
+    if (status === 'expired') return 'pill red';
+    if (status === 'expiring_soon') return 'pill amber';
+    if (status === 'ok') return 'pill green';
+    return 'pill neutral';
+  }
+
+  protected expiryLabel(batch: StockBatchRecord): string {
+    if (batch.expiryStatus === 'no_expiry' || !batch.expiryDate) return 'No expiry';
+    if (batch.expiryStatus === 'expired') {
+      return `Expired (${Math.abs(batch.daysToExpiry ?? 0)}d ago)`;
+    }
+    if (batch.expiryStatus === 'expiring_soon') {
+      return batch.daysToExpiry === 0 ? 'Expires today' : `Expires in ${batch.daysToExpiry}d`;
+    }
+    return `Valid (${batch.daysToExpiry}d left)`;
+  }
+
   protected exportCsv(): void {
     const headers = [
-      'SKU',
-      'Item Name',
+      'Product Name',
+      'Product Code',
       'Type',
       'Category',
-      'HSN',
-      'Current Qty',
+      'Batch SKU',
+      'Pack Size',
+      'Expiry Date',
+      'Purchase Price',
+      'Batch Qty',
       'Unit',
-      'Reorder Level',
-      'Unit Cost',
-      'Stock Value',
-      'Location',
-      'Batch',
-      'Supplier / Source',
+      'Product Total Qty',
+      'Min Threshold',
       'Status',
     ];
-    const rows = this.filtered().map((r) => [
-      r.sku,
-      r.itemName,
-      this.typeLabel(r.itemType),
-      r.category,
-      r.hsnCode || '',
-      r.currentQty,
-      r.unit,
-      r.reorderLevel,
-      r.unitCost,
-      r.stockValue,
-      r.location,
-      r.batchNumber || '',
-      r.supplierName || '',
-      r.status,
-    ]);
+    const rows: (string | number)[][] = [];
+    for (const product of this.filtered()) {
+      if (product.batches && product.batches.length > 0) {
+        for (const batch of product.batches) {
+          rows.push([
+            product.itemName,
+            product.sku,
+            this.typeLabel(product.itemType),
+            product.category,
+            batch.sku,
+            batch.packSize || '',
+            batch.expiryDate ? batch.expiryDate.slice(0, 10) : '',
+            batch.purchasePrice,
+            batch.quantity,
+            product.unit,
+            product.currentQty,
+            product.reorderLevel,
+            product.status,
+          ]);
+        }
+      } else {
+        rows.push([
+          product.itemName,
+          product.sku,
+          this.typeLabel(product.itemType),
+          product.category,
+          product.batchNumber || '',
+          '',
+          '',
+          product.unitCost,
+          product.currentQty,
+          product.unit,
+          product.currentQty,
+          product.reorderLevel,
+          product.status,
+        ]);
+      }
+    }
     downloadCsv(`stocks-${todayIsoDate()}.csv`, headers, rows);
   }
 }

@@ -1,176 +1,234 @@
-<div class="page-header">
-  <div>
-    <h1>Sales Invoices</h1>
-    <p class="subtitle">
-      GST tax invoices with CGST/SGST &amp; IGST calculation, e-Invoice IRN &amp; e-Way bill references, and payment collection.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Sales invoices">
+  <app-page-header
+    title="Sales invoices"
+    description="GST tax invoices with CGST/SGST &amp; IGST calculation, e-Invoice IRN &amp; e-Way bill references, and payment collection."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Invoice</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New sales invoice
+    </button>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Sales Invoices</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Total Billed</div>
-    <div class="stat-value">{{ money(kpis().totalBilled) }}</div>
-    <div class="stat-hint">{{ invoices().length }} invoices</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Collected</div>
-    <div class="stat-value">{{ money(kpis().collected) }}</div>
-    <div class="stat-hint">Received via bank / NEFT / RTGS</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Outstanding Receivables</div>
-    <div class="stat-value">{{ money(kpis().outstanding) }}</div>
-    <div class="stat-hint">Net of payments &amp; credit notes</div>
-  </div>
-  <div class="stat-card negative">
-    <div class="stat-label">Overdue</div>
-    <div class="stat-value">{{ money(kpis().overdue) }}</div>
-    <div class="stat-hint">Past due date</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Sales Invoices</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search invoice #, customer, IRN, e-Way…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No sales invoices found</h3>
-      <p>Create an invoice directly or convert a dispatched delivery challan.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ New Sales Invoice</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Invoice #</th>
-            <th>Customer</th>
-            <th>Invoice Date</th>
-            <th>Due Date</th>
-            <th class="num">Grand Total</th>
-            <th class="num">Balance Due</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (inv of filtered(); track inv._id) {
-            <tr class="clickable-row" (click)="openDetail(inv)">
-              <td>
-                <strong class="mono">{{ inv.invoiceNumber }}</strong>
-                @if (inv.salesOrderNumber) {
-                  <div class="mono muted">{{ inv.salesOrderNumber }}</div>
-                }
-              </td>
-              <td>
-                <div><strong>{{ inv.customerSnapshot.name }}</strong></div>
-                <small class="muted">{{ inv.totals.supplyType === 'intra_state' ? 'CGST+SGST' : 'IGST' }} · {{ inv.placeOfSupply }}</small>
-              </td>
-              <td class="tnum">{{ dateFmt(inv.invoiceDate) }}</td>
-              <td class="tnum">{{ dateFmt(inv.dueDate) }}</td>
-              <td class="num"><strong>{{ money(inv.totals.grandTotal) }}</strong></td>
-              <td class="num">
-                <strong [class.danger-text]="inv.balanceDue > 0">{{ money(inv.balanceDue) }}</strong>
-              </td>
-              <td><span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="openDetail(inv, $event)">View</button>
-                  @if (inv.status !== 'cancelled') {
-                    <button type="button" class="btn sm" (click)="openEdit(inv, $event)">Edit</button>
-                  }
-                  @if (inv.amountPaid === 0 && inv.creditedAmount === 0) {
-                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(inv, $event)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Sales invoices summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Total billed"
+      [value]="money(kpis().totalBilled)"
+      note="{{ invoices().length }} invoices"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Collected"
+      [value]="money(kpis().collected)"
+      note="Received via bank / NEFT / RTGS"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Outstanding receivables"
+      [value]="money(kpis().outstanding)"
+      note="Net of payments &amp; credit notes"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="!"
+      label="Overdue"
+      [value]="money(kpis().overdue)"
+      note="Past due date"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Sales invoices list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search sales invoices"
+          placeholder="Search invoice #, customer, IRN, e-Way…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No sales invoices found"
+        description="Create an invoice directly or convert a dispatched delivery challan."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + New sales invoice
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Sales invoices table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Invoice #</th>
+              <th scope="col">Customer</th>
+              <th scope="col">Invoice date</th>
+              <th scope="col">Due date</th>
+              <th scope="col" class="ds-number">Grand total</th>
+              <th scope="col" class="ds-number">Balance due</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (inv of listSort.sortedRows(); track inv._id) {
+              <tr class="clickable-row" (click)="openDetail(inv)">
+                <td>
+                  <strong class="ds-record-number ds-nowrap">{{ inv.invoiceNumber }}</strong>
+                  @if (inv.salesOrderNumber) {
+                    <div class="mono muted">{{ inv.salesOrderNumber }}</div>
+                  }
+                </td>
+                <td>
+                  <div>
+                    <strong>{{ inv.customerSnapshot.name }}</strong>
+                  </div>
+                  <small class="muted"
+                    >{{ inv.totals.supplyType === 'intra_state' ? 'CGST+SGST' : 'IGST' }} ·
+                    {{ inv.placeOfSupply }}</small
+                  >
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(inv.invoiceDate) }}</td>
+                <td class="ds-nowrap">{{ dateFmt(inv.dueDate) }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(inv.totals.grandTotal) }}</strong>
+                </td>
+                <td class="ds-number">
+                  <strong [class.danger-text]="inv.balanceDue > 0">{{
+                    money(inv.balanceDue)
+                  }}</strong>
+                </td>
+                <td>
+                  <span [class]="pillClass(inv.status)"
+                    ><span>{{ inv.status.split('_').join(' ') }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="inv.invoiceNumber"
+                    [menuId]="'sales-invoices-actions-' + $index"
+                    (view)="openDetail(inv, $event)"
+                  >
+                    <button
+                      type="button"
+                      (click)="rowActions.closeMenu(); openPrint(inv, $event)"
+                    >
+                      Print
+                    </button>
+                    @if (inv.status !== 'cancelled') {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(inv, $event)"
+                      >
+                        Edit
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Create / Edit Sales Invoice Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      #recordEditor="recordEditor"
+      aria-label="Sales invoices editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New GST Sales Invoice' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Sales Invoice' : 'Issue GST Sales Invoice' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Sales Invoice' : 'Issue GST Sales Invoice' }}
+          </h2>
           @if (editingLockedAmounts()) {
-            <p class="muted">Payments or credit notes exist on this invoice — statutory references, due date, and notes can still be updated.</p>
+            <p class="muted">
+              Issued totals are locked. You can update references, due date, and notes.
+            </p>
           }
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
         @if (!editingId() && conversionSource(); as src) {
           <div class="conversion-banner" role="status">
             <div class="conversion-banner-copy">
-              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+              <div
+                class="flow-strip"
+                style="margin-bottom: 4px; padding: 0; border: 0; background: transparent"
+              >
                 <span class="flow-chip">{{ src.sourceLabel }}</span>
                 <span class="flow-arrow" aria-hidden="true">→</span>
                 <span class="flow-chip target">New Sales Invoice</span>
               </div>
-              <p>You are now in <strong>Sales Invoices</strong>. Review the prefilled items and save to create a new invoice.</p>
+              <p>
+                You are now in <strong>Sales Invoices</strong>. Review the prefilled items and save
+                to create a new invoice.
+              </p>
             </div>
             <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
           </div>
@@ -214,11 +272,20 @@
             }
             <label>
               Invoice Date
-              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" [disabled]="editingLockedAmounts()" />
+              <input
+                type="date"
+                [ngModel]="formDate()"
+                (ngModelChange)="formDate.set($event)"
+                [disabled]="editingLockedAmounts()"
+              />
             </label>
             <label>
               Due Date
-              <input type="date" [ngModel]="formDueDate()" (ngModelChange)="formDueDate.set($event)" />
+              <input
+                type="date"
+                [ngModel]="formDueDate()"
+                (ngModelChange)="formDueDate.set($event)"
+              />
             </label>
             <label>
               Place of Supply
@@ -233,11 +300,19 @@
             </label>
             <label>
               Customer PO #
-              <input type="text" [ngModel]="formCustomerPo()" (ngModelChange)="formCustomerPo.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formCustomerPo()"
+                (ngModelChange)="formCustomerPo.set($event)"
+              />
             </label>
             <label>
               e-Way Bill #
-              <input type="text" [ngModel]="formEwayBill()" (ngModelChange)="formEwayBill.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formEwayBill()"
+                (ngModelChange)="formEwayBill.set($event)"
+              />
             </label>
             <label>
               e-Invoice IRN
@@ -252,6 +327,7 @@
 
         @if (!editingLockedAmounts()) {
           <app-line-items-editor
+            [cardLayout]="true"
             [catalog]="catalog()"
             [items]="formItems()"
             [placeOfSupplyCode]="formPlaceCode()"
@@ -266,14 +342,29 @@
         <div class="modal-card-section">
           <label>
             Invoice Notes
-            <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+            <textarea
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              rows="2"
+            ></textarea>
           </label>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveInvoice()">
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <app-editor-total [total]="recordEditor.lines()?.grandTotal()" />
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          [disabled]="saving() || !canSaveInvoice()"
+          type="button"
+          class="btn primary"
+          (click)="saveInvoice()"
+        >
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Issue Sales Invoice' }}
         </button>
       </div>
@@ -284,7 +375,11 @@
 <!-- Blurred Detail Drawer -->
 @if (selected(); as inv) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Sales invoice details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Sales invoice details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -292,7 +387,10 @@
             <h2 class="mono">{{ inv.invoiceNumber }}</h2>
             <span [class]="pillClass(inv.status)">{{ inv.status.replace('_', ' ') }}</span>
           </div>
-          <p class="muted">{{ inv.customerSnapshot.companyName || inv.customerSnapshot.name }} · GSTIN {{ inv.customerSnapshot.gstin || 'Unregistered' }}</p>
+          <p class="muted">
+            {{ inv.customerSnapshot.companyName || inv.customerSnapshot.name }} · GSTIN
+            {{ inv.customerSnapshot.gstin || 'Unregistered' }}
+          </p>
         </div>
         <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
       </div>
@@ -312,7 +410,11 @@
               <small>Linked SO / DC</small>
               <strong class="mono">
                 {{ inv.salesOrderNumber || 'Direct' }}
-                {{ inv.deliveryChallanNumbers.length ? '· ' + inv.deliveryChallanNumbers.join(', ') : '' }}
+                {{
+                  inv.deliveryChallanNumbers.length
+                    ? '· ' + inv.deliveryChallanNumbers.join(', ')
+                    : ''
+                }}
               </strong>
             </div>
             <div class="detail-meta-item">
@@ -344,11 +446,15 @@
               <tbody>
                 @for (item of inv.items; track $index) {
                   <tr>
-                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                    </td>
                     <td class="mono">{{ item.hsnCode }}</td>
                     <td class="num">{{ item.quantity }} {{ item.unit }}</td>
                     <td class="num">{{ money(item.unitPrice) }}</td>
-                    <td class="num"><strong>{{ money(item.lineTotal) }}</strong></td>
+                    <td class="num">
+                      <strong>{{ money(item.lineTotal) }}</strong>
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -361,7 +467,9 @@
               <span class="tnum">{{ money(inv.totals.taxableTotal) }}</span>
             </div>
             <div class="gst-row">
-              <span class="muted">GST ({{ inv.totals.supplyType === 'intra_state' ? 'CGST + SGST' : 'IGST' }})</span>
+              <span class="muted"
+                >GST ({{ inv.totals.supplyType === 'intra_state' ? 'CGST + SGST' : 'IGST' }})</span
+              >
               <span class="tnum">{{ money(inv.totals.taxTotal) }}</span>
             </div>
             <div class="gst-row grand">
@@ -370,7 +478,9 @@
             </div>
             <div class="gst-row">
               <span class="muted">Paid / Credited</span>
-              <span class="tnum">{{ money(inv.amountPaid) }} / {{ money(inv.creditedAmount) }}</span>
+              <span class="tnum"
+                >{{ money(inv.amountPaid) }} / {{ money(inv.creditedAmount) }}</span
+              >
             </div>
             <div class="gst-row">
               <strong>Balance Due</strong>
@@ -381,15 +491,21 @@
 
         @if (payOpen()) {
           <div class="drawer-section">
-            <div class="drawer-section-title">Record Customer Payment</div>
+            <div class="drawer-section-title">Record customer payment</div>
             <div class="form-grid">
               <label>
-                Payment Date
+                Payment date
                 <input type="date" [ngModel]="payDate()" (ngModelChange)="payDate.set($event)" />
               </label>
               <label>
                 Amount (₹)
-                <input type="number" min="1" [max]="inv.balanceDue" [ngModel]="payAmount()" (ngModelChange)="payAmount.set(+$event)" />
+                <input
+                  type="number"
+                  min="1"
+                  [max]="inv.balanceDue"
+                  [ngModel]="payAmount()"
+                  (ngModelChange)="payAmount.set(+$event)"
+                />
               </label>
               <label>
                 Mode
@@ -401,14 +517,22 @@
                 />
               </label>
               <label>
-                UTR / Cheque Reference
+                UTR / cheque reference
                 <input type="text" [ngModel]="payRef()" (ngModelChange)="payRef.set($event)" />
               </label>
             </div>
             <div class="action-row">
-              <button type="button" class="btn sm" (click)="payAmount.set(inv.balanceDue)">Full Balance</button>
-              <button type="button" class="btn sm primary" [disabled]="saving()" (click)="submitPayment(inv)">
-                Save Payment
+              <button type="button" class="btn sm" (click)="payAmount.set(inv.balanceDue)">
+                Full Balance
+              </button>
+              <button
+                *salesScope="'update'"
+                type="button"
+                class="btn sm primary"
+                [disabled]="saving()"
+                (click)="submitPayment(inv)"
+              >
+                Save payment
               </button>
               <button type="button" class="btn sm" (click)="payOpen.set(false)">Cancel</button>
             </div>
@@ -434,7 +558,9 @@
                       <td class="tnum">{{ dateFmt(p.paymentDate) }}</td>
                       <td>{{ p.mode.toUpperCase() }}</td>
                       <td class="mono">{{ p.referenceNumber || '—' }}</td>
-                      <td class="num"><strong>{{ money(p.amount) }}</strong></td>
+                      <td class="num">
+                        <strong>{{ money(p.amount) }}</strong>
+                      </td>
                     </tr>
                   }
                 </tbody>
@@ -445,28 +571,45 @@
       </div>
 
       <div class="pp-drawer-foot">
-        @if (inv.amountPaid === 0 && inv.creditedAmount === 0) {
-          <button type="button" class="btn danger-ghost" (click)="requestDelete(inv)">Delete</button>
-        }
+        <button type="button" class="btn" (click)="openPrint(inv)">Print Invoice</button>
         @if (inv.status !== 'cancelled') {
-          <button type="button" class="btn" (click)="openEdit(inv)">Edit</button>
+          <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(inv)">
+            Edit
+          </button>
         }
         @if (inv.balanceDue > 0 && inv.status !== 'cancelled') {
-          <button type="button" class="btn success" (click)="payOpen.set(true)">Record Payment</button>
+          <button type="button" class="btn success" (click)="payOpen.set(true)">
+            Record payment
+          </button>
         }
         @if (inv.status !== 'cancelled') {
-          <button type="button" class="btn" (click)="requestReturn(inv)">+ Sales Return</button>
-          <button type="button" class="btn primary" (click)="requestCreditNote(inv)">+ Issue Credit Note</button>
+          <button *salesScope="'write'" type="button" class="btn" (click)="requestReturn(inv)">
+            + Sales Return
+          </button>
+          <button
+            *salesScope="'write'"
+            type="button"
+            class="btn primary"
+            (click)="requestCreditNote(inv)"
+          >
+            + Issue credit note
+          </button>
         }
       </div>
     </aside>
   </div>
 }
 
+<app-sales-invoice-print [invoice]="printTarget()" (closed)="printTarget.set(null)" />
+
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Sales Invoice ' + (deleteTarget()?.invoiceNumber || '')"
-  [message]="'Remove sales invoice ' + (deleteTarget()?.invoiceNumber || '') + '? Invoices with recorded payments or linked returns/credit notes cannot be deleted.'"
+  [message]="
+    'Remove sales invoice ' +
+    (deleteTarget()?.invoiceNumber || '') +
+    '? Invoices with recorded payments or linked returns/credit notes cannot be deleted.'
+  "
   confirmLabel="Delete Invoice"
   [busy]="saving()"
   (confirmed)="confirmDelete()"

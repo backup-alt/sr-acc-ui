@@ -1,4 +1,12 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
@@ -28,6 +36,7 @@ interface ChallanLineForm {
   discountPercent: number;
   gstRate: number;
 }
+import { alphabetical, dateSorts, earliestUpcoming } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-delivery-challans',
@@ -53,7 +62,10 @@ export class DeliveryChallansComponent implements OnInit {
   ];
   protected readonly orderOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Standalone Dispatch / Sample' },
-    ...this.orders().map((so) => ({ value: so._id, label: `${so.orderNumber} — ${so.customerSnapshot.name}` })),
+    ...this.orders().map((so) => ({
+      value: so._id,
+      label: `${so.orderNumber} — ${so.customerSnapshot.name}`,
+    })),
   ]);
   protected readonly customerOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Select customer…' },
@@ -76,6 +88,11 @@ export class DeliveryChallansComponent implements OnInit {
 
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<DeliveryChallanRecord>(
+    (row) => row.challanDate,
+    earliestUpcoming<DeliveryChallanRecord>('Delivery soon', (row) => row.expectedDeliveryDate),
+    alphabetical<DeliveryChallanRecord>('Customer A–Z', (row) => row.customerSnapshot.name),
+  );
   protected readonly selected = signal<DeliveryChallanRecord | null>(null);
   protected readonly deleteTarget = signal<DeliveryChallanRecord | null>(null);
   protected readonly invoiceTarget = signal<DeliveryChallanRecord | null>(null);
@@ -152,7 +169,9 @@ export class DeliveryChallansComponent implements OnInit {
       inTransit: rows.filter((r) => r.status === 'dispatched' || r.status === 'in_transit').length,
       delivered: rows.filter((r) => r.status === 'delivered').length,
       pendingBilling: rows.filter(
-        (r) => r.challanType === 'supply' && ['dispatched', 'in_transit', 'delivered'].includes(r.status),
+        (r) =>
+          r.challanType === 'supply' &&
+          ['dispatched', 'in_transit', 'delivered'].includes(r.status),
       ).length,
     };
   });
@@ -237,25 +256,7 @@ export class DeliveryChallansComponent implements OnInit {
       });
     } else {
       this.conversionSource.set(null);
-      const cust = this.customers()[0];
-      const cat = this.catalog()[0];
-      this.formCustomerId.set(cust?._id ?? '');
-      this.formAddress.set('');
-      this.formItems.set([
-        {
-          catalogItemId: cat?._id,
-          sku: cat?.sku ?? '',
-          itemName: cat?.name ?? '',
-          hsnCode: cat?.hsnCode ?? '39073010',
-          unit: cat?.unit ?? 'kg',
-          batchNumber: '',
-          packingDetails: '200kg Steel Drums',
-          dispatchedQty: 1000,
-          unitPrice: cat?.defaultPrice ?? 0,
-          discountPercent: 0,
-          gstRate: cat?.gstRate ?? 18,
-        },
-      ]);
+      this.resetSourceFields();
     }
     this.editorOpen.set(true);
   }
@@ -289,11 +290,14 @@ export class DeliveryChallansComponent implements OnInit {
   protected onOrderPicked(orderId: string): void {
     this.formSalesOrderId.set(orderId);
     const so = this.orders().find((o) => o._id === orderId);
-    if (!so) return;
+    if (!so) {
+      this.resetSourceFields();
+      return;
+    }
     this.formCustomerId.set(so.customerId);
     this.formAddress.set(so.customerSnapshot.shippingAddressText);
     this.formItems.set(
-      so.items.map((item) => ({
+      so.items.filter((item) => item.quantity - (item.dispatchedQty ?? 0) >= 0.001).map((item) => ({
         catalogItemId: item.catalogItemId,
         sku: item.sku,
         itemName: item.itemName,
@@ -301,7 +305,7 @@ export class DeliveryChallansComponent implements OnInit {
         unit: item.unit,
         batchNumber: '',
         packingDetails: '',
-        dispatchedQty: Math.max(1, item.quantity - (item.dispatchedQty ?? 0)),
+        dispatchedQty: item.quantity - (item.dispatchedQty ?? 0),
         unitPrice: item.unitPrice,
         discountPercent: item.discountPercent,
         gstRate: item.gstRate,
@@ -331,33 +335,30 @@ export class DeliveryChallansComponent implements OnInit {
   }
 
   protected addItem(): void {
-    const cat = this.catalog()[0];
     this.formItems.update((list) => [
       ...list,
       {
-        catalogItemId: cat?._id,
-        sku: cat?.sku ?? '',
-        itemName: cat?.name ?? '',
-        hsnCode: cat?.hsnCode ?? '39073010',
-        unit: cat?.unit ?? 'kg',
+        sku: '',
+        itemName: '',
+        hsnCode: '',
+        unit: '',
         batchNumber: '',
         packingDetails: '',
-        dispatchedQty: 200,
-        unitPrice: cat?.defaultPrice ?? 0,
+        dispatchedQty: 0,
+        unitPrice: 0,
         discountPercent: 0,
-        gstRate: cat?.gstRate ?? 18,
+        gstRate: 0,
       },
     ]);
   }
 
   protected removeItem(idx: number): void {
-    if (this.formItems().length <= 1) return;
     this.formItems.update((list) => list.filter((_, i) => i !== idx));
   }
 
   protected saveChallan(): void {
     if (this.saving()) return;
-    if (!this.formCustomerId() || this.formItems().length === 0) {
+    if (!this.canSaveChallan()) {
       this.error.set('Select a customer and include at least one dispatch item.');
       return;
     }
@@ -439,7 +440,9 @@ export class DeliveryChallansComponent implements OnInit {
       )
       .subscribe({
         next: (updated) => {
-          this.notice.set(`Delivery Challan ${updated.challanNumber} marked as ${updated.status.replace('_', ' ')}.`);
+          this.notice.set(
+            `Delivery Challan ${updated.challanNumber} marked as ${updated.status.replace('_', ' ')}.`,
+          );
           this.loadAll();
         },
         error: (err: unknown) => this.error.set(salesError(err)),
@@ -491,7 +494,17 @@ export class DeliveryChallansComponent implements OnInit {
   protected exportCsv(): void {
     downloadCsv(
       `delivery-challans-${todayIsoDate()}.csv`,
-      ['Challan #', 'Type', 'Customer', 'Sales Order #', 'Date', 'Transporter', 'Vehicle', 'e-Way Bill', 'Status'],
+      [
+        'Challan #',
+        'Type',
+        'Customer',
+        'Sales Order #',
+        'Date',
+        'Transporter',
+        'Vehicle',
+        'e-Way Bill',
+        'Status',
+      ],
       this.filtered().map((dc) => [
         dc.challanNumber,
         dc.challanType,
@@ -519,5 +532,25 @@ export class DeliveryChallansComponent implements OnInit {
       default:
         return 'pill';
     }
+  }
+
+  private resetSourceFields(): void {
+    this.formCustomerId.set('');
+    this.formAddress.set('');
+    this.formItems.set([]);
+  }
+
+  protected setQuantity(index: number, value: number | null): void {
+    this.formItems.update((items) => items.map((item, i) =>
+      i === index ? { ...item, dispatchedQty: value ?? 0 } : item,
+    ));
+  }
+
+  protected canSaveChallan(): boolean {
+    const items = this.formItems();
+    const completeItems = items.length > 0 && items.every((item) =>
+      !!item.itemName.trim() && Number.isFinite(item.dispatchedQty) && item.dispatchedQty >= 0.001,
+    );
+    return !!this.formCustomerId() && (this.editingId() !== null || completeItems);
   }
 }

@@ -1,0 +1,103 @@
+@use 'sass:list';
+
+$sidebar-breakpoint: 1024px;
+$compact-breakpoint: 680px;
+
+$document-column-widths: 12.1%, 13.2%, 20.8%, 10.3%, 10.3%, 11.4%, 10.7%, 11.2%;
+
+@function document-column-width($index) {
+  @return list.nth($document-column-widths, $index);
+}
+
+@mixin tokens {
+  :root {
+    --font: 'Inter', system-ui, 'Segoe UI', Arial, sans-serif;
+    --bg: #f5f7fb;
+    --background: var(--bg);
+    --surface: #ffffff;
+    --surface-2: #eef2f7;
+    --ink: #0f172a;
+    --ink-soft: #334155;
+    --nav-ink: #43516a;
+    --muted: #64748b;
+    --muted-contrast: #5e6e85;
+    --border: #e8ecf3;
+    --border-strong: #cfd7e6;
+    --accent: #1b2a6b;
+    --accent-hover: #121d4d;
+    --accent-end: #27408f;
+    --accent-tint: #eef1fb;
+    --accent-soft: var(--accent-tint);
+    --accent-ink: var(--accent);
+    --accent-on: #cbd5fa;
+    --accent-chip: #40558d;
+    --avatar-bg: #dce3f9;
+    --ok: #15803d;
+    --ok-bg: #dcfce7;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --danger: #b91c1c;
+    --danger-bg: #fee2e2;
+    --info: #1d4ed8;
+    --info-bg: #dbeafe;
+    --approved: #663399;
+    --approved-bg: #f1e7fb;
+    --table-head: #fafbfd;
+    --row-hover: #f8faff;
+    --input-bg: #f7f9fc;
+    --scrim: rgb(15 23 42 / 40%);
+    --shadow-button: 0 2px 3px rgb(18 29 77 / 24%);
+    --shadow-popover: 0 12px 30px rgb(15 23 42 / 12%);
+    --space-half: 2px;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-7: 28px;
+    --space-8: 32px;
+    --control-inset: 9px;
+    --control-inset-inline: 10px;
+    --font-xs: 11px;
+    --font-sm: 12px;
+    --font-body: 14px;
+    --font-title: 26px;
+    --font-stat: 28px;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+    --line-tight: 1.2;
+    --line-table: 1.35;
+    --line-normal: 1.5;
+    --radius-card: 14px;
+    --radius-control: 9px;
+    --radius-nav: 8px;
+    --radius-menu: 10px;
+    --radius-pill: 999px;
+    --focus-width: 2px;
+    --sidebar-width: 248px;
+    --sidebar-collapsed: 80px;
+    --sidebar-breakpoint: #{$sidebar-breakpoint};
+    --topbar-height: 60px;
+    --workspace-padding: clamp(16px, 2vw, var(--space-7));
+    --search-width: 280px;
+    --list-search-width: 352px;
+    --list-search-height: 40px;
+    --description-width: 620px;
+    --menu-width: 128px;
+    --account-width: 290px;
+    --control-height: 36px;
+    --small-control-height: 30px;
+    --brand-size: 42px;
+    --avatar-size: 32px;
+    --icon-size: 16px;
+    --dot-size: 6px;
+    --table-min-width: 1080px;
+    --stat-grid: 1.5fr 1fr 1fr;
+    --table-max-height: max(360px, 65dvh);
+    --z-topbar: 25;
+    --z-scrim: 40;
+    --z-sidebar: 45;
+  }
+}

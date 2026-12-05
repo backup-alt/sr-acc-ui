@@ -1,5 +1,13 @@
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
@@ -16,6 +24,7 @@ import {
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-sales-orders',
@@ -55,6 +64,11 @@ export class SalesOrdersComponent implements OnInit {
 
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<SalesOrderRecord>(
+    (row) => row.orderDate,
+    highestFirst<SalesOrderRecord>('Highest total', (row) => row.totals.grandTotal),
+    earliestUpcoming<SalesOrderRecord>('Delivery soon', (row) => row.expectedDeliveryDate),
+  );
   protected readonly selected = signal<SalesOrderRecord | null>(null);
   protected readonly deleteTarget = signal<SalesOrderRecord | null>(null);
   protected readonly pendingAction = signal<{
@@ -75,6 +89,7 @@ export class SalesOrdersComponent implements OnInit {
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
   protected readonly editingNumber = signal('');
+  protected readonly editingFulfilledOrder = signal(false);
   protected readonly formCustomerId = signal('');
   protected readonly formCustomerPo = signal('');
   protected readonly formOrderDate = signal(todayIsoDate());
@@ -181,6 +196,8 @@ export class SalesOrdersComponent implements OnInit {
   }
 
   protected openCreate(): void {
+    this.error.set('');
+    this.editingFulfilledOrder.set(false);
     this.editingId.set(null);
     this.editingNumber.set('');
     this.formCustomerId.set('');
@@ -199,6 +216,10 @@ export class SalesOrdersComponent implements OnInit {
 
   protected openEdit(o: SalesOrderRecord, event?: Event): void {
     event?.stopPropagation();
+    this.error.set('');
+    this.editingFulfilledOrder.set(o.items.some(
+      ({ producedQty, dispatchedQty, invoicedQty }) => producedQty > 0 || dispatchedQty > 0 || invoicedQty > 0,
+    ));
     this.editingId.set(o._id);
     this.editingNumber.set(o.orderNumber);
     this.formCustomerId.set(o.customerId);
@@ -238,7 +259,7 @@ export class SalesOrdersComponent implements OnInit {
   }
 
   protected canSaveOrder(): boolean {
-    return !!this.formCustomerId() && hasCompleteBillingLines(this.formItems());
+    return this.editingFulfilledOrder() || (!!this.formCustomerId() && hasCompleteBillingLines(this.formItems()));
   }
 
   protected saveOrder(): void {
@@ -251,16 +272,17 @@ export class SalesOrdersComponent implements OnInit {
     this.saving.set(true);
     this.error.set('');
     const editId = this.editingId();
+    const locked = this.editingFulfilledOrder();
     const payload = {
-      customerId: this.formCustomerId(),
+      customerId: locked ? undefined : this.formCustomerId(),
       customerPoNumber: this.formCustomerPo().trim(),
       orderDate: this.formOrderDate(),
       expectedDeliveryDate: this.formExpectedDate() || undefined,
-      placeOfSupplyCode: this.formPlaceCode(),
+      placeOfSupplyCode: locked ? undefined : this.formPlaceCode(),
       priority: this.formPriority(),
-      items: this.formItems(),
-      freightCharges: this.formFreight(),
-      packingCharges: this.formPacking(),
+      items: locked ? undefined : this.formItems(),
+      freightCharges: locked ? undefined : this.formFreight(),
+      packingCharges: locked ? undefined : this.formPacking(),
       deliveryTerms: this.formDeliveryTerms(),
       notes: this.formNotes(),
     };
@@ -301,10 +323,13 @@ export class SalesOrdersComponent implements OnInit {
       )
       .subscribe({
         next: (updated) => {
-          this.notice.set(`Order ${updated.orderNumber} updated to ${updated.status.replace('_', ' ')}.`);
+          this.notice.set(
+            `Order ${updated.orderNumber} updated to ${updated.status.replace('_', ' ')}.`,
+          );
           this.loadAll();
         },
-        error: (err: unknown) => this.statusError.set({ orderId: order._id, message: salesError(err) }),
+        error: (err: unknown) =>
+          this.statusError.set({ orderId: order._id, message: salesError(err) }),
       });
   }
 

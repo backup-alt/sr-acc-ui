@@ -14,6 +14,7 @@ import type {
 } from '../interface/sales';
 import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
 import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
+import { handleStockBatchDemoRoute } from './demo-stock-batches.routes';
 import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
 
 const db = createDemoDatabase();
@@ -818,6 +819,15 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     db.creditNotes = db.creditNotes.filter((x) => x._id !== id);
     return ok({ deleted: true });
   }
+
+  const stockBatches = handleStockBatchDemoRoute(path, method, body, db, {
+    ok,
+    fail,
+    nextId,
+    nextCode,
+    actorName: () => readSession()?.name ?? 'Administrator',
+  });
+  if (stockBatches) return stockBatches;
 
   const purchaseOrStocks = handlePurchaseAndStocksDemoRoute(path, method, body, db, {
     ok,

@@ -44,3 +44,200 @@
     margin-left: 0;
   }
 }
+
+.line-items-cards {
+  margin-top: 0;
+  border-radius: var(--radius-menu);
+  overflow: visible;
+  background: var(--surface);
+
+  .line-items-header {
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-menu) var(--radius-menu) 0 0;
+    background: var(--surface);
+
+    > div {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+    }
+  }
+
+  .ml-pill {
+    margin: 0;
+  }
+
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .line-items-table {
+    display: block;
+    min-width: 0;
+
+    thead {
+      display: none;
+    }
+
+    tbody {
+      display: grid;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4) 0;
+    }
+
+    tr {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-areas:
+        'product product product product'
+        'qty unit rate total'
+        'hsn discount gst remove';
+      gap: var(--space-3);
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-nav);
+      background: var(--input-bg);
+    }
+
+    td {
+      min-width: 0;
+      padding: 0;
+    }
+
+    label {
+      margin-bottom: var(--space-1);
+      font-size: var(--font-sm);
+    }
+
+    input {
+      min-width: 0;
+      min-height: var(--control-height);
+    }
+  }
+
+  .item-heading {
+    margin-bottom: var(--space-2);
+    color: var(--muted);
+    font-weight: var(--weight-semibold);
+  }
+
+  .item-name-input {
+    margin: 0;
+  }
+
+  .item-product {
+    grid-area: product;
+  }
+  .item-product app-select {
+    margin-bottom: var(--space-2);
+  }
+  .item-quantity {
+    grid-area: qty;
+  }
+  .item-unit {
+    grid-area: unit;
+  }
+  .item-rate {
+    grid-area: rate;
+  }
+  .item-hsn {
+    grid-area: hsn;
+  }
+  .item-discount {
+    grid-area: discount;
+  }
+  .item-gst {
+    grid-area: gst;
+  }
+  .item-total {
+    grid-area: total;
+    align-self: center;
+    display: grid;
+    gap: var(--space-1);
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    span {
+      color: var(--muted-contrast);
+      font-size: var(--font-sm);
+    }
+  }
+
+  .item-remove {
+    grid-area: remove;
+    align-self: end;
+    justify-self: end;
+  }
+
+  .item-add {
+    display: none;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  @media (width >= 800px) {
+    .item-product {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--space-3);
+      align-items: end;
+    }
+
+    .item-heading {
+      grid-area: 1 / 1;
+      margin-bottom: var(--space-1);
+    }
+
+    .item-product app-select {
+      grid-area: 2 / 1;
+      margin-bottom: 0;
+    }
+  }
+
+  .editor-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface);
+    border-radius: 0 0 var(--radius-menu) var(--radius-menu);
+
+    h3 {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .charges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .summary-box {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  @media (width <= 680px) {
+    .item-add-desktop {
+      display: none;
+    }
+    .item-add {
+      display: block;
+    }
+
+    .line-items-table tr {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas:
+        'product product'
+        'qty unit'
+        'rate total'
+        'hsn discount'
+        'gst remove';
+    }
+
+    .editor-footer {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

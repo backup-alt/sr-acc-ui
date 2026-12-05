@@ -4,7 +4,16 @@ import { requireSession } from './guards/session.guard';
 
 @Component({
   standalone: true,
-  template: '<main><h1>Access denied</h1><p>Your role does not have access to this page. Contact your administrator.</p></main>',
+  template: `
+    <main class="access-page">
+      <section class="panel access-card">
+        <h1>Access denied</h1>
+        <p class="muted">
+          Your role does not have access to this page. Contact your administrator.
+        </p>
+      </section>
+    </main>
+  `,
 })
 class AccessDeniedComponent {}
 
@@ -25,11 +34,13 @@ const routes: Routes = [
     path: 'purchase',
     canActivate: [requireSession],
     data: { scope: 'purchase:read' },
-    loadChildren: () => import('./components/purchase/purchase.module').then((m) => m.PurchaseModule),
+    loadChildren: () =>
+      import('./components/purchase/purchase.module').then((m) => m.PurchaseModule),
   },
   {
     path: 'others',
     canActivate: [requireSession],
+    data: { scope: 'sales:read' },
     loadChildren: () => import('./components/others/others.module').then((m) => m.OthersModule),
   },
   { path: '', redirectTo: 'sales/quotations', pathMatch: 'full' },

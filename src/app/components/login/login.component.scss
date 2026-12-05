@@ -3,7 +3,7 @@
   display: grid;
   place-content: center;
   padding: 24px;
-  background: radial-gradient(ellipse at top, #cde4df, transparent 62%), var(--background);
+  background: var(--bg);
 }
 .login-brand {
   display: flex;
@@ -22,10 +22,21 @@
 }
 .sign-in {
   width: min(420px, calc(100vw - 48px));
-  padding: clamp(22px, 6vw, 36px);
+  padding: clamp(var(--space-5), 6vw, var(--space-8));
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-popover);
 }
 form {
   display: grid;
   gap: 16px;
   margin-top: 24px;
+}
+
+.sign-in h1 {
+  margin-bottom: var(--space-2);
+  font-size: var(--font-title);
+}
+
+.sign-in .primary {
+  box-shadow: var(--shadow-button);
 }

@@ -1,153 +1,387 @@
-<div class="page-header">
-  <div>
-    <h1>Stocks Inventory</h1>
-    <p class="subtitle">
-      Current warehouse stock across raw materials, finished resins, steel drums, and consumables with reorder alerts.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-page">
+  <app-page-header
+    title="Stocks inventory"
+    subtitle="Stock → Products → Batches management with batch-specific SKUs, expiry monitoring, and product minimum-quantity alerts."
+  >
+    <button
+      *salesScope="'write'"
+      type="button"
+      class="btn"
+      [disabled]="seeding()"
+      (click)="loadProductMaster()"
+    >
+      {{ seeding() ? 'Loading…' : 'Load SR Resins Products' }}
+    </button>
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
     <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
-      + Add Stock Item
+      + Add Product
     </button>
-  </div>
-</div>
+  </app-page-header>
 
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
 
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Tracked Stock SKUs</div>
-    <div class="stat-value">{{ kpis().total }}</div>
-    <div class="stat-hint">{{ kpis().rawCount }} raw · {{ kpis().finishedCount }} finished</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Total Stock Value</div>
-    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
-    <div class="stat-hint">Valued at unit cost</div>
-  </div>
-  <div class="stat-card negative">
-    <div class="stat-label">Low / Out of Stock Alerts</div>
-    <div class="stat-value">{{ kpis().alertCount }}</div>
-    <div class="stat-hint">At or below reorder threshold</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of filterTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="filterTab() === tab.key"
-          (click)="filterTab.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
-        </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search SKU, item, supplier, batch, location…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
+  <section class="ds-stats" aria-label="Stocks summary">
+    <app-stat-card
+      tone="primary"
+      icon="▤"
+      label="Tracked products &amp; batches"
+      [value]="kpis().total"
+      [note]="kpis().totalBatches + ' active batches across products'"
     />
-  </div>
+    <app-stat-card
+      tone="success"
+      icon="₹"
+      label="Total stock value"
+      [value]="money(kpis().totalValue)"
+      note="Summed from batch purchase prices"
+    />
+    <app-stat-card
+      class="clickable-card"
+      tone="warning"
+      icon="!"
+      label="Low / Out of stock alerts"
+      [value]="kpis().alertCount"
+      note="Products at or below min threshold"
+      (click)="filterTab.set('alerts')"
+    />
+    <app-stat-card
+      class="clickable-card"
+      tone="warning"
+      icon="⏱"
+      label="Batch expiry alerts"
+      [value]="kpis().expiryCount"
+      note="Expired or approaching expiry"
+      (click)="filterTab.set('expiring')"
+    />
+  </section>
 
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No stock items match the filter</h3>
-      <p>Add raw materials, packaging drums, or finished resin stock items to track current warehouse balances.</p>
-      <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
-        + Add Stock Item
-      </button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>SKU</th>
-            <th>Item &amp; Category</th>
-            <th>Type</th>
-            <th>Supplier / Source</th>
-            <th>Location &amp; Batch</th>
-            <th class="num">On Hand</th>
-            <th class="num">Stock Value</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (item of filtered(); track item._id) {
-            <tr class="clickable-row" (click)="selected.set(item)">
-              <td class="mono">{{ item.sku }}</td>
-              <td>
-                <strong>{{ item.itemName }}</strong>
-                <div class="muted">{{ item.category }} · HSN {{ item.hsnCode || '—' }}</div>
-              </td>
-              <td>{{ typeLabel(item.itemType) }}</td>
-              <td>
-                <span>{{ item.supplierName || '—' }}</span>
-                <div class="muted">{{ item.lastPurchaseDate ? dateFmt(item.lastPurchaseDate) : '' }}</div>
-              </td>
-              <td>
-                <div>{{ item.location }}</div>
-                <div class="muted mono">{{ item.batchNumber || '—' }}</div>
-              </td>
-              <td class="num tnum">
-                <strong>{{ item.currentQty }} {{ item.unit }}</strong>
-                <div class="muted">Min {{ item.reorderLevel }} {{ item.unit }}</div>
-              </td>
-              <td class="num tnum">{{ money(item.stockValue) }}</td>
-              <td><span [class]="pillClass(item.status)">{{ item.status.replace('_', ' ') }}</span></td>
-              <td class="num" (click)="$event.stopPropagation()">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(item)">View</button>
-                  <button *salesScope="'update'" type="button" class="btn sm primary" (click)="openAdjust(item)">
-                    Adjust
-                  </button>
-                  <button *salesScope="'update'" type="button" class="btn sm" (click)="openEdit(item)">
-                    Edit
-                  </button>
-                  <button *salesScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(item)">
-                    Delete
-                  </button>
+@if (lowStockAlerts().length > 0 || expiryAlerts().length > 0) {
+  <section class="alerts-grid" aria-label="Stock alerts dashboard">
+    @if (lowStockAlerts().length > 0) {
+      <div class="card alert-panel low-stock-panel">
+        <div class="alert-panel-head">
+          <strong>Low-Stock Warnings ({{ lowStockAlerts().length }})</strong>
+          <button type="button" class="btn sm" (click)="filterTab.set('alerts')">Filter Table</button>
+        </div>
+        <div class="alert-list">
+          @for (prod of lowStockAlerts().slice(0, 6); track prod._id) {
+            <div class="alert-row">
+              <div>
+                <strong>{{ prod.itemName }}</strong>
+                <div class="muted tnum">
+                  Available: {{ prod.currentQty }} {{ prod.unit }} · Min Threshold: {{ prod.reorderLevel }} {{ prod.unit }}
                 </div>
-              </td>
+              </div>
+              <div class="alert-row-actions">
+                <span [class]="pillClass(prod.status)">{{ prod.status.replace('_', ' ') }}</span>
+                <button *salesScope="'write'" type="button" class="btn sm" (click)="openAddBatch(prod)">+ Batch</button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    @if (expiryAlerts().length > 0) {
+      <div class="card alert-panel expiry-panel">
+        <div class="alert-panel-head">
+          <strong>Batch Expiry Warnings ({{ expiryAlerts().length }})</strong>
+          <button type="button" class="btn sm" (click)="filterTab.set('expiring')">Filter Table</button>
+        </div>
+        <div class="alert-list">
+          @for (entry of expiryAlerts().slice(0, 6); track entry.batch._id) {
+            <div class="alert-row">
+              <div>
+                <strong>{{ entry.product.itemName }}</strong>
+                <div class="muted mono">
+                  Batch {{ entry.batch.sku }} · {{ entry.batch.quantity }} {{ entry.product.unit }} ·
+                  Exp {{ entry.batch.expiryDate ? dateFmt(entry.batch.expiryDate) : '—' }}
+                </div>
+              </div>
+              <span [class]="expiryPillClass(entry.batch.expiryStatus)">{{ expiryLabel(entry.batch) }}</span>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </section>
+}
+
+  <section class="ds-table-card" aria-label="Stocks inventory list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="filterTabs()"
+        [selected]="filterTab()"
+        (selectedChange)="filterTab.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search stock products"
+          placeholder="Search product, batch SKU, category, pack size, location…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No stock products match the filter"
+        description="Create a new product with batches or load the SR Resins product master list."
+      >
+        <button *salesScope="'write'" type="button" class="btn" (click)="loadProductMaster()">
+          Load SR Resins Products
+        </button>
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + Add Product
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Stocks inventory table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Product &amp; Category</th>
+              <th scope="col">Type</th>
+              <th scope="col">Batches &amp; Expiry</th>
+              <th scope="col">Location</th>
+              <th scope="col" class="ds-number">Total Available</th>
+              <th scope="col" class="ds-number">Stock Value</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
             </tr>
+          </thead>
+          <tbody>
+            @for (item of listSort.sortedRows(); track item._id) {
+              <tr class="clickable-row" (click)="selected.set(item)">
+                <td>
+                  <div class="product-title-row">
+                    <button
+                      type="button"
+                      class="expand-btn"
+                      [attr.aria-expanded]="isExpanded(item._id)"
+                      [attr.aria-label]="'Toggle batches for ' + item.itemName"
+                      (click)="$event.stopPropagation(); toggleExpanded(item._id)"
+                    >
+                      {{ isExpanded(item._id) ? '▾' : '▸' }}
+                    </button>
+                    <div>
+                      <strong>{{ item.itemName }}</strong>
+                      <div class="muted">
+                        {{ item.category }} · HSN {{ item.hsnCode || '—' }} ·
+                        <span class="mono">{{ item.sku }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td>{{ typeLabel(item.itemType) }}</td>
+                <td>
+                  <div>
+                    <strong
+                      >{{ item.batches?.length || 0 }} batch{{
+                        (item.batches?.length || 0) === 1 ? '' : 'es'
+                      }}</strong
+                    >
+                  </div>
+                  <div class="batch-alert-chips">
+                    @if ((item.expiredBatchCount || 0) > 0) {
+                      <span class="pill red">{{ item.expiredBatchCount }} expired</span>
+                    }
+                    @if ((item.expiringSoonBatchCount || 0) > 0) {
+                      <span class="pill amber">{{ item.expiringSoonBatchCount }} expiring</span>
+                    }
+                    @if (
+                      (item.expiredBatchCount || 0) === 0 &&
+                      (item.expiringSoonBatchCount || 0) === 0 &&
+                      (item.batches?.length || 0) > 0
+                    ) {
+                      <span class="muted">All valid</span>
+                    }
+                  </div>
+                </td>
+                <td>{{ item.location }}</td>
+                <td class="ds-number">
+                  <strong>{{ item.currentQty }} {{ item.unit }}</strong>
+                  <div class="muted">Min {{ item.reorderLevel }} {{ item.unit }}</div>
+                </td>
+                <td class="ds-number">{{ money(item.stockValue) }}</td>
+                <td>
+                  <span [class]="pillClass(item.status)"
+                    ><span>{{ item.status.split('_').join(' ') }}</span></span
+                  >
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="item.itemName"
+                    [menuId]="'stocks-actions-' + $index"
+                    viewLabel="View"
+                    (view)="selected.set(item)"
+                  >
+                    <button
+                      type="button"
+                      (click)="rowActions.closeMenu(); toggleExpanded(item._id)"
+                    >
+                      {{ isExpanded(item._id) ? 'Hide Batches' : 'Show Batches' }}
+                    </button>
+                    <button
+                      *salesScope="'write'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openAddBatch(item)"
+                    >
+                      + Batch
+                    </button>
+                    <button
+                      *salesScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openConfig(item)"
+                    >
+                      Config
+                    </button>
+                    <button
+                      *salesScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openAdjust(item)"
+                    >
+                      Adjust
+                    </button>
+                    <button
+                      *salesScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(item)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      *salesScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); deleteTarget.set(item)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+
+            @if (isExpanded(item._id)) {
+              <tr class="batch-subrow">
+                <td colspan="8">
+                  <div class="batch-subtable-wrap">
+                    <div class="batch-subtable-head">
+                      <span>
+                        <strong>{{ item.itemName }}</strong> → Batches ({{ item.batches?.length || 0 }})
+                      </span>
+                      <button *salesScope="'write'" type="button" class="btn sm primary" (click)="openAddBatch(item)">
+                        + Add New Batch
+                      </button>
+                    </div>
+
+                    @if (!item.batches || item.batches.length === 0) {
+                      <p class="muted" style="margin: 8px 0 0;">
+                        No batches recorded for this product yet. Add a batch to track batch SKU, expiry date, purchase price, and quantity.
+                      </p>
+                    } @else {
+                      <table class="nested-batch-table">
+                        <thead>
+                          <tr>
+                            <th>Batch SKU</th>
+                            <th>Pack / Source</th>
+                            <th>Expiry Date</th>
+                            <th>Expiry Status</th>
+                            <th class="num">Purchase Price</th>
+                            <th class="num">Available Qty</th>
+                            <th class="num">Batch Value</th>
+                            <th class="num">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (batch of item.batches; track batch._id) {
+                            <tr>
+                              <td class="mono"><strong>{{ batch.sku }}</strong></td>
+                              <td>
+                                <div>{{ batch.packSize || '—' }}</div>
+                                @if (batch.sourceNumber) {
+                                  <div class="muted">{{ batch.sourceNumber }}</div>
+                                }
+                              </td>
+                              <td class="tnum">{{ batch.expiryDate ? dateFmt(batch.expiryDate) : '—' }}</td>
+                              <td>
+                                <span [class]="expiryPillClass(batch.expiryStatus)">{{ expiryLabel(batch) }}</span>
+                              </td>
+                              <td class="num tnum">{{ money(batch.purchasePrice) }}</td>
+                              <td class="num tnum"><strong>{{ batch.quantity }} {{ item.unit }}</strong></td>
+                              <td class="num tnum">{{ money(batch.batchValue) }}</td>
+                              <td class="num">
+                                <div class="table-actions">
+                                  <button
+                                    *salesScope="'update'"
+                                    type="button"
+                                    class="btn sm"
+                                    (click)="openEditBatch(item, batch, 'add_qty')"
+                                  >
+                                    + Qty
+                                  </button>
+                                  <button
+                                    *salesScope="'update'"
+                                    type="button"
+                                    class="btn sm"
+                                    (click)="openEditBatch(item, batch, 'edit')"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    *salesScope="'delete'"
+                                    type="button"
+                                    class="btn sm danger-ghost"
+                                    (click)="deleteBatchTarget.set({ product: item, batch: batch })"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
           }
         </tbody>
       </table>
-    </div>
-  }
+      </app-data-table>
+    }
+  </section>
 </section>
 
-<!-- Add / Edit Stock Item Modal -->
+<!-- Add / Edit Product Modal -->
 @if (editorOpen()) {
   <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
     <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
-            {{ editingId() ? 'Editing ' + formSku() : 'New Stock Item' }}
+            {{ editingId() ? 'Editing Product' : 'New Stock Product' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Stock Item' : 'Add Stock Item' }}</h2>
+          <h2 class="modal-heading">{{ editingId() ? 'Edit Stock Product' : 'Create New Stock Product' }}</h2>
         </div>
         <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
       </div>
@@ -160,12 +394,12 @@
         <div class="modal-card-section">
           <div class="form-grid">
             <label>
-              SKU *
-              <input type="text" class="mono" [ngModel]="formSku()" (ngModelChange)="formSku.set($event.toUpperCase())" placeholder="e.g. RM-ECH-101" />
+              Product Name *
+              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" placeholder="e.g. Polyester Resin 001" />
             </label>
             <label>
-              Item Name *
-              <input type="text" [ngModel]="formName()" (ngModelChange)="formName.set($event)" />
+              Product Code (optional — SKU is batch-specific)
+              <input type="text" class="mono" [ngModel]="formSku()" (ngModelChange)="formSku.set($event.toUpperCase())" placeholder="Auto-generated if blank" />
             </label>
             <label>
               Stock Type
@@ -189,34 +423,55 @@
               <input type="text" [ngModel]="formUnit()" (ngModelChange)="formUnit.set($event)" placeholder="kg / Drums / L / Pcs" />
             </label>
             <label>
-              Current Quantity
-              <input type="number" min="0" step="0.01" [ngModel]="formQty()" (ngModelChange)="formQty.set(+$event)" />
-            </label>
-            <label>
-              Reorder Alert Level
+              Minimum Quantity Threshold
               <input type="number" min="0" step="0.01" [ngModel]="formReorder()" (ngModelChange)="formReorder.set(+$event)" />
             </label>
             <label>
-              Unit Cost (INR)
-              <input type="number" min="0" step="0.01" [ngModel]="formUnitCost()" (ngModelChange)="formUnitCost.set(+$event)" />
+              Expiry Alert Window (Days)
+              <input type="number" min="1" max="365" [ngModel]="formExpiryAlertDays()" (ngModelChange)="formExpiryAlertDays.set(+$event)" />
             </label>
             <label>
               Warehouse / Store Location
               <input type="text" [ngModel]="formLocation()" (ngModelChange)="formLocation.set($event)" />
             </label>
             <label>
-              Current Batch / Lot #
-              <input type="text" class="mono" [ngModel]="formBatch()" (ngModelChange)="formBatch.set($event)" />
-            </label>
-            <label>
               Vendor / Source Name
               <input type="text" [ngModel]="formSupplier()" (ngModelChange)="formSupplier.set($event)" />
             </label>
-            <label>
-              Last Receipt / Purchase Date
-              <input type="date" [ngModel]="formLastPurchaseDate()" (ngModelChange)="formLastPurchaseDate.set($event)" />
-            </label>
           </div>
+
+          @if (!editingId()) {
+            <div class="initial-batch-box">
+              <h4>Optional Initial Batch</h4>
+              <div class="form-grid">
+                <label>
+                  Batch SKU
+                  <input type="text" class="mono" [ngModel]="formBatch()" (ngModelChange)="formBatch.set($event.toUpperCase())" placeholder="e.g. SR-PR001-35KG-01" />
+                </label>
+                <label>
+                  Opening Quantity
+                  <input type="number" min="0" step="0.01" [ngModel]="formQty()" (ngModelChange)="formQty.set(+$event)" />
+                </label>
+                <label>
+                  Purchase Price (INR)
+                  <input type="number" min="0" step="0.01" [ngModel]="formUnitCost()" (ngModelChange)="formUnitCost.set(+$event)" />
+                </label>
+                <label>
+                  Expiry Date
+                  <input type="date" [ngModel]="formInitialBatchExpiry()" (ngModelChange)="formInitialBatchExpiry.set($event)" />
+                </label>
+                <label>
+                  Pack Size
+                  <input type="text" [ngModel]="formInitialBatchPackSize()" (ngModelChange)="formInitialBatchPackSize.set($event)" placeholder="35 kg can / 210 kg barrel" />
+                </label>
+                <label>
+                  Receipt Date
+                  <input type="date" [ngModel]="formLastPurchaseDate()" (ngModelChange)="formLastPurchaseDate.set($event)" />
+                </label>
+              </div>
+            </div>
+          }
+
           <label class="notes-field">
             Notes
             <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
@@ -227,7 +482,139 @@
       <div class="sales-modal-foot">
         <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
         <button type="button" class="btn primary" [disabled]="saving()" (click)="saveStock()">
-          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Stock Item' }}
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Product' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Add / Edit / Add Qty Batch Modal -->
+@if (batchModalProduct(); as prod) {
+  <div class="sales-modal-backdrop" (click)="!saving() && batchModalProduct.set(null)">
+    <div class="sales-modal stock-adjust-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="batchMode() !== 'create'">
+        <div>
+          <span class="mode-badge" [class.create]="batchMode() === 'create'" [class.edit]="batchMode() !== 'create'">
+            {{ batchMode() === 'create' ? 'New Batch' : batchMode() === 'add_qty' ? 'Add Stock to Batch' : 'Edit Batch' }}
+          </span>
+          <h2 class="modal-heading">{{ prod.itemName }}</h2>
+          @if (editingBatch(); as eb) {
+            <p class="muted mono">Batch {{ eb.sku }} · Current qty: {{ eb.quantity }} {{ prod.unit }}</p>
+          }
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="batchModalProduct.set(null)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (batchMode() !== 'add_qty') {
+              <label>
+                Batch SKU *
+                <input
+                  type="text"
+                  class="mono"
+                  [ngModel]="batchSku()"
+                  (ngModelChange)="batchSku.set($event.toUpperCase())"
+                  placeholder="e.g. SR-PR001-B01"
+                />
+              </label>
+            }
+            <label>
+              {{ batchMode() === 'add_qty' ? 'Quantity to Add (' + prod.unit + ') *' : 'Available Quantity (' + prod.unit + ') *' }}
+              <input type="number" min="0" step="0.01" [ngModel]="batchQuantity()" (ngModelChange)="batchQuantity.set(+$event)" />
+            </label>
+            <label>
+              Purchase Price (INR / {{ prod.unit }})
+              <input type="number" min="0" step="0.01" [ngModel]="batchPurchasePrice()" (ngModelChange)="batchPurchasePrice.set(+$event)" />
+            </label>
+            <label>
+              Expiry Date
+              <input type="date" [ngModel]="batchExpiryDate()" (ngModelChange)="batchExpiryDate.set($event)" />
+            </label>
+            @if (batchMode() !== 'add_qty') {
+              <label>
+                Pack Size
+                <input type="text" [ngModel]="batchPackSize()" (ngModelChange)="batchPackSize.set($event)" placeholder="e.g. 35 kg can" />
+              </label>
+              <label>
+                Supplier / Source
+                <input type="text" [ngModel]="batchSupplier()" (ngModelChange)="batchSupplier.set($event)" />
+              </label>
+            }
+          </div>
+          <label class="notes-field">
+            Batch Notes
+            <textarea rows="2" [ngModel]="batchNotes()" (ngModelChange)="batchNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="batchModalProduct.set(null)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveBatch()">
+          {{
+            saving()
+              ? 'Saving…'
+              : batchMode() === 'create'
+                ? 'Add Batch'
+                : batchMode() === 'add_qty'
+                  ? 'Add Quantity to Batch'
+                  : 'Save Batch Changes'
+          }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Independent Product Configuration Modal -->
+@if (configTarget(); as cfg) {
+  <div class="sales-modal-backdrop" (click)="!saving() && configTarget.set(null)">
+    <div class="sales-modal stock-adjust-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head edit">
+        <div>
+          <span class="mode-badge edit">Product Configuration</span>
+          <h2 class="modal-heading">{{ cfg.itemName }}</h2>
+          <p class="muted">
+            Current total across {{ cfg.batches?.length || 0 }} batch(es):
+            <strong>{{ cfg.currentQty }} {{ cfg.unit }}</strong>
+          </p>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="configTarget.set(null)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Minimum Quantity Threshold ({{ cfg.unit }})
+              <input type="number" min="0" step="0.01" [ngModel]="configMinQty()" (ngModelChange)="configMinQty.set(+$event)" />
+            </label>
+            <label>
+              Expiry Alert Lead Time (Days)
+              <input type="number" min="1" max="365" [ngModel]="configExpiryAlertDays()" (ngModelChange)="configExpiryAlertDays.set(+$event)" />
+            </label>
+          </div>
+          <p class="muted" style="margin-top: 10px;">
+            A low-stock dashboard warning triggers when the sum of quantities across all batches of this product reaches or falls below the minimum quantity threshold.
+          </p>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="configTarget.set(null)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveConfig()">
+          {{ saving() ? 'Saving…' : 'Save Configuration' }}
         </button>
       </div>
     </div>
@@ -293,18 +680,18 @@
   </div>
 }
 
-<!-- Stock Detail Drawer -->
+<!-- Product & Batches Detail Drawer -->
 @if (selected(); as item) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Stock item details">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Stock product details">
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
             <span class="mode-badge view">{{ typeLabel(item.itemType) }}</span>
-            <h2 class="mono">{{ item.sku }}</h2>
+            <h2>{{ item.itemName }}</h2>
             <span [class]="pillClass(item.status)">{{ item.status.replace('_', ' ') }}</span>
           </div>
-          <p class="muted">{{ item.itemName }} · {{ item.category }}</p>
+          <p class="muted">{{ item.category }} · Code {{ item.sku }} · HSN {{ item.hsnCode || '—' }}</p>
         </div>
         <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
       </div>
@@ -313,16 +700,16 @@
         <div class="drawer-section">
           <div class="detail-meta-grid">
             <div class="detail-meta-item">
-              <small>On-Hand Quantity</small>
+              <small>Total Available (All Batches)</small>
               <strong class="tnum">{{ item.currentQty }} {{ item.unit }}</strong>
             </div>
             <div class="detail-meta-item">
-              <small>Reorder Level</small>
+              <small>Min Quantity Threshold</small>
               <strong class="tnum">{{ item.reorderLevel }} {{ item.unit }}</strong>
             </div>
             <div class="detail-meta-item">
-              <small>Unit Cost</small>
-              <strong class="tnum">{{ money(item.unitCost) }}</strong>
+              <small>Expiry Warning Window</small>
+              <strong class="tnum">{{ item.expiryAlertDays || 30 }} days</strong>
             </div>
             <div class="detail-meta-item">
               <small>Total Stock Value</small>
@@ -332,26 +719,52 @@
         </div>
 
         <div class="drawer-section">
-          <div class="detail-meta-grid">
-            <div class="detail-meta-item">
-              <small>Location</small>
-              <span>{{ item.location }}</span>
-            </div>
-            <div class="detail-meta-item">
-              <small>Batch / Lot #</small>
-              <span class="mono">{{ item.batchNumber || '—' }}</span>
-            </div>
-            <div class="detail-meta-item">
-              <small>Supplier / Source</small>
-              <span>{{ item.supplierName || '—' }}</span>
-            </div>
-            <div class="detail-meta-item">
-              <small>HSN / Last Receipt</small>
-              <span class="tnum">{{ item.hsnCode || '—' }} · {{ item.lastPurchaseDate ? dateFmt(item.lastPurchaseDate) : '—' }}</span>
-            </div>
+          <div class="batch-subtable-head" style="margin-bottom: 10px;">
+            <strong>Batches ({{ item.batches?.length || 0 }})</strong>
+            <button *salesScope="'write'" type="button" class="btn sm primary" (click)="openAddBatch(item)">
+              + Add Batch
+            </button>
           </div>
-          @if (item.notes) {
-            <p class="muted" style="margin-top: 10px;">{{ item.notes }}</p>
+
+          @if (!item.batches || item.batches.length === 0) {
+            <p class="muted">No batches recorded yet.</p>
+          } @else {
+            <div class="drawer-batch-list">
+              @for (batch of item.batches; track batch._id) {
+                <div class="drawer-batch-card">
+                  <div class="drawer-batch-head">
+                    <strong class="mono">{{ batch.sku }}</strong>
+                    <span [class]="expiryPillClass(batch.expiryStatus)">{{ expiryLabel(batch) }}</span>
+                  </div>
+                  <div class="detail-meta-grid" style="margin-top: 6px;">
+                    <div class="detail-meta-item">
+                      <small>Quantity</small>
+                      <strong class="tnum">{{ batch.quantity }} {{ item.unit }}</strong>
+                    </div>
+                    <div class="detail-meta-item">
+                      <small>Purchase Price</small>
+                      <span class="tnum">{{ money(batch.purchasePrice) }}</span>
+                    </div>
+                    <div class="detail-meta-item">
+                      <small>Expiry Date</small>
+                      <span class="tnum">{{ batch.expiryDate ? dateFmt(batch.expiryDate) : '—' }}</span>
+                    </div>
+                    <div class="detail-meta-item">
+                      <small>Pack / Source</small>
+                      <span>{{ batch.packSize || batch.sourceNumber || '—' }}</span>
+                    </div>
+                  </div>
+                  <div class="table-actions" style="margin-top: 8px; justify-content: flex-end;">
+                    <button *salesScope="'update'" type="button" class="btn sm" (click)="openEditBatch(item, batch, 'add_qty')">
+                      + Add Qty
+                    </button>
+                    <button *salesScope="'update'" type="button" class="btn sm" (click)="openEditBatch(item, batch, 'edit')">
+                      Edit Batch
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
           }
         </div>
       </div>
@@ -360,9 +773,12 @@
         <button *salesScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(item)">
           Delete
         </button>
+        <button *salesScope="'update'" type="button" class="btn" (click)="openConfig(item)">
+          Configure Alerts
+        </button>
         <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(item)">Edit</button>
-        <button *salesScope="'update'" type="button" class="btn primary" (click)="openAdjust(item)">
-          Adjust Stock Qty
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openAddBatch(item)">
+          + Add Batch
         </button>
       </div>
     </aside>
@@ -371,10 +787,20 @@
 
 <app-confirm-dialog
   [open]="!!deleteTarget()"
-  [title]="'Delete Stock Item ' + (deleteTarget()?.sku || '')"
-  [message]="'Remove stock item ' + (deleteTarget()?.sku || '') + ' (' + (deleteTarget()?.itemName || '') + ') from inventory?'"
-  confirmLabel="Delete Stock Item"
+  [title]="'Delete Product ' + (deleteTarget()?.itemName || '')"
+  [message]="'Remove product ' + (deleteTarget()?.itemName || '') + ' and all of its batches from inventory?'"
+  confirmLabel="Delete Product"
   [busy]="saving()"
   (confirmed)="confirmDelete()"
   (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!deleteBatchTarget()"
+  [title]="'Remove Batch ' + (deleteBatchTarget()?.batch?.sku || '')"
+  [message]="'Remove batch ' + (deleteBatchTarget()?.batch?.sku || '') + ' from ' + (deleteBatchTarget()?.product?.itemName || '') + '?'"
+  confirmLabel="Remove Batch"
+  [busy]="saving()"
+  (confirmed)="confirmDeleteBatch()"
+  (cancelled)="deleteBatchTarget.set(null)"
 />

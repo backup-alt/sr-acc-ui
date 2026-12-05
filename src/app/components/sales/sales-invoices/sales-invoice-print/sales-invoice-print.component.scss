@@ -1,0 +1,309 @@
+.ti-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background: rgba(12, 22, 42, 0.6);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 14px;
+}
+
+.ti-modal-shell {
+  width: min(920px, 100%);
+  max-height: 94dvh;
+  background: #e9edf3;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(10, 22, 48, 0.35);
+}
+
+.ti-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #d4dce8;
+}
+
+.ti-scroll-stage {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 18px;
+}
+
+.tax-invoice-print-root {
+  width: 794px;
+  max-width: 100%;
+  margin: 0 auto;
+  background: #ffffff;
+  color: #111111;
+  font-family: Arial, Helvetica, 'IBM Plex Sans', sans-serif;
+  font-size: 10.5px;
+  line-height: 1.42;
+}
+
+.ti-top-caption {
+  text-align: right;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #111111;
+  margin-bottom: 3px;
+}
+
+.ti-sheet {
+  border: 1px solid #222222;
+  background: #ffffff;
+}
+
+.ti-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid #999999;
+}
+
+.ti-logo {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+}
+
+.ti-header-right {
+  text-align: right;
+}
+
+.ti-doc-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.ti-doc-number {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ti-parties {
+  display: grid;
+  grid-template-columns: 1.05fr 1.1fr 1fr;
+  border-bottom: 1px solid #999999;
+}
+
+.ti-party-col {
+  padding: 7px 9px;
+  border-right: 1px solid #b5b5b5;
+}
+
+.ti-party-col:last-child {
+  border-right: 0;
+}
+
+.ti-col-label {
+  color: #555555;
+  font-size: 10px;
+  margin-bottom: 2px;
+}
+
+.ti-bold {
+  font-weight: 700;
+}
+
+.ti-upper {
+  text-transform: uppercase;
+}
+
+.ti-pre {
+  white-space: pre-line;
+}
+
+.ti-break {
+  word-break: break-all;
+}
+
+.ti-banner {
+  background: #dcdcdc;
+  text-align: center;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-bottom: 1px solid #b5b5b5;
+}
+
+.ti-details-grid {
+  display: grid;
+  grid-template-columns: 112px 1.2fr 92px 1fr;
+  gap: 4px 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #b5b5b5;
+}
+
+.ti-detail-label {
+  font-weight: 700;
+}
+
+.ti-span-3 {
+  grid-column: span 3;
+}
+
+.ti-items-table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+
+.ti-items-table th,
+.ti-items-table td {
+  padding: 5px 6px;
+  border-right: 1px solid #cfcfcf;
+  border-bottom: 1px solid #b5b5b5;
+  vertical-align: top;
+  white-space: normal;
+}
+
+.ti-items-table th:last-child,
+.ti-items-table td:last-child {
+  border-right: 0;
+}
+
+.ti-items-table thead th {
+  background: #ffffff;
+  color: #111111;
+  font-weight: 700;
+  font-size: 9.8px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.ti-items-table tbody tr {
+  border-top: 0;
+}
+
+.ti-item-sub {
+  margin-top: 4px;
+  color: #222222;
+}
+
+.ti-c {
+  text-align: center;
+}
+
+.ti-l {
+  text-align: left;
+}
+
+.ti-r {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ti-summary-split {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+  padding: 8px 10px 10px;
+}
+
+.ti-words-grid {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 3px 8px;
+  align-content: start;
+  font-size: 9.8px;
+}
+
+.ti-totals-box {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+}
+
+.ti-total-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.ti-grand-row {
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.ti-tax-mini {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  font-size: 9.8px;
+}
+
+.ti-tax-mini th,
+.ti-tax-mini td {
+  border: 1px solid #b5b5b5;
+  padding: 4px 5px;
+  text-align: center;
+  background: #ffffff;
+  color: #111111;
+}
+
+.ti-tax-mini th {
+  font-weight: 700;
+}
+
+.ti-comments-block {
+  padding: 14px 10px 12px;
+  min-height: 46px;
+}
+
+.ti-terms-box {
+  background: #eaeaea;
+  margin: 0 10px;
+  padding: 7px 10px;
+  font-size: 9.8px;
+}
+
+.ti-qr-block {
+  padding: 12px 10px 10px;
+}
+
+.ti-qr-img {
+  display: block;
+  width: 102px;
+  height: 102px;
+  margin-top: 4px;
+}
+
+.ti-footer-band {
+  background: #efefef;
+  border-top: 1px solid #d4d4d4;
+  padding: 9px 10px;
+  display: grid;
+  grid-template-columns: 1.9fr 1fr;
+  gap: 10px;
+  font-size: 9.5px;
+}
+
+.ti-bank-title {
+  margin-bottom: 5px;
+}
+
+.ti-bank-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 0.95fr;
+  gap: 8px;
+}
+
+.ti-signatory {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  text-align: right;
+  min-height: 76px;
+}

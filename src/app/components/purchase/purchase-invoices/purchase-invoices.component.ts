@@ -1,12 +1,22 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
+import type { StockOptionProduct } from '../../../interface/others';
 import type {
   PurchaseInvoicePayload,
   PurchaseInvoiceRecord,
   PurchaseInvoiceStatus,
   PurchaseOrderRecord,
+  PurchaseStockEntryPayload,
   VendorRecord,
 } from '../../../interface/purchase';
 import {
@@ -18,8 +28,8 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
+import type { StockTransferSourceLine } from '../../../shared/stock-transfer-modal/stock-transfer-modal.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
-import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
@@ -44,6 +54,7 @@ interface TransitionBanner {
   backLabel: string;
   backRoute: string;
 }
+import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-purchase-invoices',
@@ -53,7 +64,6 @@ interface TransitionBanner {
 })
 export class PurchaseInvoicesComponent implements OnInit {
   private readonly api = inject(PurchaseApiService);
-  private readonly salesApi = inject(SalesApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -64,7 +74,10 @@ export class PurchaseInvoicesComponent implements OnInit {
   protected readonly paymentModeOptions = PAYMENT_MODE_SELECT_OPTIONS;
   protected readonly orderOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'None / Direct Bill' },
-    ...this.orders().map((po) => ({ value: po._id, label: `${po.orderNumber} — ${po.vendorSnapshot.name}` })),
+    ...this.orders().map((po) => ({
+      value: po._id,
+      label: `${po.orderNumber} — ${po.vendorSnapshot.name}`,
+    })),
   ]);
   protected readonly vendorOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Select vendor…' },
@@ -87,10 +100,34 @@ export class PurchaseInvoicesComponent implements OnInit {
   protected readonly catalog = signal<CatalogItemRecord[]>([]);
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<PurchaseInvoiceRecord>(
+    (row) => row.invoiceDate,
+    highestFirst<PurchaseInvoiceRecord>('Highest total', (row) => row.totals.grandTotal),
+    earliestUpcoming<PurchaseInvoiceRecord>('Due soon', (row) => row.dueDate),
+  );
 
   protected readonly selected = signal<PurchaseInvoiceRecord | null>(null);
   protected readonly deleteTarget = signal<PurchaseInvoiceRecord | null>(null);
   protected readonly pendingAction = signal<PendingInvoiceAction | null>(null);
+
+  // Stock integration modal
+  protected readonly stockTarget = signal<PurchaseInvoiceRecord | null>(null);
+  protected readonly stockOptions = signal<StockOptionProduct[]>([]);
+  protected readonly stockModalError = signal('');
+  protected readonly stockTransferLines = computed<StockTransferSourceLine[]>(() => {
+    const inv = this.stockTarget();
+    if (!inv) return [];
+    return inv.items.map((item, idx) => ({
+      lineIndex: idx,
+      itemName: item.itemName,
+      sku: item.sku,
+      hsnCode: item.hsnCode,
+      unit: item.unit,
+      totalQty: item.quantity,
+      stockedQty: item.stockedQty ?? 0,
+      unitPrice: item.unitPrice,
+    }));
+  });
 
   // Payment inline form
   protected readonly payOpen = signal(false);
@@ -160,7 +197,9 @@ export class PurchaseInvoicesComponent implements OnInit {
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.deleteTarget() || this.pendingAction()) return;
-    if (this.editorOpen() && !this.saving()) {
+    if (this.stockTarget() && !this.saving()) {
+      this.stockTarget.set(null);
+    } else if (this.editorOpen() && !this.saving()) {
       this.editorOpen.set(false);
     } else if (this.selected()) {
       this.selected.set(null);
@@ -169,6 +208,9 @@ export class PurchaseInvoicesComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadAll();
+    this.api.listOptionalCatalog()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((catalog) => this.catalog.set(catalog));
   }
 
   protected loadAll(): void {
@@ -178,18 +220,16 @@ export class PurchaseInvoicesComponent implements OnInit {
       invoices: this.api.listPurchaseInvoices(),
       vendors: this.api.listVendors({ status: 'active' }),
       orders: this.api.listPurchaseOrders(),
-      catalog: this.salesApi.listCatalog(),
     })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: ({ invoices, vendors, orders, catalog }) => {
+        next: ({ invoices, vendors, orders }) => {
           this.invoices.set(invoices);
           this.vendors.set(vendors);
           this.orders.set(orders);
-          this.catalog.set(catalog);
 
           const fromOrderId = this.route.snapshot.queryParamMap.get('fromOrderId');
           if (fromOrderId && !this.prefillHandled) {
@@ -230,14 +270,14 @@ export class PurchaseInvoicesComponent implements OnInit {
         this.formPacking.set(po.totals.packingCharges);
         this.formNotes.set(po.notes || `Supplier bill against ${po.orderNumber}`);
         this.formItems.set(
-          po.items.map((item) => ({
+          po.items.filter((item) => item.quantity > (item.invoicedQty ?? 0)).map((item) => ({
             catalogItemId: item.catalogItemId,
             sku: item.sku,
             itemName: item.itemName,
             description: item.description,
             hsnCode: item.hsnCode,
             unit: item.unit,
-            quantity: Math.max(0.01, item.quantity - (item.invoicedQty ?? 0)) || item.quantity,
+            quantity: item.quantity - (item.invoicedQty ?? 0),
             unitPrice: item.unitPrice,
             discountPercent: item.discountPercent,
             gstRate: item.gstRate,
@@ -284,7 +324,7 @@ export class PurchaseInvoicesComponent implements OnInit {
   protected openEdit(inv: PurchaseInvoiceRecord): void {
     this.editingId.set(inv._id);
     this.editingNumber.set(inv.invoiceNumber);
-    this.editingLockedAmounts.set(inv.amountPaid > 0 || inv.debitedAmount > 0);
+    this.editingLockedAmounts.set(!!inv.purchaseOrderId || inv.amountPaid > 0 || inv.debitedAmount > 0);
     this.modalError.set('');
     this.conversionSource.set(null);
     this.formOrderId.set(inv.purchaseOrderId || '');
@@ -326,14 +366,14 @@ export class PurchaseInvoicesComponent implements OnInit {
     this.formFreight.set(po.totals.freightCharges);
     this.formPacking.set(po.totals.packingCharges);
     this.formItems.set(
-      po.items.map((item) => ({
+      po.items.filter((item) => item.quantity > (item.invoicedQty ?? 0)).map((item) => ({
         catalogItemId: item.catalogItemId,
         sku: item.sku,
         itemName: item.itemName,
         description: item.description,
         hsnCode: item.hsnCode,
         unit: item.unit,
-        quantity: Math.max(0.01, item.quantity - (item.invoicedQty ?? 0)) || item.quantity,
+        quantity: item.quantity - (item.invoicedQty ?? 0),
         unitPrice: item.unitPrice,
         discountPercent: item.discountPercent,
         gstRate: item.gstRate,
@@ -359,7 +399,9 @@ export class PurchaseInvoicesComponent implements OnInit {
       return;
     }
     if (!this.editingLockedAmounts() && !hasCompleteBillingLines(this.formItems())) {
-      this.modalError.set('Every line item requires an item name, positive quantity, and positive rate.');
+      this.modalError.set(
+        'Every line item requires an item name, positive quantity, and positive rate.',
+      );
       return;
     }
 
@@ -473,6 +515,47 @@ export class PurchaseInvoicesComponent implements OnInit {
           this.loadAll();
         },
         error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected hasUnstockedQty(inv: PurchaseInvoiceRecord): boolean {
+    return inv.status !== 'cancelled' && inv.items.some((item) => item.quantity > (item.stockedQty ?? 0));
+  }
+
+  protected openAddToStock(inv: PurchaseInvoiceRecord): void {
+    this.stockModalError.set('');
+    this.stockTarget.set(inv);
+    this.api
+      .listStockOptions()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (options) => this.stockOptions.set(options),
+        error: (err: unknown) => this.stockModalError.set(purchaseError(err)),
+      });
+  }
+
+  protected submitAddToStock(entries: PurchaseStockEntryPayload[]): void {
+    const inv = this.stockTarget();
+    if (!inv) return;
+    this.saving.set(true);
+    this.stockModalError.set('');
+    this.api
+      .addPurchaseInvoiceToStock(inv._id, { entries })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: ({ invoice, transfers }) => {
+          this.stockTarget.set(null);
+          if (this.selected()?._id === invoice._id) {
+            this.selected.set(invoice);
+          }
+          const summary = transfers.map((t) => `${t.quantityAdded} to ${t.productName} (${t.batchSku})`).join(', ');
+          this.notice.set(`Added Purchase Invoice ${invoice.invoiceNumber} to Stock: ${summary}.`);
+          this.loadAll();
+        },
+        error: (err: unknown) => this.stockModalError.set(purchaseError(err)),
       });
   }
 

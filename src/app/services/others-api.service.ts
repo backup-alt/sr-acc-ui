@@ -2,8 +2,14 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type {
   StockAdjustPayload,
+  StockAlertsResponse,
+  StockBatchPayload,
+  StockBatchUpdatePayload,
   StockItemPayload,
   StockItemRecord,
+  StockItemUpdatePayload,
+  StockOptionProduct,
+  StockProductConfigPayload,
 } from '../interface/others';
 import type { DeliveryChallanRecord, WorkOrderRecord } from '../interface/sales';
 
@@ -89,12 +95,27 @@ export class OthersApiService {
     return this.http.delete<{ deleted: boolean }>(`${this.base}/delivery-challans/${id}`);
   }
 
-  // ── Stocks ─────────────────────────────────────────────────────────────────
+  // ── Stocks (Products & Batches) ────────────────────────────────────────────
 
   listStocks(query?: { search?: string; itemType?: string; status?: string }) {
     return this.http.get<StockItemRecord[]>(`${this.base}/stocks`, {
       params: this.buildParams(query),
     });
+  }
+
+  getStockAlerts() {
+    return this.http.get<StockAlertsResponse>(`${this.base}/stocks/alerts`);
+  }
+
+  listStockOptions() {
+    return this.http.get<StockOptionProduct[]>(`${this.base}/stocks/options`);
+  }
+
+  loadSrResinsProductMaster() {
+    return this.http.post<{ created: number; skipped: number; total: number }>(
+      `${this.base}/stocks/load-product-master`,
+      {},
+    );
   }
 
   getStock(id: string) {
@@ -105,8 +126,24 @@ export class OthersApiService {
     return this.http.post<StockItemRecord>(`${this.base}/stocks`, payload);
   }
 
-  updateStock(id: string, payload: Partial<StockItemPayload>) {
+  updateStock(id: string, payload: StockItemUpdatePayload) {
     return this.http.put<StockItemRecord>(`${this.base}/stocks/${id}`, payload);
+  }
+
+  updateProductConfig(id: string, payload: StockProductConfigPayload) {
+    return this.http.patch<StockItemRecord>(`${this.base}/stocks/${id}/config`, payload);
+  }
+
+  addStockBatch(productId: string, payload: StockBatchPayload) {
+    return this.http.post<StockItemRecord>(`${this.base}/stocks/${productId}/batches`, payload);
+  }
+
+  updateStockBatch(productId: string, batchId: string, payload: StockBatchUpdatePayload) {
+    return this.http.patch<StockItemRecord>(`${this.base}/stocks/${productId}/batches/${batchId}`, payload);
+  }
+
+  deleteStockBatch(productId: string, batchId: string) {
+    return this.http.delete<StockItemRecord>(`${this.base}/stocks/${productId}/batches/${batchId}`);
   }
 
   adjustStock(id: string, payload: StockAdjustPayload) {

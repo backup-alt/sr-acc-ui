@@ -1,0 +1,47 @@
+.stock-transfer-modal {
+  max-width: 920px;
+}
+
+.transfer-line-card {
+  margin-bottom: 12px;
+}
+
+.muted-card {
+  opacity: 0.65;
+}
+
+.transfer-line-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.include-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+
+  input[type='checkbox'] {
+    width: auto;
+    margin: 0;
+  }
+}
+
+.native-select {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: var(--radius-control, 7px);
+  border: 1px solid var(--border-strong, #cbd5e1);
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.new-product-inline {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border, #cbd5e1);
+}

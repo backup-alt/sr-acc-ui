@@ -1,0 +1,191 @@
+@use 'theme';
+
+body:has(.ds-editor) {
+  overflow: hidden;
+}
+
+.sales-modal.ds-editor {
+  width: min(calc(var(--table-min-width) + var(--space-8)), 100%);
+
+  &.stock-adjust-modal {
+    width: min(calc(2 * var(--search-width)), 100%);
+  }
+
+  .sales-modal-head,
+  .sales-modal-foot {
+    flex: none;
+  }
+
+  .modal-heading {
+    margin: 0;
+    font-size: var(--font-title);
+  }
+
+  .mode-badge + .modal-heading {
+    margin-top: var(--space-1);
+  }
+
+  .sales-modal-body {
+    min-width: 0;
+    min-height: 0;
+    overscroll-behavior: contain;
+    grid-template-columns: minmax(0, 1fr);
+    background: var(--bg);
+  }
+
+  .modal-card-section .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3) var(--space-4);
+    margin-top: var(--space-3);
+  }
+
+  .quotation-fields .quotation-subject-field {
+    grid-column: auto;
+  }
+
+  .ds-editor-error {
+    flex: 0 0 100%;
+    margin: 0;
+  }
+
+  app-editor-total:empty {
+    display: none;
+  }
+
+  app-editor-total:has(.ds-editor-total) {
+    margin-inline-end: auto;
+  }
+
+  .ds-editor-total {
+    display: grid;
+    gap: var(--space-half);
+    line-height: var(--line-tight);
+
+    span {
+      color: var(--muted);
+      font-size: var(--font-sm);
+    }
+    strong {
+      color: var(--accent);
+      font-size: 1.125rem;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  @media (width >= 960px) {
+    .quotation-fields .form-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .quotation-fields .quotation-subject-field {
+      grid-column: span 2;
+    }
+  }
+}
+
+.ds-operational-items {
+  min-width: 0;
+  overflow: visible;
+  margin: 0;
+  border-radius: var(--radius-menu);
+  background: var(--surface);
+
+  .line-items-header {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-menu) var(--radius-menu) 0 0;
+    background: var(--surface);
+  }
+
+  .ds-operational-items-body {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .ds-operational-item {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-nav);
+    background: var(--input-bg);
+
+    h4 {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: var(--muted-contrast);
+    }
+    .btn {
+      align-self: end;
+      justify-self: end;
+    }
+    label,
+    input {
+      min-width: 0;
+    }
+  }
+}
+
+@media (width <= theme.$compact-breakpoint) {
+  .sales-modal-backdrop:has(.ds-editor) {
+    padding: 0;
+  }
+
+  .sales-modal.ds-editor,
+  .sales-modal.ds-editor.stock-adjust-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+
+    .modal-card-section .form-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sales-modal-foot {
+      padding-bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    }
+  }
+
+  .ds-operational-items .ds-operational-item {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    label:first-of-type {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@media (width <= 400px) {
+  .sales-modal.ds-editor app-editor-total:has(.ds-editor-total) {
+    flex: 0 0 100%;
+  }
+
+  .sales-modal.ds-editor .ds-editor-total {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+}
+
+.access-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--workspace-padding);
+}
+
+.access-page .access-card {
+  width: min(100%, var(--description-width));
+  padding: var(--space-6);
+  border-radius: var(--radius-card);
+}
+
+.access-card h1 {
+  font-size: var(--font-title);
+}

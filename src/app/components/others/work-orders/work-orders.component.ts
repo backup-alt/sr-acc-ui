@@ -1,4 +1,12 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
@@ -16,6 +24,7 @@ import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, todayIsoDate } from '../../../utils/format';
+import { alphabetical, dateSorts, earliestUpcoming } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-work-orders',
@@ -56,7 +65,10 @@ export class WorkOrdersComponent implements OnInit {
   ];
   protected readonly orderOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Standalone (Make-to-Stock / Rework)' },
-    ...this.orders().map((so) => ({ value: so._id, label: `${so.orderNumber} — ${so.customerSnapshot.name}` })),
+    ...this.orders().map((so) => ({
+      value: so._id,
+      label: `${so.orderNumber} — ${so.customerSnapshot.name}`,
+    })),
   ]);
   protected readonly catalogOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Custom…' },
@@ -74,6 +86,11 @@ export class WorkOrdersComponent implements OnInit {
 
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<WorkOrderRecord>(
+    (row) => row.plannedStartDate,
+    earliestUpcoming<WorkOrderRecord>('Planned start soon', (row) => row.plannedStartDate),
+    alphabetical<WorkOrderRecord>('Kettle or line A–Z', (row) => row.kettleOrLine),
+  );
   protected readonly selected = signal<WorkOrderRecord | null>(null);
   protected readonly deleteTarget = signal<WorkOrderRecord | null>(null);
   protected readonly conversionSource = signal<{
@@ -93,7 +110,7 @@ export class WorkOrdersComponent implements OnInit {
   protected readonly formSalesOrderId = signal('');
   protected readonly formCustomerName = signal('');
   protected readonly formOrderType = signal<WorkOrderType>('make_to_order');
-  protected readonly formKettle = signal('12 MT Kettle - K1');
+  protected readonly formKettle = signal('');
   protected readonly formBatch = signal('');
   protected readonly formSupervisor = signal('');
   protected readonly formStartDate = signal(todayIsoDate());
@@ -198,7 +215,7 @@ export class WorkOrdersComponent implements OnInit {
     this.editingNumber.set('');
     this.formSalesOrderId.set(prefillOrderId);
     this.formOrderType.set(prefillOrderId ? 'make_to_order' : 'make_to_stock');
-    this.formKettle.set('12 MT Kettle - K1');
+    this.formKettle.set('');
     this.formBatch.set('');
     this.formSupervisor.set('');
     this.formStartDate.set(todayIsoDate());
@@ -218,21 +235,7 @@ export class WorkOrdersComponent implements OnInit {
       });
     } else {
       this.conversionSource.set(null);
-      const cat = this.catalog()[0];
-      this.formCustomerName.set('');
-      this.formItems.set([
-        {
-          catalogItemId: cat?._id,
-          sku: cat?.sku ?? '',
-          itemName: cat?.name ?? '',
-          gradeCode: cat?.gradeCode ?? '',
-          unit: cat?.unit ?? 'kg',
-          plannedQty: 1000,
-          completedQty: 0,
-          rejectedQty: 0,
-          targetSpecs: '',
-        },
-      ]);
+      this.resetSourceFields();
     }
     this.editorOpen.set(true);
   }
@@ -261,18 +264,21 @@ export class WorkOrdersComponent implements OnInit {
   protected onOrderPicked(orderId: string): void {
     this.formSalesOrderId.set(orderId);
     const so = this.orders().find((o) => o._id === orderId);
-    if (!so) return;
+    if (!so) {
+      this.resetSourceFields();
+      return;
+    }
     this.formOrderType.set('make_to_order');
     this.formCustomerName.set(so.customerSnapshot.name);
     this.formPriority.set(so.priority);
     this.formItems.set(
-      so.items.map((item) => ({
+      so.items.filter((item) => item.quantity - (item.producedQty ?? 0) >= 0.001).map((item) => ({
         catalogItemId: item.catalogItemId,
         sku: item.sku,
         itemName: item.itemName,
         gradeCode: item.sku,
         unit: item.unit,
-        plannedQty: Math.max(1, item.quantity - (item.producedQty ?? 0)),
+        plannedQty: item.quantity - (item.producedQty ?? 0),
         completedQty: 0,
         rejectedQty: 0,
         targetSpecs: '',
@@ -299,16 +305,14 @@ export class WorkOrdersComponent implements OnInit {
   }
 
   protected addItem(): void {
-    const cat = this.catalog()[0];
     this.formItems.update((list) => [
       ...list,
       {
-        catalogItemId: cat?._id,
-        sku: cat?.sku ?? '',
-        itemName: cat?.name ?? '',
-        gradeCode: cat?.gradeCode ?? '',
-        unit: cat?.unit ?? 'kg',
-        plannedQty: 500,
+        sku: '',
+        itemName: '',
+        gradeCode: '',
+        unit: '',
+        plannedQty: 0,
         completedQty: 0,
         rejectedQty: 0,
         targetSpecs: '',
@@ -317,13 +321,12 @@ export class WorkOrdersComponent implements OnInit {
   }
 
   protected removeItem(idx: number): void {
-    if (this.formItems().length <= 1) return;
     this.formItems.update((list) => list.filter((_, i) => i !== idx));
   }
 
   protected saveWorkOrder(): void {
     if (this.saving()) return;
-    if (this.formItems().length === 0) {
+    if (!this.canSaveWorkOrder()) {
       this.error.set('Include at least one production item.');
       return;
     }
@@ -397,7 +400,9 @@ export class WorkOrdersComponent implements OnInit {
       )
       .subscribe({
         next: (updated) => {
-          this.notice.set(`Work Order ${updated.workOrderNumber} marked as ${updated.status.replace('_', ' ')}.`);
+          this.notice.set(
+            `Work Order ${updated.workOrderNumber} marked as ${updated.status.replace('_', ' ')}.`,
+          );
           this.loadAll();
         },
         error: (err: unknown) => this.error.set(salesError(err)),
@@ -414,7 +419,9 @@ export class WorkOrdersComponent implements OnInit {
       )
       .subscribe({
         next: (updated) => {
-          this.notice.set(`QC status for ${updated.workOrderNumber} updated to ${updated.qcStatus}.`);
+          this.notice.set(
+            `QC status for ${updated.workOrderNumber} updated to ${updated.qcStatus}.`,
+          );
           this.loadAll();
         },
         error: (err: unknown) => this.error.set(salesError(err)),
@@ -454,7 +461,16 @@ export class WorkOrdersComponent implements OnInit {
   protected exportCsv(): void {
     downloadCsv(
       `work-orders-${todayIsoDate()}.csv`,
-      ['Work Order #', 'Batch #', 'Kettle / Line', 'Sales Order #', 'Customer', 'Start Date', 'QC', 'Status'],
+      [
+        'Work Order #',
+        'Batch #',
+        'Kettle / Line',
+        'Sales Order #',
+        'Customer',
+        'Start Date',
+        'QC',
+        'Status',
+      ],
       this.filtered().map((w) => [
         w.workOrderNumber,
         w.batchNumber,
@@ -483,5 +499,31 @@ export class WorkOrdersComponent implements OnInit {
       default:
         return 'pill';
     }
+  }
+
+  private resetSourceFields(): void {
+    this.formCustomerName.set('');
+    this.formOrderType.set('make_to_stock');
+    this.formPriority.set('normal');
+    this.formItems.set([]);
+  }
+
+  protected setQuantity(index: number, value: number | null): void {
+    this.formItems.update((items) => items.map((item, i) =>
+      i === index ? { ...item, plannedQty: value ?? 0 } : item,
+    ));
+  }
+
+  protected canSaveWorkOrder(): boolean {
+    const items = this.formItems();
+    const completeItems = items.length > 0 && items.every((item) =>
+      !!item.itemName.trim() && Number.isFinite(item.plannedQty) && item.plannedQty >= 0.001,
+    );
+    return !!this.formKettle() && (this.formOrderType() !== 'make_to_order' || !!this.formSalesOrderId()) && completeItems;
+  }
+
+  protected canComplete(w: WorkOrderRecord): boolean {
+    return w.qcStatus === 'passed' && w.items.some((item) => item.completedQty > 0) &&
+      w.items.every((item) => item.rejectedQty <= item.completedQty);
   }
 }

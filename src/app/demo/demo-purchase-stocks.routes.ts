@@ -1,5 +1,5 @@
 import { HttpErrorResponse, HttpResponse, type HttpInterceptorFn } from '@angular/common/http';
-import type { StockAdjustPayload, StockItemRecord, StockStatus } from '../interface/others';
+import type { StockStatus } from '../interface/others';
 import type {
   DebitNoteRecord,
   PurchaseInvoiceRecord,
@@ -14,7 +14,7 @@ import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
 import { buildVendorSnapshot } from './demo-purchase-stocks-seed';
 import type { DemoDatabase } from './demo-seed';
 
-interface DemoRouteHelpers {
+export interface DemoRouteHelpers {
   ok: <T>(body: T) => ReturnType<HttpInterceptorFn>;
   fail: (status: number, message: string) => ReturnType<HttpInterceptorFn>;
   nextId: (prefix: string) => string;
@@ -366,6 +366,7 @@ export function handlePurchaseAndStocksDemoRoute(
       placeOfSupplyCode: placeCode,
       reason: (body['reason'] as PurchaseReturnRecord['reason']) || 'quality_off_spec',
       reasonDetails: String(body['reasonDetails'] ?? ''),
+      settlementType: (body['settlementType'] as PurchaseReturnRecord['settlementType']) || 'debit_note',
       qcStatus: (body['qcStatus'] as PurchaseReturnRecord['qcStatus']) || 'pending',
       status: (body['status'] as PurchaseReturnRecord['status']) || 'initiated',
       items,
@@ -405,6 +406,7 @@ export function handlePurchaseAndStocksDemoRoute(
     }
     ret.reason = (body['reason'] as PurchaseReturnRecord['reason']) ?? ret.reason;
     ret.reasonDetails = String(body['reasonDetails'] ?? ret.reasonDetails);
+    ret.settlementType = (body['settlementType'] as PurchaseReturnRecord['settlementType']) ?? ret.settlementType;
     ret.qcStatus = (body['qcStatus'] as PurchaseReturnRecord['qcStatus']) ?? ret.qcStatus;
     ret.notes = String(body['notes'] ?? ret.notes);
     return ok({ ...ret });
@@ -525,73 +527,6 @@ export function handlePurchaseAndStocksDemoRoute(
     const dn = db.debitNotes.find((row) => row._id === id);
     if (dn?.status === 'applied') return fail(400, 'Applied debit notes cannot be deleted.');
     db.debitNotes = db.debitNotes.filter((row) => row._id !== id);
-    return ok({ deleted: true });
-  }
-
-  // ── Others: Stocks ─────────────────────────────────────────────────────────
-  if (path === '/api/others/stocks' && method === 'GET') {
-    return ok(db.stocks);
-  }
-  if (path === '/api/others/stocks' && method === 'POST') {
-    const sku = String(body['sku'] ?? '').trim().toUpperCase();
-    if (db.stocks.some((s) => s.sku.toUpperCase() === sku)) {
-      return fail(409, `Stock SKU ${sku} already exists`);
-    }
-    const qty = Math.max(0, Number(body['currentQty'] ?? 0));
-    const reorderLevel = Math.max(0, Number(body['reorderLevel'] ?? 0));
-    const unitCost = Math.max(0, Number(body['unitCost'] ?? 0));
-    const created: StockItemRecord = {
-      ...(body as unknown as StockItemRecord),
-      _id: nextId('stk'),
-      sku,
-      currentQty: qty,
-      reorderLevel,
-      unitCost,
-      status: deriveStockStatus(qty, reorderLevel),
-      stockValue: round2(qty * unitCost),
-    };
-    db.stocks.unshift(created);
-    return ok(created);
-  }
-  if (/^\/api\/others\/stocks\/[^/]+\/adjust$/.test(path) && method === 'PATCH') {
-    const id = path.split('/')[4];
-    const stock = db.stocks.find((row) => row._id === id);
-    if (!stock) return fail(404, 'Stock item not found');
-    const adj = body as unknown as StockAdjustPayload;
-    let nextQty = stock.currentQty;
-    if (adj.mode === 'in') {
-      nextQty = round2(stock.currentQty + Number(adj.quantity));
-      stock.lastPurchaseDate = new Date().toISOString();
-    } else if (adj.mode === 'out') {
-      if (Number(adj.quantity) > stock.currentQty) {
-        return fail(400, `Cannot deduct ${adj.quantity} ${stock.unit}; only ${stock.currentQty} available`);
-      }
-      nextQty = round2(stock.currentQty - Number(adj.quantity));
-    } else {
-      nextQty = round2(Number(adj.quantity));
-    }
-    stock.currentQty = nextQty;
-    stock.status = deriveStockStatus(nextQty, stock.reorderLevel);
-    stock.stockValue = round2(nextQty * stock.unitCost);
-    if (adj.batchNumber !== undefined) stock.batchNumber = adj.batchNumber;
-    if (adj.supplierName !== undefined) stock.supplierName = adj.supplierName;
-    if (adj.notes !== undefined) stock.notes = adj.notes;
-    return ok({ ...stock });
-  }
-  if (path.startsWith('/api/others/stocks/') && method === 'PUT') {
-    const id = path.split('/').pop()!;
-    const idx = db.stocks.findIndex((row) => row._id === id);
-    if (idx === -1) return fail(404, 'Stock item not found');
-    const merged = { ...db.stocks[idx], ...(body as Partial<StockItemRecord>) };
-    merged.sku = merged.sku.toUpperCase();
-    merged.status = deriveStockStatus(merged.currentQty, merged.reorderLevel);
-    merged.stockValue = round2(merged.currentQty * merged.unitCost);
-    db.stocks[idx] = merged;
-    return ok(merged);
-  }
-  if (path.startsWith('/api/others/stocks/') && method === 'DELETE') {
-    const id = path.split('/').pop()!;
-    db.stocks = db.stocks.filter((row) => row._id !== id);
     return ok({ deleted: true });
   }
 

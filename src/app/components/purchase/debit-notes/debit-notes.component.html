@@ -1,169 +1,218 @@
-<div class="page-header">
-  <div>
-    <h1>Debit Notes</h1>
-    <p class="subtitle">
-      Supplier debit notes for purchase returns, rate differences, shortages, and automatic payable adjustments.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Debit notes">
+  <app-page-header
+    title="Debit notes"
+    description="Supplier debit notes for purchase returns, rate differences, shortages, and automatic payable adjustments."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
     <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
-      + New Debit Note
+      + New debit note
     </button>
-  </div>
-</div>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Debit Notes</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Total Debit Value</div>
-    <div class="stat-value">{{ money(kpis().totalValue) }}</div>
-    <div class="stat-hint">{{ debitNotes().length }} debit notes</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Applied to Bills</div>
-    <div class="stat-value">{{ money(kpis().appliedAmount) }}</div>
-    <div class="stat-hint">Adjusted off vendor payables</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Open Issued</div>
-    <div class="stat-value">{{ kpis().openIssued }}</div>
-    <div class="stat-hint">Pending invoice adjustment</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">Drafts</div>
-    <div class="stat-value">{{ kpis().draftCount }}</div>
-    <div class="stat-hint">Unissued drafts</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Debit Notes</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search DN #, vendor, bill #, return #…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No debit notes found</h3>
-      <p>Create a Debit Note directly or convert from a Purchase Invoice or Purchase Return.</p>
-      <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
-        + New Debit Note
-      </button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Debit Note #</th>
-            <th>Vendor</th>
-            <th>Bill / Return Ref</th>
-            <th>Date</th>
-            <th>Reason</th>
-            <th class="num">Total</th>
-            <th class="num">Applied</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (dn of filtered(); track dn._id) {
-            <tr class="clickable-row" (click)="selected.set(dn)">
-              <td class="mono">{{ dn.debitNoteNumber }}</td>
-              <td><strong>{{ dn.vendorSnapshot.name }}</strong></td>
-              <td class="mono">{{ dn.purchaseInvoiceNumber || dn.purchaseReturnNumber || 'Direct' }}</td>
-              <td class="tnum">{{ dateFmt(dn.debitNoteDate) }}</td>
-              <td>{{ dn.reason.replace('_', ' ') }}</td>
-              <td class="num tnum">{{ money(dn.totals.grandTotal) }}</td>
-              <td class="num tnum"><strong>{{ money(dn.appliedAmount) }}</strong></td>
-              <td><span [class]="pillClass(dn.status)">{{ dn.status }}</span></td>
-              <td class="num" (click)="$event.stopPropagation()">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(dn)">View</button>
-                  @if (dn.status === 'draft') {
-                    <button *purchaseScope="'update'" type="button" class="btn sm" (click)="openEdit(dn)">Edit</button>
-                  }
-                  @if (dn.status !== 'applied') {
-                    <button *purchaseScope="'delete'" type="button" class="btn sm danger-ghost" (click)="deleteTarget.set(dn)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Debit notes summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Total debit value"
+      [value]="money(kpis().totalValue)"
+      note="{{ debitNotes().length }} debit notes"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Applied to bills"
+      [value]="money(kpis().appliedAmount)"
+      note="Adjusted off vendor payables"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Open issued"
+      [value]="kpis().openIssued"
+      note="Pending invoice adjustment"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Drafts"
+      [value]="kpis().draftCount"
+      note="Unissued drafts"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Debit notes list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search debit notes"
+          placeholder="Search DN #, vendor, bill #, return #…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No debit notes found"
+        description="Create a Debit Note directly or convert from a Purchase Invoice or Purchase Return."
+      >
+        <button *purchaseScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + New debit note
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Debit notes table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Debit note #</th>
+              <th scope="col">Vendor</th>
+              <th scope="col">Bill / return ref</th>
+              <th scope="col">Date</th>
+              <th scope="col">Reason</th>
+              <th scope="col" class="ds-number">Total</th>
+              <th scope="col" class="ds-number">Applied</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (dn of listSort.sortedRows(); track dn._id) {
+              <tr class="clickable-row" (click)="selected.set(dn)">
+                <td class="ds-record-number ds-nowrap">{{ dn.debitNoteNumber }}</td>
+                <td>
+                  <strong>{{ dn.vendorSnapshot.name }}</strong>
+                </td>
+                <td class="mono">
+                  {{ dn.purchaseInvoiceNumber || dn.purchaseReturnNumber || 'Direct' }}
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(dn.debitNoteDate) }}</td>
+                <td>{{ dn.reason.replace('_', ' ') }}</td>
+                <td class="ds-number">{{ money(dn.totals.grandTotal) }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(dn.appliedAmount) }}</strong>
+                </td>
+                <td>
+                  <span [class]="pillClass(dn.status)"
+                    ><span>{{ dn.status }}</span></span
+                  >
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="dn.debitNoteNumber"
+                    [menuId]="'debit-notes-actions-' + $index"
+                    (view)="selected.set(dn)"
+                  >
+                    @if (dn.status === 'draft') {
+                      <button
+                        *purchaseScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(dn)"
+                      >
+                        Edit
+                      </button>
+                    }
+                    @if (dn.status === 'draft') {
+                      <button
+                        *purchaseScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); deleteTarget.set(dn)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Create / Edit Debit Note Modal -->
 @if (editorOpen()) {
   <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+    <div
+      class="sales-modal"
+      appRecordEditor
+      #recordEditor="recordEditor"
+      aria-label="Debit notes editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New Debit Note' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Draft Debit Note' : 'Issue GST Debit Note' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Draft Debit Note' : 'Issue GST Debit Note' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
         @if (!editingId() && conversionSource(); as src) {
           <div class="conversion-banner" role="status">
             <div class="conversion-banner-copy">
-              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+              <div
+                class="flow-strip"
+                style="margin-bottom: 4px; padding: 0; border: 0; background: transparent"
+              >
                 <span class="flow-chip">{{ src.sourceLabel }}</span>
                 <span class="flow-arrow" aria-hidden="true">→</span>
                 <span class="flow-chip target">New Debit Note</span>
               </div>
-              <p>You are now in <strong>Debit Notes</strong>. Review the debit amounts and save to adjust vendor payable.</p>
+              <p>
+                You are now in <strong>Debit Notes</strong>. Review the debit amounts and save to
+                adjust vendor payable.
+              </p>
             </div>
             <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
           </div>
@@ -235,12 +284,18 @@
             </label>
             <label>
               Reason Details
-              <input type="text" [ngModel]="formReasonDetails()" (ngModelChange)="formReasonDetails.set($event)" />
+              <input
+                type="text"
+                [ngModel]="formReasonDetails()"
+                (ngModelChange)="formReasonDetails.set($event)"
+              />
             </label>
           </div>
         </div>
 
         <app-line-items-editor
+          [useCatalogPrice]="false"
+          [cardLayout]="true"
           [catalog]="catalog()"
           [items]="formItems()"
           [placeOfSupplyCode]="formPlaceCode()"
@@ -254,19 +309,34 @@
         <div class="modal-card-section">
           <label>
             Debit Note Notes
-            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+            ></textarea>
           </label>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <app-editor-total [total]="recordEditor.lines()?.grandTotal()" />
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
         @if (!editingId()) {
           <button type="button" class="btn" [disabled]="saving()" (click)="saveDebitNote('draft')">
             Save as Draft
           </button>
         }
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveDebitNote(editingId() ? 'draft' : 'issued')">
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving()"
+          (click)="saveDebitNote(editingId() ? 'draft' : 'issued')"
+        >
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Issue Debit Note' }}
         </button>
       </div>
@@ -277,7 +347,11 @@
 <!-- Detail Drawer -->
 @if (selected(); as dn) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Debit note details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Debit note details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -307,7 +381,9 @@
             </div>
             <div class="detail-meta-item">
               <small>Applied Amount</small>
-              <strong class="tnum">{{ money(dn.appliedAmount) }} / {{ money(dn.totals.grandTotal) }}</strong>
+              <strong class="tnum"
+                >{{ money(dn.appliedAmount) }} / {{ money(dn.totals.grandTotal) }}</strong
+              >
             </div>
           </div>
         </div>
@@ -317,16 +393,26 @@
           <div class="table-wrap">
             <table>
               <thead>
-                <tr><th>Item</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Total</th></tr>
+                <tr>
+                  <th>Item</th>
+                  <th>HSN</th>
+                  <th class="num">Qty</th>
+                  <th class="num">Rate</th>
+                  <th class="num">Total</th>
+                </tr>
               </thead>
               <tbody>
                 @for (item of dn.items; track $index) {
                   <tr>
-                    <td><strong>{{ item.itemName }}</strong></td>
+                    <td>
+                      <strong>{{ item.itemName }}</strong>
+                    </td>
                     <td class="mono">{{ item.hsnCode }}</td>
                     <td class="num tnum">{{ item.quantity }} {{ item.unit }}</td>
                     <td class="num tnum">{{ money(item.unitPrice) }}</td>
-                    <td class="num tnum"><strong>{{ money(item.lineTotal) }}</strong></td>
+                    <td class="num tnum">
+                      <strong>{{ money(item.lineTotal) }}</strong>
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -336,17 +422,31 @@
       </div>
 
       <div class="pp-drawer-foot">
-        @if (dn.status !== 'applied') {
-          <button *purchaseScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(dn)">
+        @if (dn.status === 'draft') {
+          <button
+            *purchaseScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="deleteTarget.set(dn)"
+          >
             Delete
           </button>
         }
         @if (dn.status === 'draft') {
-          <button *purchaseScope="'update'" type="button" class="btn" (click)="openEdit(dn)">Edit Draft</button>
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="openEdit(dn)">
+            Edit draft
+          </button>
         }
-        @if (dn.status === 'draft' || dn.status === 'issued') {
-          <button *purchaseScope="'update'" type="button" class="btn" (click)="requestCancel(dn)">Cancel Note</button>
-          <button *purchaseScope="'update'" type="button" class="btn primary" (click)="requestApply(dn)">
+        @if (dn.status === 'draft') {
+          <button *purchaseScope="'update'" type="button" class="btn" (click)="requestCancel(dn)">
+            Cancel Note
+          </button>
+          <button
+            *purchaseScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="requestApply(dn)"
+          >
             Issue &amp; Apply to Bill
           </button>
         }
@@ -358,7 +458,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Debit Note ' + (deleteTarget()?.debitNoteNumber || '')"
-  [message]="'Remove debit note ' + (deleteTarget()?.debitNoteNumber || '') + '? Applied debit notes cannot be deleted.'"
+  [message]="
+    'Remove debit note ' +
+    (deleteTarget()?.debitNoteNumber || '') +
+    '? Applied debit notes cannot be deleted.'
+  "
   confirmLabel="Delete Debit Note"
   [busy]="saving()"
   (confirmed)="confirmDelete()"

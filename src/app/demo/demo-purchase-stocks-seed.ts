@@ -1,4 +1,4 @@
-import type { StockItemRecord } from '../interface/others';
+import { hydrateDemoStocks, type RawDemoStock } from './demo-stock-model';
 import type {
   DebitNoteRecord,
   PurchaseInvoiceRecord,
@@ -581,7 +581,7 @@ export function createPurchaseAndStocksSeed() {
     },
   ];
 
-  const stocks: StockItemRecord[] = [
+  const rawStocks: RawDemoStock[] = [
     {
       _id: 'stk001',
       sku: 'RM-ECH-101',
@@ -742,6 +742,6 @@ export function createPurchaseAndStocksSeed() {
     purchaseInvoices,
     purchaseReturns,
     debitNotes,
-    stocks,
+    stocks: hydrateDemoStocks(rawStocks),
   };
 }

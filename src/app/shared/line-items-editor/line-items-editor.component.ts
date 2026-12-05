@@ -33,6 +33,8 @@ export class LineItemsEditorComponent {
   }
   @Input() showFreightPacking = true;
   @Input() blankNewLines = false;
+  @Input() useCatalogPrice = true;
+  @Input() cardLayout = false;
 
   protected readonly catalogOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'Custom item…' },
@@ -68,13 +70,10 @@ export class LineItemsEditorComponent {
   protected readonly currentPacking = this.packingSig.asReadonly();
 
   protected readonly preview = computed(() =>
-    computeGstPreview(
-      this.itemsSig(),
-      this.placeCodeSig(),
-      this.freightSig(),
-      this.packingSig(),
-    ),
+    computeGstPreview(this.itemsSig(), this.placeCodeSig(), this.freightSig(), this.packingSig()),
   );
+
+  readonly grandTotal = computed(() => this.preview().totals.grandTotal);
 
   protected readonly money = formatMoney;
   protected readonly blankRate = Number.NaN;
@@ -99,13 +98,18 @@ export class LineItemsEditorComponent {
     const found = this.catalog.find((c) => c._id === catalogId);
     if (!found) return;
 
+    const changedProduct = target.catalogItemId !== found._id;
     target.catalogItemId = found._id;
     target.sku = found.sku;
     target.itemName = found.name;
     target.description = found.description || target.description || '';
     target.hsnCode = found.hsnCode || '39073010';
     target.unit = found.unit || 'kg';
-    target.unitPrice = found.defaultPrice;
+    if (this.useCatalogPrice) {
+      target.unitPrice = found.defaultPrice;
+    } else if (changedProduct) {
+      target.unitPrice = Number.NaN;
+    }
     target.gstRate = found.gstRate;
     this.emitItems(next);
   }
@@ -134,7 +138,7 @@ export class LineItemsEditorComponent {
         hsnCode: first?.hsnCode ?? '39073010',
         unit: first?.unit ?? 'kg',
         quantity: this.blankNewLines ? 0 : 100,
-        unitPrice: this.blankNewLines ? Number.NaN : (first?.defaultPrice ?? 0),
+        unitPrice: this.blankNewLines || !this.useCatalogPrice ? Number.NaN : (first?.defaultPrice ?? 0),
         discountPercent: 0,
         gstRate: first?.gstRate ?? 18,
       },

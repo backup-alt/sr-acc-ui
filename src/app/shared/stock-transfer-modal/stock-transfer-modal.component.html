@@ -1,0 +1,172 @@
+@if (open) {
+  <div class="sales-modal-backdrop" (click)="!busy && closed.emit()">
+    <div class="sales-modal stock-transfer-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head create">
+        <div>
+          <span class="mode-badge create">Stock Integration</span>
+          <h2 class="modal-heading">{{ title }}</h2>
+          @if (subtitle) {
+            <p class="muted">{{ subtitle }}</p>
+          }
+        </div>
+        <button type="button" class="btn sm" [disabled]="busy" (click)="closed.emit()">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (validationError || errorMessage) {
+          <p class="notice error" role="alert">{{ validationError || errorMessage }}</p>
+        }
+
+        @if (drafts.length === 0) {
+          <div class="empty-state">
+            <h3>All items already added to Stock</h3>
+            <p>Every item quantity on this document has already been transferred into Stock.</p>
+          </div>
+        } @else {
+          @for (row of drafts; track row.lineIndex) {
+            <div class="modal-card-section transfer-line-card" [class.muted-card]="!row.include">
+              <div class="transfer-line-head">
+                <label class="include-check">
+                  <input type="checkbox" [(ngModel)]="row.include" />
+                  <strong>{{ row.itemName }}</strong>
+                </label>
+                <span class="pill neutral tnum">Remaining: {{ row.remainingQty }} {{ row.unit }}</span>
+              </div>
+
+              @if (row.include) {
+                <div class="form-grid" style="margin-top: 10px;">
+                  <label>
+                    Stock Action *
+                    <select
+                      class="native-select"
+                      [ngModel]="row.mode"
+                      (ngModelChange)="onModeChange(row, $event)"
+                    >
+                      <option value="new_batch">Create New Batch</option>
+                      <option value="existing_batch" [disabled]="batchesFor(row.productId).length === 0 && row.productId !== '__new__'">
+                        Add to Existing Batch
+                      </option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Stock Product *
+                    <select
+                      class="native-select"
+                      [ngModel]="row.productId"
+                      (ngModelChange)="onProductChange(row, $event)"
+                    >
+                      @for (p of stockProducts; track p._id) {
+                        <option [value]="p._id">
+                          {{ p.itemName }} ({{ p.currentQty }} {{ p.unit }} · {{ p.batches.length }} batches)
+                        </option>
+                      }
+                      @if (row.mode === 'new_batch') {
+                        <option value="__new__">+ Create New Product…</option>
+                      }
+                    </select>
+                  </label>
+
+                  <label>
+                    Quantity to Add ({{ row.unit }}) *
+                    <input
+                      type="number"
+                      min="0.01"
+                      [max]="row.remainingQty"
+                      step="0.01"
+                      [(ngModel)]="row.quantity"
+                    />
+                  </label>
+
+                  @if (row.mode === 'existing_batch') {
+                    <label>
+                      Existing Batch *
+                      <select class="native-select mono" [(ngModel)]="row.batchId">
+                        <option value="">Select batch…</option>
+                        @for (b of batchesFor(row.productId); track b._id) {
+                          <option [value]="b._id">
+                            {{ b.sku }} — {{ b.quantity }} {{ row.unit }} · {{ money(b.purchasePrice) }}{{ b.expiryDate ? ' · Exp ' + dateFmt(b.expiryDate) : '' }}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  } @else {
+                    <label>
+                      New Batch SKU *
+                      <input
+                        type="text"
+                        class="mono"
+                        [ngModel]="row.batchSku"
+                        (ngModelChange)="row.batchSku = $event.toUpperCase()"
+                        placeholder="Unique batch SKU"
+                      />
+                    </label>
+                  }
+
+                  <label>
+                    Purchase Price (INR / {{ row.unit }})
+                    <input type="number" min="0" step="0.01" [(ngModel)]="row.purchasePrice" />
+                  </label>
+
+                  <label>
+                    Expiry Date
+                    <input type="date" [(ngModel)]="row.expiryDate" />
+                  </label>
+
+                  @if (row.mode === 'new_batch') {
+                    <label>
+                      Pack Size (optional)
+                      <input type="text" [(ngModel)]="row.packSize" placeholder="e.g. 35 kg can / 210 kg barrel" />
+                    </label>
+                  }
+                </div>
+
+                @if (row.mode === 'new_batch' && row.productId === '__new__') {
+                  <div class="new-product-inline">
+                    <div class="drawer-section-title">New Stock Product Details</div>
+                    <div class="form-grid">
+                      <label>
+                        New Product Name *
+                        <input type="text" [(ngModel)]="row.newProductName" />
+                      </label>
+                      <label>
+                        Type
+                        <select class="native-select" [(ngModel)]="row.newProductType">
+                          <option value="raw_material">Raw Material</option>
+                          <option value="finished_good">Finished Good</option>
+                          <option value="packaging">Packaging</option>
+                          <option value="consumable">Consumable</option>
+                        </select>
+                      </label>
+                      <label>
+                        Category
+                        <input type="text" [(ngModel)]="row.newProductCategory" />
+                      </label>
+                      <label>
+                        Min Quantity Threshold
+                        <input type="number" min="0" step="0.01" [(ngModel)]="row.newProductReorderLevel" />
+                      </label>
+                      <label>
+                        Location
+                        <input type="text" [(ngModel)]="row.newProductLocation" />
+                      </label>
+                    </div>
+                  </div>
+                }
+              }
+            </div>
+          }
+        }
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="busy" (click)="closed.emit()">Cancel</button>
+        @if (drafts.length > 0) {
+          <button type="button" class="btn primary" [disabled]="busy" (click)="submit()">
+            {{ busy ? 'Adding to Stock…' : 'Confirm Add to Stock' }}
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}

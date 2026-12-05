@@ -1,175 +1,229 @@
-<div class="page-header">
-  <div>
-    <h1>Work Orders</h1>
-    <p class="subtitle">
-      Manufacturing and kettle production instructions — manage batches, shop-floor progress, and QC release separately from dispatch.
-    </p>
-  </div>
-  <div class="header-actions">
+<section class="ds-list-page" aria-label="Work orders">
+  <app-page-header
+    title="Work orders"
+    description="Manufacturing and kettle production instructions — manage batches, shop-floor progress, and QC release separately from dispatch."
+  >
     <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
       Export CSV
     </button>
-    <button type="button" class="btn primary" (click)="openCreate()">+ New Work Order</button>
-  </div>
-</div>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New work order
+    </button>
+  </app-page-header>
 
-@if (transitionBanner(); as tb) {
-  <div class="transition-banner" role="status">
-    <div class="transition-banner-main">
-      <span class="pill green">Work Orders</span>
-      <span>{{ tb.message }}</span>
-    </div>
-    <div class="transition-banner-actions">
-      <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
-      <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">Dismiss</button>
-    </div>
-  </div>
-}
-@if (error()) {
-  <p class="notice error" role="alert">{{ error() }}</p>
-}
-@if (notice()) {
-  <p class="notice success" role="status">{{ notice() }}</p>
-}
-
-<section class="summary-grid">
-  <div class="stat-card accent">
-    <div class="stat-label">Planned / Released</div>
-    <div class="stat-value">{{ kpis().planned }}</div>
-    <div class="stat-hint">Queued for kettle reaction</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">In Progress</div>
-    <div class="stat-value">{{ kpis().inProgress }}</div>
-    <div class="stat-hint">Active plant batches</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-label">QC Pending</div>
-    <div class="stat-value">{{ kpis().qcPending }}</div>
-    <div class="stat-hint">Awaiting lab clearance</div>
-  </div>
-  <div class="stat-card positive">
-    <div class="stat-label">Completed</div>
-    <div class="stat-value">{{ kpis().completed }}</div>
-    <div class="stat-hint">Produced &amp; batch logged</div>
-  </div>
-</section>
-
-<section class="card">
-  <div class="filter-bar">
-    <div class="filter-pills">
-      @for (tab of statusTabs(); track tab.key) {
-        <button
-          type="button"
-          class="filter-pill"
-          [class.active]="statusFilter() === tab.key"
-          (click)="statusFilter.set(tab.key)"
-        >
-          <span>{{ tab.label }}</span>
-          <span class="count">{{ tab.count }}</span>
+  @if (transitionBanner(); as tb) {
+    <div class="transition-banner" role="status">
+      <div class="transition-banner-main">
+        <span class="pill green">Work Orders</span>
+        <span>{{ tb.message }}</span>
+      </div>
+      <div class="transition-banner-actions">
+        <a class="btn sm" [routerLink]="tb.backRoute">← {{ tb.backLabel }}</a>
+        <button type="button" class="btn sm ghost" (click)="transitionBanner.set(null)">
+          Dismiss
         </button>
-      }
-    </div>
-    <input
-      type="search"
-      class="search-input"
-      placeholder="Search WO #, batch #, kettle, SO #…"
-      [ngModel]="searchTerm()"
-      (ngModelChange)="searchTerm.set($event)"
-    />
-  </div>
-
-  @if (loading()) {
-    <div class="skeleton-list">
-      <div class="pp-skeleton"></div>
-      <div class="pp-skeleton"></div>
-    </div>
-  } @else if (filtered().length === 0) {
-    <div class="empty-state">
-      <h3>No work orders found</h3>
-      <p>Create a kettle production work order from a sales order or for safety stock.</p>
-      <button type="button" class="btn primary" (click)="openCreate()">+ New Work Order</button>
-    </div>
-  } @else {
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Work Order #</th>
-            <th>Batch #</th>
-            <th>Kettle / Line</th>
-            <th>Sales Order / Customer</th>
-            <th>Planned Start</th>
-            <th>QC</th>
-            <th>Status</th>
-            <th class="num">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (w of filtered(); track w._id) {
-            <tr class="clickable-row" (click)="selected.set(w)">
-              <td><strong class="mono">{{ w.workOrderNumber }}</strong></td>
-              <td class="mono">{{ w.batchNumber }}</td>
-              <td>{{ w.kettleOrLine }}</td>
-              <td>
-                <div><strong>{{ w.salesOrderNumber || 'Make to Stock' }}</strong></div>
-                <small class="muted">{{ w.customerName || 'Internal' }}</small>
-              </td>
-              <td class="tnum">{{ dateFmt(w.plannedStartDate) }}</td>
-              <td>
-                <span
-                  class="pill"
-                  [class.green]="w.qcStatus === 'passed'"
-                  [class.amber]="w.qcStatus === 'pending'"
-                  [class.red]="w.qcStatus === 'failed' || w.qcStatus === 'hold'"
-                >
-                  {{ w.qcStatus }}
-                </span>
-              </td>
-              <td><span [class]="pillClass(w.status)">{{ w.status.replace('_', ' ') }}</span></td>
-              <td class="num">
-                <div class="table-actions">
-                  <button type="button" class="btn sm" (click)="selected.set(w); $event.stopPropagation()">View</button>
-                  @if (w.status !== 'completed' && w.status !== 'cancelled') {
-                    <button type="button" class="btn sm" (click)="openEdit(w, $event)">Edit</button>
-                  }
-                  @if (w.status !== 'completed') {
-                    <button type="button" class="btn sm danger-ghost" (click)="requestDelete(w, $event)">Delete</button>
-                  }
-                </div>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      </div>
     </div>
   }
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Work orders summary">
+    <app-stat-card
+      tone="primary"
+      icon="▤"
+      label="Planned / released"
+      [value]="kpis().planned"
+      note="Queued for kettle reaction"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="In progress"
+      [value]="kpis().inProgress"
+      note="Active plant batches"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="QC pending"
+      [value]="kpis().qcPending"
+      note="Awaiting lab clearance"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Completed"
+      [value]="kpis().completed"
+      note="Produced &amp; batch logged"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Work orders list">
+    <div class="ds-table-toolbar">
+      <app-filter-tabs
+        [options]="statusTabs()"
+        [selected]="statusFilter()"
+        (selectedChange)="statusFilter.set($event)"
+      />
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search work orders"
+          placeholder="Search WO #, batch #, kettle, SO #…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No work orders found"
+        description="Create a kettle production work order from a sales order or for safety stock."
+      >
+        <button *salesScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+          + New work order
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Work orders table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Work order #</th>
+              <th scope="col">Batch #</th>
+              <th scope="col">Kettle / line</th>
+              <th scope="col">Sales order / customer</th>
+              <th scope="col">Planned start</th>
+              <th scope="col">QC</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (w of listSort.sortedRows(); track w._id) {
+              <tr class="clickable-row" (click)="selected.set(w)">
+                <td>
+                  <strong class="ds-record-number ds-nowrap">{{ w.workOrderNumber }}</strong>
+                </td>
+                <td class="mono">{{ w.batchNumber }}</td>
+                <td>{{ w.kettleOrLine }}</td>
+                <td>
+                  <div>
+                    <strong>{{ w.salesOrderNumber || 'Make to Stock' }}</strong>
+                  </div>
+                  <small class="muted">{{ w.customerName || 'Internal' }}</small>
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(w.plannedStartDate) }}</td>
+                <td>
+                  <span
+                    class="pill"
+                    [class.green]="w.qcStatus === 'passed'"
+                    [class.amber]="w.qcStatus === 'pending'"
+                    [class.red]="w.qcStatus === 'failed' || w.qcStatus === 'hold'"
+                  >
+                    {{ w.qcStatus }}
+                  </span>
+                </td>
+                <td>
+                  <span [class]="pillClass(w.status)"
+                    ><span>{{ w.status.split('_').join(' ') }}</span></span
+                  >
+                </td>
+                <td class="ds-number">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="w.workOrderNumber"
+                    [menuId]="'work-orders-actions-' + $index"
+                    (view)="selected.set(w); $event.stopPropagation()"
+                  >
+                    @if (w.status !== 'completed' && w.status !== 'cancelled') {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(w, $event)"
+                      >
+                        Edit
+                      </button>
+                    }
+                    @if (w.status !== 'completed') {
+                      <button
+                        *salesScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); requestDelete(w, $event)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
 </section>
 
 <!-- Blurred Create / Edit Work Order Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+  <div
+    *salesScope="editingId() ? 'update' : 'write'"
+    class="sales-modal-backdrop"
+    (click)="!saving() && editorOpen.set(false)"
+  >
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Work orders editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="!!editingId()">
         <div>
           <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
             {{ editingId() ? 'Editing ' + editingNumber() : 'New Work Order' }}
           </span>
-          <h2 class="modal-heading">{{ editingId() ? 'Edit Production Work Order' : 'Release Production Work Order' }}</h2>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Production Work Order' : 'Release Production Work Order' }}
+          </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
         @if (!editingId() && conversionSource(); as src) {
           <div class="conversion-banner" role="status">
             <div class="conversion-banner-copy">
-              <div class="flow-strip" style="margin-bottom: 4px; padding: 0; border: 0; background: transparent;">
+              <div
+                class="flow-strip"
+                style="margin-bottom: 4px; padding: 0; border: 0; background: transparent"
+              >
                 <span class="flow-chip">{{ src.sourceLabel }}</span>
                 <span class="flow-arrow" aria-hidden="true">→</span>
                 <span class="flow-chip target">New Work Order</span>
               </div>
-              <p>You are now in <strong>Others → Work Orders</strong>. Review the prefilled items and save to release the work order.</p>
+              <p>
+                You are now in <strong>Others → Work Orders</strong>. Review the prefilled items and
+                save to release the work order.
+              </p>
             </div>
             <a class="btn sm" [routerLink]="src.backRoute">← {{ src.backLabel }}</a>
           </div>
@@ -209,23 +263,46 @@
             </label>
             <label>
               Batch Number
-              <input type="text" [ngModel]="formBatch()" (ngModelChange)="formBatch.set($event)" placeholder="Auto if blank" />
+              <input
+                type="text"
+                [ngModel]="formBatch()"
+                (ngModelChange)="formBatch.set($event)"
+                placeholder="Auto if blank"
+              />
             </label>
             <label>
               Supervisor
-              <input type="text" [ngModel]="formSupervisor()" (ngModelChange)="formSupervisor.set($event)" placeholder="Shift supervisor" />
+              <input
+                type="text"
+                [ngModel]="formSupervisor()"
+                (ngModelChange)="formSupervisor.set($event)"
+                placeholder="Shift supervisor"
+              />
             </label>
             <label>
               Customer / Stock Reference
-              <input type="text" [ngModel]="formCustomerName()" (ngModelChange)="formCustomerName.set($event)" [disabled]="!!editingId()" />
+              <input
+                type="text"
+                [ngModel]="formCustomerName()"
+                (ngModelChange)="formCustomerName.set($event)"
+                [disabled]="!!editingId()"
+              />
             </label>
             <label>
               Planned Start Date
-              <input type="date" [ngModel]="formStartDate()" (ngModelChange)="formStartDate.set($event)" />
+              <input
+                type="date"
+                [ngModel]="formStartDate()"
+                (ngModelChange)="formStartDate.set($event)"
+              />
             </label>
             <label>
               Planned End Date
-              <input type="date" [ngModel]="formEndDate()" (ngModelChange)="formEndDate.set($event)" />
+              <input
+                type="date"
+                [ngModel]="formEndDate()"
+                (ngModelChange)="formEndDate.set($event)"
+              />
             </label>
             <label>
               Priority
@@ -239,68 +316,90 @@
           </div>
         </div>
 
-        <div class="line-items-box">
+        <section class="line-items-box ds-operational-items">
           <div class="line-items-header">
             <strong>Production Items &amp; Target Quantities</strong>
-            <button type="button" class="btn sm" (click)="addItem()">+ Add Grade</button>
+            <button type="button" class="btn sm" (click)="addItem()">+ Add grade</button>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Resin Grade</th>
-                  <th style="width: 105px">Planned</th>
-                  <th style="width: 105px">Completed</th>
-                  <th style="width: 74px">Unit</th>
-                  <th>Target QC Specs</th>
-                  <th style="width: 46px"></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (item of formItems(); track $index; let idx = $index) {
-                  <tr>
-                    <td>
-                      <app-select
-                        size="sm"
-                        placeholder="Custom…"
-                        searchPlaceholder="Search SKU or resin…"
-                        [options]="catalogOptions()"
-                        [value]="item.catalogItemId || ''"
-                        (valueChange)="pickCatalogItem(idx, $event)"
-                        ariaLabel="Resin Grade"
-                      />
-                    </td>
-                    <td><input type="number" min="1" [(ngModel)]="item.plannedQty" /></td>
-                    <td><input type="number" min="0" [(ngModel)]="item.completedQty" /></td>
-                    <td><input type="text" [(ngModel)]="item.unit" /></td>
-                    <td><input type="text" [(ngModel)]="item.targetSpecs" placeholder="Acid Value <= 10" /></td>
-                    <td>
-                      <button type="button" class="btn sm ghost" [disabled]="formItems().length <= 1" (click)="removeItem(idx)">✕</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+          <div class="ds-operational-items-body">
+            @for (item of formItems(); track $index; let idx = $index) {
+              <section class="ds-operational-item">
+                <h4>Item {{ idx + 1 }}</h4>
+                <label
+                  >Resin grade<app-select
+                    size="sm"
+                    placeholder="Custom…"
+                    searchPlaceholder="Search SKU or resin…"
+                    [options]="catalogOptions()"
+                    [value]="item.catalogItemId || ''"
+                    (valueChange)="pickCatalogItem(idx, $event)"
+                    ariaLabel="Resin Grade"
+                /></label>
+                <label
+                  >Planned quantity<input
+                    type="number"
+                    min="1"
+                    [ngModel]="item.plannedQty || null"
+                    (ngModelChange)="setQuantity(idx, $event)"
+                /></label>
+                <label
+                  >Completed quantity<input type="number" min="0" [(ngModel)]="item.completedQty"
+                /></label>
+                <label>Unit<input type="text" [(ngModel)]="item.unit" /></label>
+                <label
+                  >Target QC specs<input
+                    type="text"
+                    [(ngModel)]="item.targetSpecs"
+                    placeholder="Acid Value <= 10"
+                /></label>
+                <button
+                  type="button"
+                  class="btn sm ghost"
+                  (click)="removeItem(idx)"
+                  [attr.aria-label]="'Remove item ' + (idx + 1)"
+                >
+                  Remove
+                </button>
+              </section>
+            }
           </div>
-        </div>
+        </section>
 
         <div class="modal-card-section">
           <div class="form-grid">
             <label>
               Process Instructions
-              <textarea [ngModel]="formInstructions()" (ngModelChange)="formInstructions.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formInstructions()"
+                (ngModelChange)="formInstructions.set($event)"
+                rows="2"
+              ></textarea>
             </label>
             <label>
               Delay Reason / Notes
-              <textarea [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)" rows="2"></textarea>
+              <textarea
+                [ngModel]="formNotes()"
+                (ngModelChange)="formNotes.set($event)"
+                rows="2"
+              ></textarea>
             </label>
           </div>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
-        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveWorkOrder()">
+        @if (error()) {
+          <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+        }
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          [disabled]="saving() || !canSaveWorkOrder()"
+          type="button"
+          class="btn primary"
+          (click)="saveWorkOrder()"
+        >
           {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Release Work Order' }}
         </button>
       </div>
@@ -311,7 +410,11 @@
 <!-- Blurred Detail Drawer -->
 @if (selected(); as w) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Work order details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Work order details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -390,31 +493,90 @@
         <div class="drawer-section">
           <div class="drawer-section-title">QC Lab Disposition</div>
           <div class="action-row">
-            <button type="button" class="btn sm" [disabled]="saving()" (click)="updateQc(w, 'pending')">Pending</button>
-            <button type="button" class="btn sm success" [disabled]="saving()" (click)="updateQc(w, 'passed')">Pass QC</button>
-            <button type="button" class="btn sm" [disabled]="saving()" (click)="updateQc(w, 'hold')">Hold</button>
-            <button type="button" class="btn sm danger" [disabled]="saving()" (click)="updateQc(w, 'failed')">Fail</button>
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm"
+              [disabled]="saving()"
+              (click)="updateQc(w, 'pending')"
+            >
+              Pending
+            </button>
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm success"
+              [disabled]="saving()"
+              (click)="updateQc(w, 'passed')"
+            >
+              Pass QC
+            </button>
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm"
+              [disabled]="saving()"
+              (click)="updateQc(w, 'hold')"
+            >
+              Hold
+            </button>
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn sm danger"
+              [disabled]="saving()"
+              (click)="updateQc(w, 'failed')"
+            >
+              Fail
+            </button>
           </div>
         </div>
       </div>
 
       <div class="pp-drawer-foot">
         @if (w.status !== 'completed') {
-          <button type="button" class="btn danger-ghost" (click)="requestDelete(w)">Delete</button>
+          <button
+            *salesScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="requestDelete(w)"
+          >
+            Delete
+          </button>
         }
         @if (w.status !== 'completed' && w.status !== 'cancelled') {
-          <button type="button" class="btn" (click)="openEdit(w)">Edit</button>
+          <button *salesScope="'update'" type="button" class="btn" (click)="openEdit(w)">
+            Edit
+          </button>
           @if (w.status === 'planned' || w.status === 'released' || w.status === 'on_hold') {
-            <button type="button" class="btn" [disabled]="saving()" (click)="updateStatus(w, 'in_progress')">
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn"
+              [disabled]="saving()"
+              (click)="updateStatus(w, 'in_progress')"
+            >
               Start Production
             </button>
           }
           @if (w.status === 'in_progress') {
-            <button type="button" class="btn" [disabled]="saving()" (click)="updateStatus(w, 'qc_pending')">
+            <button
+              *salesScope="'update'"
+              type="button"
+              class="btn"
+              [disabled]="saving()"
+              (click)="updateStatus(w, 'qc_pending')"
+            >
               Send to QC
             </button>
           }
-          <button type="button" class="btn primary" [disabled]="saving()" (click)="updateStatus(w, 'completed')">
+          <button
+            [disabled]="saving() || !canComplete(w)"
+            *salesScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="updateStatus(w, 'completed')"
+          >
             Mark Completed
           </button>
         }
@@ -426,7 +588,11 @@
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Work Order ' + (deleteTarget()?.workOrderNumber || '')"
-  [message]="'Remove work order ' + (deleteTarget()?.workOrderNumber || '') + '? Completed work orders cannot be deleted.'"
+  [message]="
+    'Remove work order ' +
+    (deleteTarget()?.workOrderNumber || '') +
+    '? Completed work orders cannot be deleted.'
+  "
   confirmLabel="Delete Work Order"
   [busy]="saving()"
   (confirmed)="confirmDelete()"

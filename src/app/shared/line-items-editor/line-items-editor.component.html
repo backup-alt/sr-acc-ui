@@ -1,16 +1,22 @@
-<div class="line-items-box">
+<div class="line-items-box" [class.line-items-cards]="cardLayout">
   <div class="line-items-header">
     <div>
-      <strong>Line Items &amp; GST Breakdown</strong>
+      <strong>{{ cardLayout ? 'Line items' : 'Line Items & GST Breakdown' }}</strong>
       <span class="pill blue ml-pill">
-        {{ preview().totals.supplyType === 'intra_state' ? 'Intra-State (CGST + SGST)' : 'Inter-State (IGST)' }}
+        {{
+          preview().totals.supplyType === 'intra_state'
+            ? 'Intra-State (CGST + SGST)'
+            : 'Inter-State (IGST)'
+        }}
       </span>
     </div>
-    <button type="button" class="btn sm" (click)="addLine()">+ Add Item</button>
+    <button type="button" class="btn sm" [class.item-add-desktop]="cardLayout" (click)="addLine()">
+      {{ cardLayout ? '+ Add item' : '+ Add Item' }}
+    </button>
   </div>
 
   <div class="table-wrap">
-    <table class="line-items-table">
+    <table class="line-items-table" [attr.role]="cardLayout ? 'presentation' : null">
       <thead>
         <tr>
           <th style="min-width: 195px">Product / Custom Item</th>
@@ -28,17 +34,26 @@
         @for (item of currentItems(); track $index; let idx = $index) {
           @let computedLine = preview().items[idx];
           <tr>
-            <td>
-              <app-select
-                size="sm"
-                placeholder="Custom item…"
-                searchPlaceholder="Search SKU or resin grade…"
-                ariaLabel="Select catalog grade"
-                [options]="catalogOptions()"
-                [value]="item.catalogItemId || ''"
-                (valueChange)="pickCatalog(idx, $event)"
-              />
+            <td class="item-product">
+              @if (cardLayout) {
+                <p class="item-heading">Item {{ idx + 1 }}</p>
+              }
+              @if (useCatalogPrice || catalog.length) {
+                <app-select
+                  size="sm"
+                  placeholder="Custom item…"
+                  searchPlaceholder="Search SKU or resin grade…"
+                  ariaLabel="Select catalog grade"
+                  [options]="catalogOptions()"
+                  [value]="item.catalogItemId || ''"
+                  (valueChange)="pickCatalog(idx, $event)"
+                />
+              }
+              @if (cardLayout) {
+                <label [attr.for]="'quotation-line-name-' + idx">Item name</label>
+              }
               <input
+                [attr.id]="cardLayout ? 'quotation-line-name-' + idx : null"
                 type="text"
                 class="item-name-input"
                 placeholder="Item / resin grade name"
@@ -48,17 +63,15 @@
                 required
               />
             </td>
-            <td>
+            @if (!cardLayout) {
+              <ng-container *ngTemplateOutlet="hsnCell" />
+            }
+            <td class="item-quantity">
+              @if (cardLayout) {
+                <label [attr.for]="'quotation-line-qty-' + idx">Quantity</label>
+              }
               <input
-                type="text"
-                [ngModel]="item.hsnCode"
-                [ngModelOptions]="{ standalone: true }"
-                (ngModelChange)="updateField(idx, 'hsnCode', $event)"
-                placeholder="39073010"
-              />
-            </td>
-            <td>
-              <input
+                [attr.id]="cardLayout ? 'quotation-line-qty-' + idx : null"
                 type="number"
                 min="0.001"
                 step="any"
@@ -67,26 +80,43 @@
                 (ngModelChange)="updateField(idx, 'quantity', +$event)"
               />
             </td>
-            <td>
+            <td class="item-unit">
+              @if (cardLayout) {
+                <label [attr.for]="'quotation-line-unit-' + idx">Unit</label>
+              }
               <input
+                [attr.id]="cardLayout ? 'quotation-line-unit-' + idx : null"
                 type="text"
                 [ngModel]="item.unit"
                 [ngModelOptions]="{ standalone: true }"
                 (ngModelChange)="updateField(idx, 'unit', $event)"
               />
             </td>
-            <td>
+            <td class="item-rate">
+              @if (cardLayout) {
+                <label [attr.for]="'quotation-line-rate-' + idx">Rate (₹)</label>
+              }
               <input
+                [attr.id]="cardLayout ? 'quotation-line-rate-' + idx : null"
                 type="number"
                 min="0"
                 step="any"
-                [ngModel]="blankNewLines && !hasRate(item.unitPrice) ? null : item.unitPrice"
+                [ngModel]="!hasRate(item.unitPrice) ? null : item.unitPrice"
                 [ngModelOptions]="{ standalone: true }"
-                (ngModelChange)="updateField(idx, 'unitPrice', $event === null ? blankRate : +$event)"
+                (ngModelChange)="
+                  updateField(idx, 'unitPrice', $event === null ? blankRate : +$event)
+                "
               />
             </td>
-            <td>
+            @if (cardLayout) {
+              <ng-container *ngTemplateOutlet="hsnCell" />
+            }
+            <td class="item-discount">
+              @if (cardLayout) {
+                <label [attr.for]="'quotation-line-discount-' + idx">Discount %</label>
+              }
               <input
+                [attr.id]="cardLayout ? 'quotation-line-discount-' + idx : null"
                 type="number"
                 min="0"
                 max="100"
@@ -96,8 +126,12 @@
                 (ngModelChange)="updateField(idx, 'discountPercent', +$event)"
               />
             </td>
-            <td>
+            <td class="item-gst">
+              @if (cardLayout) {
+                <label [attr.for]="'quotation-line-gst-' + idx">GST %</label>
+              }
               <input
+                [attr.id]="cardLayout ? 'quotation-line-gst-' + idx : null"
                 type="number"
                 min="0"
                 max="100"
@@ -107,31 +141,59 @@
                 (ngModelChange)="updateField(idx, 'gstRate', +$event)"
               />
             </td>
-            <td class="num">
+            <td class="num item-total">
+              @if (cardLayout) {
+                <span>Line total</span>
+              }
               <strong>{{ money(computedLine?.lineTotal ?? 0) }}</strong>
             </td>
-            <td>
+            <td class="item-remove">
               <button
                 type="button"
                 class="btn sm ghost"
                 title="Remove line"
+                [attr.aria-label]="cardLayout ? 'Remove item ' + (idx + 1) : null"
                 [disabled]="!blankNewLines && currentItems().length <= 1"
                 (click)="removeLine(idx)"
               >
-                ✕
+                {{ cardLayout ? 'Remove' : '✕' }}
               </button>
             </td>
+            <ng-template #hsnCell>
+              <td class="item-hsn">
+                @if (cardLayout) {
+                  <label [attr.for]="'quotation-line-hsn-' + idx">HSN</label>
+                }
+                <input
+                  [attr.id]="cardLayout ? 'quotation-line-hsn-' + idx : null"
+                  type="text"
+                  [ngModel]="item.hsnCode"
+                  [ngModelOptions]="{ standalone: true }"
+                  (ngModelChange)="updateField(idx, 'hsnCode', $event)"
+                  placeholder="39073010"
+                />
+              </td>
+            </ng-template>
           </tr>
         }
       </tbody>
     </table>
   </div>
 
+  @if (cardLayout) {
+    <div class="item-add">
+      <button type="button" class="btn sm" (click)="addLine()">+ Add item</button>
+    </div>
+  }
+
   <div class="editor-footer">
+    @if (cardLayout) {
+      <h3>Charges and tax</h3>
+    }
     @if (showFreightPacking) {
       <div class="charges-grid">
         <label>
-          Freight Charges (₹)
+          {{ cardLayout ? 'Freight (₹)' : 'Freight Charges (₹)' }}
           <input
             type="number"
             min="0"
@@ -142,7 +204,7 @@
           />
         </label>
         <label>
-          Packing Charges (₹)
+          {{ cardLayout ? 'Packing (₹)' : 'Packing Charges (₹)' }}
           <input
             type="number"
             min="0"
@@ -157,7 +219,7 @@
 
     <div class="gst-box summary-box">
       <div class="gst-row">
-        <span class="muted">Taxable Value</span>
+        <span class="muted">{{ cardLayout ? 'Taxable value' : 'Taxable Value' }}</span>
         <span class="tnum">{{ money(preview().totals.taxableTotal) }}</span>
       </div>
       @if (preview().totals.discountTotal > 0) {
@@ -183,18 +245,18 @@
       }
       @if (currentFreight() > 0 || currentPacking() > 0) {
         <div class="gst-row">
-          <span class="muted">Freight &amp; Packing</span>
+          <span class="muted">{{ cardLayout ? 'Freight and packing' : 'Freight & Packing' }}</span>
           <span class="tnum">{{ money(currentFreight() + currentPacking()) }}</span>
         </div>
       }
       @if (preview().totals.roundOff !== 0) {
         <div class="gst-row">
-          <span class="muted">Round Off</span>
+          <span class="muted">{{ cardLayout ? 'Round off' : 'Round Off' }}</span>
           <span class="tnum">{{ preview().totals.roundOff }}</span>
         </div>
       }
       <div class="gst-row grand">
-        <span>Grand Total</span>
+        <span>{{ cardLayout ? 'Grand total' : 'Grand Total' }}</span>
         <span class="tnum">{{ money(preview().totals.grandTotal) }}</span>
       </div>
     </div>

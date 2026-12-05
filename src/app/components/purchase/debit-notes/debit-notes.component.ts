@@ -1,4 +1,12 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
@@ -19,7 +27,6 @@ import {
 } from '../../../interface/sales';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
-import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
@@ -43,6 +50,7 @@ interface TransitionBanner {
   backLabel: string;
   backRoute: string;
 }
+import { alphabetical, dateSorts, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-debit-notes',
@@ -52,7 +60,6 @@ interface TransitionBanner {
 })
 export class DebitNotesComponent implements OnInit {
   private readonly api = inject(PurchaseApiService);
-  private readonly salesApi = inject(SalesApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -71,7 +78,10 @@ export class DebitNotesComponent implements OnInit {
   ];
   protected readonly returnOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'None' },
-    ...this.returns().map((r) => ({ value: r._id, label: `${r.returnNumber} — ${r.vendorSnapshot.name}` })),
+    ...this.returns().map((r) => ({
+      value: r._id,
+      label: `${r.returnNumber} — ${r.vendorSnapshot.name}`,
+    })),
   ]);
   protected readonly invoiceOptions = computed<SelectOption[]>(() => [
     { value: '', label: 'None / Unlinked' },
@@ -102,6 +112,11 @@ export class DebitNotesComponent implements OnInit {
   protected readonly catalog = signal<CatalogItemRecord[]>([]);
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<DebitNoteRecord>(
+    (row) => row.debitNoteDate,
+    highestFirst<DebitNoteRecord>('Highest total', (row) => row.totals.grandTotal),
+    alphabetical<DebitNoteRecord>('Vendor A–Z', (row) => row.vendorSnapshot.name),
+  );
 
   protected readonly selected = signal<DebitNoteRecord | null>(null);
   protected readonly deleteTarget = signal<DebitNoteRecord | null>(null);
@@ -171,6 +186,9 @@ export class DebitNotesComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadAll();
+    this.api.listOptionalCatalog()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((catalog) => this.catalog.set(catalog));
   }
 
   protected loadAll(): void {
@@ -181,19 +199,17 @@ export class DebitNotesComponent implements OnInit {
       vendors: this.api.listVendors({ status: 'active' }),
       invoices: this.api.listPurchaseInvoices(),
       returns: this.api.listPurchaseReturns(),
-      catalog: this.salesApi.listCatalog(),
     })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: ({ debitNotes, vendors, invoices, returns, catalog }) => {
+        next: ({ debitNotes, vendors, invoices, returns }) => {
           this.debitNotes.set(debitNotes);
           this.vendors.set(vendors);
           this.invoices.set(invoices);
           this.returns.set(returns);
-          this.catalog.set(catalog);
 
           const fromReturnId = this.route.snapshot.queryParamMap.get('fromReturnId');
           const fromInvoiceId = this.route.snapshot.queryParamMap.get('fromInvoiceId');
@@ -306,7 +322,7 @@ export class DebitNotesComponent implements OnInit {
         hsnCode: '29103000',
         unit: 'kg',
         quantity: 10,
-        unitPrice: 0,
+        unitPrice: Number.NaN,
         discountPercent: 0,
         gstRate: 18,
       },
@@ -412,7 +428,9 @@ export class DebitNotesComponent implements OnInit {
       return;
     }
     if (!hasCompleteBillingLines(this.formItems())) {
-      this.modalError.set('Every line item requires an item name, positive quantity, and positive rate.');
+      this.modalError.set(
+        'Every line item requires an item name, positive quantity, and positive rate.',
+      );
       return;
     }
 

@@ -1,3 +1,4 @@
+import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -19,6 +20,7 @@ import { OthersApiService } from '../../../services/others-api.service';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-sales-invoices',
@@ -71,7 +73,13 @@ export class SalesInvoicesComponent implements OnInit {
 
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<SalesInvoiceRecord>(
+    (row) => row.invoiceDate,
+    highestFirst<SalesInvoiceRecord>('Highest total', (row) => row.totals.grandTotal),
+    earliestUpcoming<SalesInvoiceRecord>('Due soon', (row) => row.dueDate),
+  );
   protected readonly selected = signal<SalesInvoiceRecord | null>(null);
+  protected readonly printTarget = signal<SalesInvoiceRecord | null>(null);
   protected readonly deleteTarget = signal<SalesInvoiceRecord | null>(null);
   protected readonly pendingAction = signal<{
     invoice: SalesInvoiceRecord;
@@ -162,6 +170,10 @@ export class SalesInvoicesComponent implements OnInit {
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
+    if (this.printTarget()) {
+      this.printTarget.set(null);
+      return;
+    }
     if (this.deleteTarget()) return;
     if (this.editorOpen() && !this.saving()) {
       this.editorOpen.set(false);
@@ -193,7 +205,10 @@ export class SalesInvoicesComponent implements OnInit {
           this.invoices.set(invoices);
           this.customers.set(customers);
           this.orders.set(orders);
-          this.challans.set(challans);
+          this.challans.set(challans.filter((challan) =>
+            challan.challanType === 'supply' && !challan.linkedInvoiceId &&
+            ['dispatched', 'in_transit', 'delivered'].includes(challan.status),
+          ));
           this.catalog.set(catalog);
 
           const fromOrderId = this.route.snapshot.queryParamMap.get('fromOrderId');
@@ -247,25 +262,7 @@ export class SalesInvoicesComponent implements OnInit {
       });
     } else {
       this.conversionSource.set(null);
-      const cust = this.customers()[0];
-      const cat = this.catalog()[0];
-      this.formCustomerId.set(cust?._id ?? '');
-      this.formPlaceCode.set(cust?.billingAddress?.stateCode || '33');
-      this.formCustomerPo.set('');
-      this.formItems.set([
-        {
-          catalogItemId: cat?._id,
-          sku: cat?.sku ?? '',
-          itemName: cat?.name ?? '',
-          description: '',
-          hsnCode: cat?.hsnCode ?? '39073010',
-          unit: cat?.unit ?? 'kg',
-          quantity: 1000,
-          unitPrice: cat?.defaultPrice ?? 0,
-          discountPercent: 0,
-          gstRate: cat?.gstRate ?? 18,
-        },
-      ]);
+      this.clearInvoiceSource();
     }
     this.editorOpen.set(true);
   }
@@ -274,7 +271,7 @@ export class SalesInvoicesComponent implements OnInit {
     event?.stopPropagation();
     this.editingId.set(inv._id);
     this.editingNumber.set(inv.invoiceNumber);
-    this.editingLockedAmounts.set(inv.amountPaid > 0 || inv.creditedAmount > 0);
+    this.editingLockedAmounts.set(true);
     this.formSalesOrderId.set(inv.salesOrderId || '');
     this.formChallanId.set('');
     this.formCustomerId.set(inv.customerId);
@@ -307,23 +304,24 @@ export class SalesInvoicesComponent implements OnInit {
   }
 
   protected onOrderPicked(orderId: string): void {
-    this.formSalesOrderId.set(orderId);
+    this.clearInvoiceSource();
     const so = this.orders().find((o) => o._id === orderId);
     if (!so) return;
+    this.formSalesOrderId.set(so._id);
     this.formCustomerId.set(so.customerId);
     this.formPlaceCode.set(so.placeOfSupplyCode || '33');
     this.formCustomerPo.set(so.customerPoNumber);
     this.formFreight.set(so.totals.freightCharges ?? 0);
     this.formPacking.set(so.totals.packingCharges ?? 0);
     this.formItems.set(
-      so.items.map((i) => ({
+      so.items.filter((i) => i.quantity > (i.invoicedQty ?? 0)).map((i) => ({
         catalogItemId: i.catalogItemId,
         sku: i.sku,
         itemName: i.itemName,
         description: i.description,
         hsnCode: i.hsnCode,
         unit: i.unit,
-        quantity: Math.max(1, i.quantity - (i.invoicedQty ?? 0)),
+        quantity: i.quantity - (i.invoicedQty ?? 0),
         unitPrice: i.unitPrice,
         discountPercent: i.discountPercent,
         gstRate: i.gstRate,
@@ -332,9 +330,10 @@ export class SalesInvoicesComponent implements OnInit {
   }
 
   protected onChallanPicked(challanId: string): void {
-    this.formChallanId.set(challanId);
+    this.clearInvoiceSource();
     const dc = this.challans().find((c) => c._id === challanId);
     if (!dc) return;
+    this.formChallanId.set(dc._id);
     this.formSalesOrderId.set(dc.salesOrderId || '');
     this.formCustomerId.set(dc.customerId);
     this.formPlaceCode.set(dc.customerSnapshot.stateCode || '33');
@@ -365,7 +364,7 @@ export class SalesInvoicesComponent implements OnInit {
 
   protected saveInvoice(): void {
     if (this.saving()) return;
-    if (!this.formCustomerId() || this.formItems().length === 0) {
+    if (!this.canSaveInvoice()) {
       this.error.set('Select a customer and include at least one invoice line item.');
       return;
     }
@@ -376,9 +375,7 @@ export class SalesInvoicesComponent implements OnInit {
 
     const req$ = editId
       ? this.api.updateInvoice(editId, {
-          invoiceDate: this.formDate(),
           dueDate: this.formDueDate() || undefined,
-          placeOfSupplyCode: this.formPlaceCode(),
           customerPoNumber: this.formCustomerPo().trim(),
           items: this.editingLockedAmounts() ? undefined : this.formItems(),
           freightCharges: this.editingLockedAmounts() ? undefined : this.formFreight(),
@@ -449,9 +446,14 @@ export class SalesInvoicesComponent implements OnInit {
     this.payNotes.set('');
   }
 
+  protected openPrint(inv: SalesInvoiceRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.printTarget.set(inv);
+  }
+
   protected submitPayment(inv: SalesInvoiceRecord): void {
     if (this.saving()) return;
-    if (this.payAmount() <= 0) {
+    if (this.payAmount() <= 0 || !this.payRef().trim()) {
       this.error.set('Enter a positive payment amount.');
       return;
     }
@@ -473,7 +475,9 @@ export class SalesInvoicesComponent implements OnInit {
       .subscribe({
         next: (updated) => {
           this.payOpen.set(false);
-          this.notice.set(`Recorded payment on ${updated.invoiceNumber}. Balance due: ${this.money(updated.balanceDue)}.`);
+          this.notice.set(
+            `Recorded payment on ${updated.invoiceNumber}. Balance due: ${this.money(updated.balanceDue)}.`,
+          );
           this.loadAll();
         },
         error: (err: unknown) => this.error.set(salesError(err)),
@@ -553,7 +557,17 @@ export class SalesInvoicesComponent implements OnInit {
   protected exportCsv(): void {
     downloadCsv(
       `sales-invoices-${todayIsoDate()}.csv`,
-      ['Invoice #', 'Customer', 'Invoice Date', 'Due Date', 'Grand Total', 'Paid', 'Credited', 'Balance Due', 'Status'],
+      [
+        'Invoice #',
+        'Customer',
+        'Invoice Date',
+        'Due Date',
+        'Grand Total',
+        'Paid',
+        'Credited',
+        'Balance Due',
+        'Status',
+      ],
       this.filtered().map((i) => [
         i.invoiceNumber,
         i.customerSnapshot.name,
@@ -583,4 +597,20 @@ export class SalesInvoicesComponent implements OnInit {
         return 'pill';
     }
   }
+
+  private clearInvoiceSource(): void {
+    this.formSalesOrderId.set('');
+    this.formChallanId.set('');
+    this.formCustomerId.set('');
+    this.formPlaceCode.set('33');
+    this.formCustomerPo.set('');
+    this.formEwayBill.set('');
+    this.formFreight.set(0);
+    this.formPacking.set(0);
+    this.formItems.set([]);
+  }
+
+  protected readonly canSaveInvoice = computed(() =>
+    !!this.formCustomerId() && (this.editingLockedAmounts() || hasCompleteBillingLines(this.formItems())),
+  );
 }

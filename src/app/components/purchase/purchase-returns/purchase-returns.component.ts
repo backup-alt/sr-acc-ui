@@ -2,6 +2,7 @@ import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal }
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
+import type { StockOptionProduct } from '../../../interface/others';
 import type {
   PurchaseInvoiceRecord,
   PurchaseReturnItemInput,
@@ -9,19 +10,24 @@ import type {
   PurchaseReturnQcStatus,
   PurchaseReturnReason,
   PurchaseReturnRecord,
+  PurchaseReturnReplacementItemInput,
+  PurchaseReturnSettlementType,
   PurchaseReturnStatus,
+  PurchaseStockEntryPayload,
   VendorRecord,
 } from '../../../interface/purchase';
 import {
   INDIAN_GST_STATES,
+  PAYMENT_MODE_SELECT_OPTIONS,
   STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
+  type PaymentMode,
   type ReturnItemCondition,
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
+import type { StockTransferSourceLine } from '../../../shared/stock-transfer-modal/stock-transfer-modal.component';
 import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
-import { SalesApiService } from '../../../services/sales-api.service';
 import { hasCompleteBillingLines } from '../../../shared/billing-lines';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 
@@ -47,6 +53,7 @@ interface TransitionBanner {
   backLabel: string;
   backRoute: string;
 }
+import { alphabetical, dateSorts, highestFirst } from '../../../shared/list-sort';
 
 @Component({
   selector: 'app-purchase-returns',
@@ -56,7 +63,6 @@ interface TransitionBanner {
 })
 export class PurchaseReturnsComponent implements OnInit {
   private readonly api = inject(PurchaseApiService);
-  private readonly salesApi = inject(SalesApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -64,6 +70,12 @@ export class PurchaseReturnsComponent implements OnInit {
 
   protected readonly states = INDIAN_GST_STATES;
   protected readonly stateOptions = STATE_SELECT_OPTIONS;
+  protected readonly paymentModeOptions = PAYMENT_MODE_SELECT_OPTIONS;
+  protected readonly settlementOptions: readonly SelectOption[] = [
+    { value: 'debit_note', label: 'Debit Note' },
+    { value: 'refund', label: 'Supplier Refund' },
+    { value: 'replacement', label: 'Supplier Replacement' },
+  ];
   protected readonly reasonOptions: readonly SelectOption[] = [
     { value: 'quality_off_spec', label: 'Quality Off-Spec' },
     { value: 'damaged_on_arrival', label: 'Damaged on Arrival' },
@@ -110,6 +122,11 @@ export class PurchaseReturnsComponent implements OnInit {
   protected readonly catalog = signal<CatalogItemRecord[]>([]);
   protected readonly statusFilter = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly sortOptions = dateSorts<PurchaseReturnRecord>(
+    (row) => row.returnDate,
+    highestFirst<PurchaseReturnRecord>('Highest total', (row) => row.totals.grandTotal),
+    alphabetical<PurchaseReturnRecord>('Vendor A–Z', (row) => row.vendorSnapshot.name),
+  );
 
   protected readonly selected = signal<PurchaseReturnRecord | null>(null);
   protected readonly deleteTarget = signal<PurchaseReturnRecord | null>(null);
@@ -125,12 +142,47 @@ export class PurchaseReturnsComponent implements OnInit {
   protected readonly formPlaceCode = signal('33');
   protected readonly formReason = signal<PurchaseReturnReason>('quality_off_spec');
   protected readonly formReasonDetails = signal('');
+  protected readonly formSettlementType = signal<PurchaseReturnSettlementType>('debit_note');
   protected readonly formQcStatus = signal<PurchaseReturnQcStatus>('pending');
   protected readonly formFreight = signal(0);
   protected readonly formPacking = signal(0);
   protected readonly formNotes = signal('');
   protected readonly formItems = signal<TaxLineItemInput[]>([]);
   protected readonly itemMeta = signal<Array<{ batchNumber: string; condition: ReturnItemCondition }>>([]);
+
+  // Refund Settlement form (inside detail drawer)
+  protected readonly refundOpen = signal(false);
+  protected readonly refundDate = signal(todayIsoDate());
+  protected readonly refundAmount = signal(0);
+  protected readonly refundMode = signal<PaymentMode>('neft');
+  protected readonly refundRef = signal('');
+  protected readonly refundNotes = signal('');
+
+  // Replacement Settlement form (inside detail drawer)
+  protected readonly replacementOpen = signal(false);
+  protected readonly replacementDate = signal(todayIsoDate());
+  protected readonly replacementNotes = signal('');
+  protected readonly replacementItems = signal<PurchaseReturnReplacementItemInput[]>([]);
+
+  // Replacement → Stock Transfer modal
+  protected readonly stockModalTarget = signal<PurchaseReturnRecord | null>(null);
+  protected readonly stockOptions = signal<StockOptionProduct[]>([]);
+  protected readonly stockBusy = signal(false);
+  protected readonly stockError = signal('');
+  protected readonly stockModalLines = computed<StockTransferSourceLine[]>(() => {
+    const target = this.stockModalTarget();
+    const items = target?.replacement?.items ?? [];
+    return items.map((item, idx) => ({
+      lineIndex: idx,
+      itemName: item.itemName,
+      sku: item.sku,
+      hsnCode: item.hsnCode,
+      unit: item.unit || 'kg',
+      totalQty: item.quantity,
+      stockedQty: item.stockedQty || 0,
+      unitPrice: item.unitPrice,
+    }));
+  });
 
   protected readonly statusTabs = computed(() => {
     const rows = this.returns();
@@ -140,6 +192,8 @@ export class PurchaseReturnsComponent implements OnInit {
       { key: 'initiated', label: 'Initiated', count: count('initiated') },
       { key: 'dispatched', label: 'Dispatched', count: count('dispatched') },
       { key: 'debited', label: 'Debited', count: count('debited') },
+      { key: 'refunded', label: 'Refunded', count: count('refunded') },
+      { key: 'replaced', label: 'Replaced', count: count('replaced') },
       { key: 'closed', label: 'Closed', count: count('closed') },
       { key: 'rejected', label: 'Rejected', count: count('rejected') },
     ];
@@ -164,14 +218,21 @@ export class PurchaseReturnsComponent implements OnInit {
     const rows = this.returns();
     const totalValue = rows.reduce((s, r) => s + r.totals.grandTotal, 0);
     const pendingQc = rows.filter((r) => r.qcStatus === 'pending').length;
-    const readyDebit = rows.filter((r) => !r.debitNoteId && r.status !== 'rejected').length;
-    const debited = rows.filter((r) => r.status === 'debited').length;
-    return { totalValue, pendingQc, readyDebit, debited };
+    const settledStatuses: PurchaseReturnStatus[] = ['debited', 'refunded', 'replaced', 'closed'];
+    const settled = rows.filter((r) => settledStatuses.includes(r.status)).length;
+    const unsettled = rows.filter(
+      (r) => !settledStatuses.includes(r.status) && r.status !== 'rejected',
+    ).length;
+    return { totalValue, pendingQc, unsettled, settled };
   });
 
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.deleteTarget() || this.pendingAction()) return;
+    if (this.stockModalTarget() && !this.stockBusy()) {
+      this.closeStockModal();
+      return;
+    }
     if (this.editorOpen() && !this.saving()) {
       this.editorOpen.set(false);
     } else if (this.selected()) {
@@ -181,6 +242,9 @@ export class PurchaseReturnsComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadAll();
+    this.api.listOptionalCatalog()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((catalog) => this.catalog.set(catalog));
   }
 
   protected loadAll(): void {
@@ -190,18 +254,16 @@ export class PurchaseReturnsComponent implements OnInit {
       returns: this.api.listPurchaseReturns(),
       vendors: this.api.listVendors({ status: 'active' }),
       invoices: this.api.listPurchaseInvoices(),
-      catalog: this.salesApi.listCatalog(),
     })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: ({ returns, vendors, invoices, catalog }) => {
+        next: ({ returns, vendors, invoices }) => {
           this.returns.set(returns);
           this.vendors.set(vendors);
           this.invoices.set(invoices);
-          this.catalog.set(catalog);
 
           const fromInvoiceId = this.route.snapshot.queryParamMap.get('fromInvoiceId');
           if (fromInvoiceId && !this.prefillHandled) {
@@ -228,6 +290,7 @@ export class PurchaseReturnsComponent implements OnInit {
     this.formReturnDate.set(todayIsoDate());
     this.formReason.set('quality_off_spec');
     this.formReasonDetails.set('');
+    this.formSettlementType.set('debit_note');
     this.formQcStatus.set('pending');
     this.formFreight.set(0);
     this.formPacking.set(0);
@@ -276,7 +339,7 @@ export class PurchaseReturnsComponent implements OnInit {
         hsnCode: '29103000',
         unit: 'kg',
         quantity: 10,
-        unitPrice: 0,
+        unitPrice: Number.NaN,
         discountPercent: 0,
         gstRate: 18,
       },
@@ -296,6 +359,7 @@ export class PurchaseReturnsComponent implements OnInit {
     this.formPlaceCode.set(r.placeOfSupplyCode);
     this.formReason.set(r.reason);
     this.formReasonDetails.set(r.reasonDetails || '');
+    this.formSettlementType.set(r.settlementType || 'debit_note');
     this.formQcStatus.set(r.qcStatus);
     this.formFreight.set(r.totals.freightCharges);
     this.formPacking.set(r.totals.packingCharges);
@@ -398,6 +462,7 @@ export class PurchaseReturnsComponent implements OnInit {
       placeOfSupply: state,
       reason: this.formReason(),
       reasonDetails: this.formReasonDetails().trim(),
+      settlementType: this.formSettlementType(),
       qcStatus: this.formQcStatus(),
       items,
       freightCharges: Number(this.formFreight()) || 0,
@@ -415,6 +480,7 @@ export class PurchaseReturnsComponent implements OnInit {
           placeOfSupply: payload.placeOfSupply,
           reason: payload.reason,
           reasonDetails: payload.reasonDetails,
+          settlementType: payload.settlementType,
           qcStatus: payload.qcStatus,
           items: payload.items,
           freightCharges: payload.freightCharges,
@@ -539,8 +605,228 @@ export class PurchaseReturnsComponent implements OnInit {
       });
   }
 
+  protected openDetail(r: PurchaseReturnRecord): void {
+    this.selected.set(r);
+    this.refundOpen.set(false);
+    this.replacementOpen.set(false);
+  }
+
+  protected settlementLabel(type?: PurchaseReturnSettlementType): string {
+    if (type === 'refund') return 'Refund';
+    if (type === 'replacement') return 'Replacement';
+    return 'Debit Note';
+  }
+
+  protected hasRemainingReplacementToStock(r: PurchaseReturnRecord): boolean {
+    const items = r.replacement?.items ?? [];
+    if (items.length === 0) return false;
+    return items.some((i) => i.quantity > (i.stockedQty || 0));
+  }
+
+  protected canEditReturn(r: PurchaseReturnRecord): boolean {
+    if (r.debitNoteId || r.refund?.status === 'recorded') return false;
+    const anyStocked = (r.replacement?.items ?? []).some((i) => (i.stockedQty || 0) > 0);
+    if (anyStocked) return false;
+    return r.status === 'initiated' || r.status === 'dispatched';
+  }
+
+  protected canDeleteReturn(r: PurchaseReturnRecord): boolean {
+    if (r.debitNoteId || r.status === 'debited' || r.refund?.status === 'recorded') return false;
+    return !(r.replacement?.items ?? []).some((i) => (i.stockedQty || 0) > 0);
+  }
+
+  protected canRecordRefund(r: PurchaseReturnRecord): boolean {
+    if (r.status === 'rejected' || r.debitNoteId || r.status === 'debited') return false;
+    if (r.refund?.status === 'recorded') return false;
+    if (r.replacement && r.replacement.status !== 'pending') return false;
+    return true;
+  }
+
+  protected canRecordReplacement(r: PurchaseReturnRecord): boolean {
+    if (r.status === 'rejected' || r.debitNoteId || r.status === 'debited') return false;
+    if (r.refund?.status === 'recorded') return false;
+    if (r.replacement && r.replacement.status !== 'pending') return false;
+    return true;
+  }
+
+  protected canIssueDebitNote(r: PurchaseReturnRecord): boolean {
+    if (r.debitNoteId || r.status === 'rejected') return false;
+    if (r.refund?.status === 'recorded') return false;
+    if (r.replacement && r.replacement.status !== 'pending') return false;
+    return true;
+  }
+
+  protected openRefundForm(r: PurchaseReturnRecord): void {
+    this.replacementOpen.set(false);
+    this.refundDate.set(todayIsoDate());
+    this.refundAmount.set(r.totals.grandTotal);
+    this.refundMode.set('neft');
+    this.refundRef.set('');
+    this.refundNotes.set('');
+    this.refundOpen.set(true);
+  }
+
+  protected submitRefund(r: PurchaseReturnRecord): void {
+    if (this.saving()) return;
+    const amount = Number(this.refundAmount());
+    if (!amount || amount <= 0) {
+      this.error.set('Enter a positive refund amount.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .recordPurchaseReturnRefund(r._id, {
+        refundDate: this.refundDate() || todayIsoDate(),
+        amount,
+        mode: this.refundMode(),
+        referenceNumber: this.refundRef().trim() || undefined,
+        notes: this.refundNotes().trim() || undefined,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.refundOpen.set(false);
+          this.selected.set(updated);
+          this.notice.set(
+            `Recorded supplier refund of ${this.money(updated.refund?.amount ?? amount)} for ${updated.returnNumber}.`,
+          );
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected openReplacementForm(r: PurchaseReturnRecord): void {
+    this.refundOpen.set(false);
+    this.replacementDate.set(todayIsoDate());
+    this.replacementNotes.set('');
+    this.replacementItems.set(
+      r.items.map((item) => ({
+        itemName: item.itemName,
+        sku: item.sku || '',
+        hsnCode: item.hsnCode || '',
+        unit: item.unit || 'kg',
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+      })),
+    );
+    this.replacementOpen.set(true);
+  }
+
+  protected addReplacementRow(): void {
+    this.replacementItems.update((rows) => [
+      ...rows,
+      { itemName: '', sku: '', hsnCode: '', unit: 'kg', quantity: 1, unitPrice: 0 },
+    ]);
+  }
+
+  protected removeReplacementRow(index: number): void {
+    this.replacementItems.update((rows) => rows.filter((_, i) => i !== index));
+  }
+
+  protected updateReplacementRow(index: number, patch: Partial<PurchaseReturnReplacementItemInput>): void {
+    this.replacementItems.update((rows) =>
+      rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
+  }
+
+  protected submitReplacement(r: PurchaseReturnRecord): void {
+    if (this.saving()) return;
+    const cleaned = this.replacementItems()
+      .map((item) => ({
+        ...item,
+        itemName: item.itemName.trim(),
+        unit: item.unit.trim() || 'kg',
+        quantity: Number(item.quantity) || 0,
+        unitPrice: Math.max(0, Number(item.unitPrice) || 0),
+      }))
+      .filter((item) => item.itemName.length > 0 && item.quantity > 0);
+    if (cleaned.length === 0) {
+      this.error.set('Add at least one replacement product with a name and positive quantity.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .recordPurchaseReturnReplacement(r._id, {
+        receivedDate: this.replacementDate() || todayIsoDate(),
+        notes: this.replacementNotes().trim() || undefined,
+        items: cleaned,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.replacementOpen.set(false);
+          this.selected.set(updated);
+          this.notice.set(
+            `Recorded ${cleaned.length} replacement item(s) for ${updated.returnNumber}. You can now add them to Stock.`,
+          );
+          this.loadAll();
+        },
+        error: (err: unknown) => this.error.set(purchaseError(err)),
+      });
+  }
+
+  protected openReplacementStockModal(r: PurchaseReturnRecord): void {
+    this.stockError.set('');
+    this.stockModalTarget.set(r);
+    this.api
+      .listStockOptions()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (opts) => this.stockOptions.set(opts),
+        error: (err: unknown) => this.stockError.set(purchaseError(err)),
+      });
+  }
+
+  protected closeStockModal(): void {
+    if (this.stockBusy()) return;
+    this.stockModalTarget.set(null);
+    this.stockError.set('');
+  }
+
+  protected submitReplacementStockTransfer(entries: PurchaseStockEntryPayload[]): void {
+    const target = this.stockModalTarget();
+    if (!target || this.stockBusy()) return;
+    this.stockBusy.set(true);
+    this.stockError.set('');
+    this.api
+      .addPurchaseReturnReplacementToStock(target._id, { entries })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.stockBusy.set(false)),
+      )
+      .subscribe({
+        next: ({ purchaseReturn, transfers }) => {
+          this.stockModalTarget.set(null);
+          this.selected.set(purchaseReturn);
+          this.notice.set(
+            `Added ${transfers.length} replacement line(s) from ${purchaseReturn.returnNumber} into Stock.`,
+          );
+          this.loadAll();
+        },
+        error: (err: unknown) => this.stockError.set(purchaseError(err)),
+      });
+  }
+
   protected pillClass(status: string): string {
-    if (status === 'debited' || status === 'approved_return' || status === 'closed') return 'pill green';
+    if (
+      status === 'debited' ||
+      status === 'refunded' ||
+      status === 'replaced' ||
+      status === 'approved_return' ||
+      status === 'closed'
+    ) {
+      return 'pill green';
+    }
     if (status === 'dispatched') return 'pill blue';
     if (status === 'initiated' || status === 'pending') return 'pill amber';
     if (status === 'rejected') return 'pill red';
@@ -548,13 +834,14 @@ export class PurchaseReturnsComponent implements OnInit {
   }
 
   protected exportCsv(): void {
-    const headers = ['Return #', 'Vendor', 'Invoice #', 'Return Date', 'Reason', 'QC', 'Total', 'Status'];
+    const headers = ['Return #', 'Vendor', 'Invoice #', 'Return Date', 'Reason', 'Settlement', 'QC', 'Total', 'Status'];
     const rows = this.filtered().map((r) => [
       r.returnNumber,
       r.vendorSnapshot.name,
       r.purchaseInvoiceNumber || 'Direct',
       this.dateFmt(r.returnDate),
       r.reason,
+      this.settlementLabel(r.settlementType),
       r.qcStatus,
       r.totals.grandTotal,
       r.status,
