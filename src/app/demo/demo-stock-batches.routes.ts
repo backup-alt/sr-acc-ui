@@ -515,6 +515,9 @@ export function handleStockBatchDemoRoute(
     if (adjustMatch && m === 'PATCH') {
       const product = database.stocks.find((s) => s._id === adjustMatch[1]);
       if (!product) return helpers.fail(404, 'Stock item not found');
+      if (product.batches.length > 0) {
+        return helpers.fail(400, 'Use batch-level + Qty or Edit actions for products managed with batches');
+      }
       const adj = b as unknown as StockAdjustPayload;
       const quantity = Number(adj.quantity);
       if (adj.mode === 'set' && adj.expectedCurrentQty !== product.currentQty) {

@@ -116,13 +116,13 @@
 
   <section class="ds-table-card" aria-label="Stocks inventory list">
     <div class="ds-table-toolbar">
-      <app-filter-tabs
-        [options]="filterTabs()"
-        [selected]="filterTab()"
-        (selectedChange)="filterTab.set($event)"
-      />
       <div class="ds-table-controls">
         <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="filterTabs()"
+          [selected]="filterTab()"
+          (selectedChange)="filterTab.set($event)"
+        />
         <input
           type="search"
           class="ds-search"
@@ -253,13 +253,15 @@
                     >
                       Config
                     </button>
-                    <button
-                      *salesScope="'update'"
-                      type="button"
-                      (click)="rowActions.closeMenu(); openAdjust(item)"
-                    >
-                      Adjust
-                    </button>
+                    @if (!item.batches || item.batches.length === 0) {
+                      <button
+                        *salesScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openAdjust(item)"
+                      >
+                        Adjust
+                      </button>
+                    }
                     <button
                       *salesScope="'update'"
                       type="button"

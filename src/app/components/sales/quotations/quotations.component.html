@@ -46,13 +46,13 @@
 
   <section class="ds-table-card" aria-label="Quotation list">
     <div class="ds-table-toolbar">
-      <app-filter-tabs
-        [options]="statusTabs()"
-        [selected]="statusFilter()"
-        (selectedChange)="statusFilter.set($event)"
-      />
       <div class="ds-table-controls">
         <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
         <input
           type="search"
           class="ds-search"
