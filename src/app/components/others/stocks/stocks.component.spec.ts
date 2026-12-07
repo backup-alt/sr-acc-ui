@@ -106,4 +106,28 @@ describe('Others > Stocks forms', () => {
     expect(root.querySelector('[role=alert]')?.textContent).toContain('Stock quantity changed');
     expect(root.querySelector<HTMLInputElement>('input[type=number]')?.value).toBe('485');
   });
+
+  it('uses the table-first design-system layout without bulky alert panels', () => {
+    expect(root.querySelector('section.ds-list-page')).not.toBeNull();
+    expect(root.querySelector('section.ds-stat-grid.ds-stat-grid-four')).not.toBeNull();
+    expect(root.querySelector('.alerts-grid')).toBeNull();
+    expect(root.querySelector('app-page-header p')?.textContent).toContain('Manage warehouse products');
+    expect(root.querySelector('table.stocks-table')).not.toBeNull();
+  });
+
+  it('toggles low-stock table filtering from the alert stat card and resets cleanly', async () => {
+    const lowStockCard = root.querySelectorAll<HTMLElement>('app-stat-card.clickable-card')[0];
+    expect(lowStockCard).toBeDefined();
+    lowStockCard.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(lowStockCard.getAttribute('aria-pressed')).toBe('true');
+    expect(root.textContent).toContain('No stock products match the filter');
+
+    lowStockCard.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(lowStockCard.getAttribute('aria-pressed')).toBe('false');
+    expect(root.textContent).toContain('Synthetic resin');
+  });
 });

@@ -53,6 +53,7 @@ export class StocksComponent implements OnInit {
   protected readonly stocks = signal<StockItemRecord[]>([]);
   protected readonly filterTab = signal('all');
   protected readonly searchTerm = signal('');
+  protected readonly hasActiveFilters = computed(() => this.filterTab() !== 'all' || this.searchTerm().trim().length > 0);
   protected readonly sortOptions = [
     alphabetical<StockItemRecord>('Item name A–Z', (row) => row.itemName),
     alphabetical<StockItemRecord>('Item name Z–A', (row) => row.itemName, true),
@@ -254,6 +255,15 @@ export class StocksComponent implements OnInit {
 
   protected isExpanded(productId: string): boolean {
     return !!this.expandedIds()[productId];
+  }
+
+  protected toggleFilterTab(key: string): void {
+    this.filterTab.set(this.filterTab() === key ? 'all' : key);
+  }
+
+  protected clearFilters(): void {
+    this.filterTab.set('all');
+    this.searchTerm.set('');
   }
 
   // ── Product Create / Edit ──────────────────────────────────────────────────

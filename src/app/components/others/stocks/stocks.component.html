@@ -1,7 +1,7 @@
-<section class="ds-page">
+<section class="ds-list-page" aria-label="Stocks inventory">
   <app-page-header
     title="Stocks inventory"
-    subtitle="Stock → Products → Batches management with batch-specific SKUs, expiry monitoring, and product minimum-quantity alerts."
+    description="Manage warehouse products and batches with real-time balances, valuation, and reorder or expiry tracking."
   >
     <button
       *salesScope="'write'"
@@ -20,105 +20,94 @@
     </button>
   </app-page-header>
 
-  @if (error()) {
+  @if (error() && !editorOpen() && !batchModalProduct() && !configTarget() && !adjustTarget()) {
     <p class="notice error" role="alert">{{ error() }}</p>
   }
   @if (notice()) {
     <p class="notice success" role="status">{{ notice() }}</p>
   }
 
-  <section class="ds-stats" aria-label="Stocks summary">
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Stocks summary">
     <app-stat-card
       tone="primary"
       icon="▤"
-      label="Tracked products &amp; batches"
+      label="Tracked products"
       [value]="kpis().total"
-      [note]="kpis().totalBatches + ' active batches across products'"
+      [note]="kpis().totalBatches + ' active batches'"
     />
     <app-stat-card
       tone="success"
       icon="₹"
       label="Total stock value"
       [value]="money(kpis().totalValue)"
-      note="Summed from batch purchase prices"
+      note="Summed from active batch costs"
     />
     <app-stat-card
       class="clickable-card"
+      [class.is-active-filter]="filterTab() === 'alerts'"
+      role="button"
+      tabindex="0"
+      [attr.aria-pressed]="filterTab() === 'alerts'"
       tone="warning"
       icon="!"
-      label="Low / Out of stock alerts"
+      label="Low / Out of stock"
       [value]="kpis().alertCount"
-      note="Products at or below min threshold"
-      (click)="filterTab.set('alerts')"
+      [note]="filterTab() === 'alerts' ? 'Filtered · click to show all' : 'Click to filter table'"
+      (click)="toggleFilterTab('alerts')"
+      (keydown.enter)="toggleFilterTab('alerts')"
+      (keydown.space)="$event.preventDefault(); toggleFilterTab('alerts')"
     />
     <app-stat-card
       class="clickable-card"
+      [class.is-active-filter]="filterTab() === 'expiring'"
+      role="button"
+      tabindex="0"
+      [attr.aria-pressed]="filterTab() === 'expiring'"
       tone="warning"
       icon="⏱"
       label="Batch expiry alerts"
       [value]="kpis().expiryCount"
-      note="Expired or approaching expiry"
-      (click)="filterTab.set('expiring')"
+      [note]="filterTab() === 'expiring' ? 'Filtered · click to show all' : 'Click to filter table'"
+      (click)="toggleFilterTab('expiring')"
+      (keydown.enter)="toggleFilterTab('expiring')"
+      (keydown.space)="$event.preventDefault(); toggleFilterTab('expiring')"
     />
   </section>
 
-@if (lowStockAlerts().length > 0 || expiryAlerts().length > 0) {
-  <section class="alerts-grid" aria-label="Stock alerts dashboard">
-    @if (lowStockAlerts().length > 0) {
-      <div class="card alert-panel low-stock-panel">
-        <div class="alert-panel-head">
-          <strong>Low-Stock Warnings ({{ lowStockAlerts().length }})</strong>
-          <button type="button" class="btn sm" (click)="filterTab.set('alerts')">Filter Table</button>
-        </div>
-        <div class="alert-list">
-          @for (prod of lowStockAlerts().slice(0, 6); track prod._id) {
-            <div class="alert-row">
-              <div>
-                <strong>{{ prod.itemName }}</strong>
-                <div class="muted tnum">
-                  Available: {{ prod.currentQty }} {{ prod.unit }} · Min Threshold: {{ prod.reorderLevel }} {{ prod.unit }}
-                </div>
-              </div>
-              <div class="alert-row-actions">
-                <span [class]="pillClass(prod.status)">{{ prod.status.replace('_', ' ') }}</span>
-                <button *salesScope="'write'" type="button" class="btn sm" (click)="openAddBatch(prod)">+ Batch</button>
-              </div>
-            </div>
-          }
-        </div>
-      </div>
-    }
-
-    @if (expiryAlerts().length > 0) {
-      <div class="card alert-panel expiry-panel">
-        <div class="alert-panel-head">
-          <strong>Batch Expiry Warnings ({{ expiryAlerts().length }})</strong>
-          <button type="button" class="btn sm" (click)="filterTab.set('expiring')">Filter Table</button>
-        </div>
-        <div class="alert-list">
-          @for (entry of expiryAlerts().slice(0, 6); track entry.batch._id) {
-            <div class="alert-row">
-              <div>
-                <strong>{{ entry.product.itemName }}</strong>
-                <div class="muted mono">
-                  Batch {{ entry.batch.sku }} · {{ entry.batch.quantity }} {{ entry.product.unit }} ·
-                  Exp {{ entry.batch.expiryDate ? dateFmt(entry.batch.expiryDate) : '—' }}
-                </div>
-              </div>
-              <span [class]="expiryPillClass(entry.batch.expiryStatus)">{{ expiryLabel(entry.batch) }}</span>
-            </div>
-          }
-        </div>
-      </div>
-    }
-  </section>
-}
-
   <section class="ds-table-card" aria-label="Stocks inventory list">
     <div class="ds-table-toolbar">
+      <div class="stocks-toolbar-meta">
+        <span class="stocks-count">{{ filtered().length }} of {{ stocks().length }} products</span>
+        @if (kpis().alertCount > 0) {
+          <button
+            type="button"
+            class="stocks-alert-chip warn"
+            [class.active]="filterTab() === 'alerts'"
+            [attr.aria-pressed]="filterTab() === 'alerts'"
+            (click)="toggleFilterTab('alerts')"
+          >
+            Low / Out ({{ kpis().alertCount }})
+          </button>
+        }
+        @if (kpis().expiryCount > 0) {
+          <button
+            type="button"
+            class="stocks-alert-chip danger"
+            [class.active]="filterTab() === 'expiring'"
+            [attr.aria-pressed]="filterTab() === 'expiring'"
+            (click)="toggleFilterTab('expiring')"
+          >
+            Expiring ({{ kpis().expiryCount }})
+          </button>
+        }
+        @if (hasActiveFilters()) {
+          <button type="button" class="stocks-reset-btn" (click)="clearFilters()">Reset</button>
+        }
+      </div>
       <div class="ds-table-controls">
         <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
         <app-filter-tabs
+          label="Filter stock"
           [options]="filterTabs()"
           [selected]="filterTab()"
           (selectedChange)="filterTab.set($event)"
@@ -142,8 +131,11 @@
     } @else if (filtered().length === 0) {
       <app-empty-state
         title="No stock products match the filter"
-        description="Create a new product with batches or load the SR Resins product master list."
+        description="Create a new product with batches, clear your active filters, or load the SR Resins product master list."
       >
+        @if (hasActiveFilters()) {
+          <button type="button" class="btn" (click)="clearFilters()">Show All Products</button>
+        }
         <button *salesScope="'write'" type="button" class="btn" (click)="loadProductMaster()">
           Load SR Resins Products
         </button>
@@ -153,15 +145,25 @@
       </app-empty-state>
     } @else {
       <app-data-table label="Stocks inventory table">
-        <table>
+        <table class="stocks-table">
+          <colgroup>
+            <col class="col-product" />
+            <col class="col-type" />
+            <col class="col-batches" />
+            <col class="col-location" />
+            <col class="col-qty" />
+            <col class="col-value" />
+            <col class="col-status" />
+            <col class="col-actions" />
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col">Product &amp; Category</th>
+              <th scope="col">Product</th>
               <th scope="col">Type</th>
-              <th scope="col">Batches &amp; Expiry</th>
+              <th scope="col">Batches</th>
               <th scope="col">Location</th>
-              <th scope="col" class="ds-number">Total Available</th>
-              <th scope="col" class="ds-number">Stock Value</th>
+              <th scope="col" class="ds-number">Available</th>
+              <th scope="col" class="ds-number">Stock value</th>
               <th scope="col">Status</th>
               <th scope="col" class="ds-number">Actions</th>
             </tr>
@@ -174,56 +176,64 @@
                     <button
                       type="button"
                       class="expand-btn"
+                      [class.expanded]="isExpanded(item._id)"
                       [attr.aria-expanded]="isExpanded(item._id)"
                       [attr.aria-label]="'Toggle batches for ' + item.itemName"
                       (click)="$event.stopPropagation(); toggleExpanded(item._id)"
                     >
-                      {{ isExpanded(item._id) ? '▾' : '▸' }}
+                      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path d="M6 4l4 4-4 4" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
                     </button>
-                    <div>
-                      <strong>{{ item.itemName }}</strong>
-                      <div class="muted">
-                        {{ item.category }} · HSN {{ item.hsnCode || '—' }} ·
-                        <span class="mono">{{ item.sku }}</span>
-                      </div>
+                    <div class="product-title-copy">
+                      <strong class="product-name">{{ item.itemName }}</strong>
+                      <span class="ds-cell-subtitle">
+                        <span class="ds-record-number">{{ item.sku }}</span> · {{ item.category }}
+                        @if (item.hsnCode) {
+                          · HSN {{ item.hsnCode }}
+                        }
+                      </span>
                     </div>
                   </div>
                 </td>
-                <td>{{ typeLabel(item.itemType) }}</td>
+                <td class="ds-nowrap">{{ typeLabel(item.itemType) }}</td>
                 <td>
-                  <div>
-                    <strong
-                      >{{ item.batches?.length || 0 }} batch{{
-                        (item.batches?.length || 0) === 1 ? '' : 'es'
-                      }}</strong
-                    >
-                  </div>
-                  <div class="batch-alert-chips">
-                    @if ((item.expiredBatchCount || 0) > 0) {
-                      <span class="pill red">{{ item.expiredBatchCount }} expired</span>
-                    }
-                    @if ((item.expiringSoonBatchCount || 0) > 0) {
-                      <span class="pill amber">{{ item.expiringSoonBatchCount }} expiring</span>
-                    }
-                    @if (
-                      (item.expiredBatchCount || 0) === 0 &&
-                      (item.expiringSoonBatchCount || 0) === 0 &&
-                      (item.batches?.length || 0) > 0
-                    ) {
-                      <span class="muted">All valid</span>
-                    }
-                  </div>
+                  @if ((item.batches?.length || 0) > 0) {
+                    <strong class="ds-nowrap">
+                      {{ item.batches?.length || 0 }} batch{{ (item.batches?.length || 0) === 1 ? '' : 'es' }}
+                    </strong>
+                    <div class="batch-alert-chips">
+                      @if ((item.expiredBatchCount || 0) > 0) {
+                        <span class="pill red"><span>{{ item.expiredBatchCount }} expired</span></span>
+                      }
+                      @if ((item.expiringSoonBatchCount || 0) > 0) {
+                        <span class="pill amber"><span>{{ item.expiringSoonBatchCount }} expiring</span></span>
+                      }
+                      @if ((item.expiredBatchCount || 0) === 0 && (item.expiringSoonBatchCount || 0) === 0) {
+                        <span class="ds-cell-subtitle">All valid</span>
+                      }
+                    </div>
+                  } @else {
+                    <span class="muted">No batches</span>
+                  }
                 </td>
                 <td>{{ item.location }}</td>
                 <td class="ds-number">
-                  <strong>{{ item.currentQty }} {{ item.unit }}</strong>
-                  <div class="muted">Min {{ item.reorderLevel }} {{ item.unit }}</div>
+                  <strong [class.qty-out]="item.status === 'out_of_stock'" [class.qty-low]="item.status === 'low_stock'">
+                    {{ item.currentQty }} {{ item.unit }}
+                  </strong>
+                  <span class="ds-cell-subtitle">Min {{ item.reorderLevel }} {{ item.unit }}</span>
                 </td>
-                <td class="ds-number">{{ money(item.stockValue) }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(item.stockValue) }}</strong>
+                  @if (item.unitCost > 0) {
+                    <span class="ds-cell-subtitle">{{ money(item.unitCost) }}/{{ item.unit }}</span>
+                  }
+                </td>
                 <td>
-                  <span [class]="pillClass(item.status)"
-                    ><span>{{ item.status.split('_').join(' ') }}</span></span
-                  >
+                  <span [class]="pillClass(item.status)">
+                    <span>{{ item.status.split('_').join(' ') }}</span>
+                  </span>
                 </td>
                 <td class="ds-number" (click)="$event.stopPropagation()">
                   <app-row-actions
@@ -281,94 +291,95 @@
                 </td>
               </tr>
 
-            @if (isExpanded(item._id)) {
-              <tr class="batch-subrow">
-                <td colspan="8">
-                  <div class="batch-subtable-wrap">
-                    <div class="batch-subtable-head">
-                      <span>
-                        <strong>{{ item.itemName }}</strong> → Batches ({{ item.batches?.length || 0 }})
-                      </span>
-                      <button *salesScope="'write'" type="button" class="btn sm primary" (click)="openAddBatch(item)">
-                        + Add New Batch
-                      </button>
-                    </div>
+              @if (isExpanded(item._id)) {
+                <tr class="batch-subrow">
+                  <td colspan="8">
+                    <div class="batch-subtable-wrap">
+                      <div class="batch-subtable-head">
+                        <span>
+                          <strong>{{ item.itemName }}</strong>
+                          <span class="muted"> · {{ item.batches?.length || 0 }} batch{{ (item.batches?.length || 0) === 1 ? '' : 'es' }}</span>
+                        </span>
+                        <button *salesScope="'write'" type="button" class="btn sm primary" (click)="openAddBatch(item)">
+                          + Add New Batch
+                        </button>
+                      </div>
 
-                    @if (!item.batches || item.batches.length === 0) {
-                      <p class="muted" style="margin: 8px 0 0;">
-                        No batches recorded for this product yet. Add a batch to track batch SKU, expiry date, purchase price, and quantity.
-                      </p>
-                    } @else {
-                      <table class="nested-batch-table">
-                        <thead>
-                          <tr>
-                            <th>Batch SKU</th>
-                            <th>Pack / Source</th>
-                            <th>Expiry Date</th>
-                            <th>Expiry Status</th>
-                            <th class="num">Purchase Price</th>
-                            <th class="num">Available Qty</th>
-                            <th class="num">Batch Value</th>
-                            <th class="num">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          @for (batch of item.batches; track batch._id) {
+                      @if (!item.batches || item.batches.length === 0) {
+                        <p class="muted batch-empty-note">
+                          No batches recorded for this product yet. Add a batch to track batch SKU, expiry date, purchase price, and quantity.
+                        </p>
+                      } @else {
+                        <table class="nested-batch-table">
+                          <thead>
                             <tr>
-                              <td class="mono"><strong>{{ batch.sku }}</strong></td>
-                              <td>
-                                <div>{{ batch.packSize || '—' }}</div>
-                                @if (batch.sourceNumber) {
-                                  <div class="muted">{{ batch.sourceNumber }}</div>
-                                }
-                              </td>
-                              <td class="tnum">{{ batch.expiryDate ? dateFmt(batch.expiryDate) : '—' }}</td>
-                              <td>
-                                <span [class]="expiryPillClass(batch.expiryStatus)">{{ expiryLabel(batch) }}</span>
-                              </td>
-                              <td class="num tnum">{{ money(batch.purchasePrice) }}</td>
-                              <td class="num tnum"><strong>{{ batch.quantity }} {{ item.unit }}</strong></td>
-                              <td class="num tnum">{{ money(batch.batchValue) }}</td>
-                              <td class="num">
-                                <div class="table-actions">
-                                  <button
-                                    *salesScope="'update'"
-                                    type="button"
-                                    class="btn sm"
-                                    (click)="openEditBatch(item, batch, 'add_qty')"
-                                  >
-                                    + Qty
-                                  </button>
-                                  <button
-                                    *salesScope="'update'"
-                                    type="button"
-                                    class="btn sm"
-                                    (click)="openEditBatch(item, batch, 'edit')"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    *salesScope="'delete'"
-                                    type="button"
-                                    class="btn sm danger-ghost"
-                                    (click)="deleteBatchTarget.set({ product: item, batch: batch })"
-                                  >
-                                    Remove
-                                  </button>
-                                </div>
-                              </td>
+                              <th scope="col">Batch SKU</th>
+                              <th scope="col">Pack / Source</th>
+                              <th scope="col">Expiry date</th>
+                              <th scope="col">Expiry status</th>
+                              <th scope="col" class="ds-number">Purchase price</th>
+                              <th scope="col" class="ds-number">Available qty</th>
+                              <th scope="col" class="ds-number">Batch value</th>
+                              <th scope="col" class="ds-number">Actions</th>
                             </tr>
-                          }
-                        </tbody>
-                      </table>
-                    }
-                  </div>
-                </td>
-              </tr>
+                          </thead>
+                          <tbody>
+                            @for (batch of item.batches; track batch._id) {
+                              <tr>
+                                <td class="mono"><strong>{{ batch.sku }}</strong></td>
+                                <td>
+                                  <div>{{ batch.packSize || '—' }}</div>
+                                  @if (batch.sourceNumber) {
+                                    <span class="ds-cell-subtitle">{{ batch.sourceNumber }}</span>
+                                  }
+                                </td>
+                                <td class="ds-nowrap">{{ batch.expiryDate ? dateFmt(batch.expiryDate) : '—' }}</td>
+                                <td>
+                                  <span [class]="expiryPillClass(batch.expiryStatus)"><span>{{ expiryLabel(batch) }}</span></span>
+                                </td>
+                                <td class="ds-number">{{ money(batch.purchasePrice) }}</td>
+                                <td class="ds-number"><strong>{{ batch.quantity }} {{ item.unit }}</strong></td>
+                                <td class="ds-number">{{ money(batch.batchValue) }}</td>
+                                <td class="ds-number">
+                                  <div class="table-actions">
+                                    <button
+                                      *salesScope="'update'"
+                                      type="button"
+                                      class="btn sm"
+                                      (click)="openEditBatch(item, batch, 'add_qty')"
+                                    >
+                                      + Qty
+                                    </button>
+                                    <button
+                                      *salesScope="'update'"
+                                      type="button"
+                                      class="btn sm"
+                                      (click)="openEditBatch(item, batch, 'edit')"
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      *salesScope="'delete'"
+                                      type="button"
+                                      class="btn sm danger-ghost"
+                                      (click)="deleteBatchTarget.set({ product: item, batch: batch })"
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
             }
-          }
-        </tbody>
-      </table>
+          </tbody>
+        </table>
       </app-data-table>
     }
   </section>
