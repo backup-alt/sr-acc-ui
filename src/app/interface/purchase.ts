@@ -211,6 +211,18 @@ export interface PurchaseInvoicePayload {
   status?: 'unpaid';
 }
 
+export interface PurchaseInvoiceAttachmentRecord {
+  _id: string;
+  provider: string;
+  fileId: string;
+  originalName: string;
+  storedName: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
 export interface PurchaseInvoiceRecord {
   _id: string;
   invoiceNumber: string;
@@ -232,6 +244,7 @@ export interface PurchaseInvoiceRecord {
   balanceDue: number;
   payments: PurchasePaymentRecord[];
   stockTransfers?: PurchaseStockTransferRecord[];
+  attachments?: PurchaseInvoiceAttachmentRecord[];
   status: PurchaseInvoiceStatus;
   notes: string;
   createdAt?: string;

@@ -259,3 +259,23 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+.po-ref-tag,
+.qr-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.po-ref-tag {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.qr-count-badge {
+  background: var(--surface-2);
+  color: var(--ink-soft);
+}

@@ -1,0 +1,99 @@
+@if (product && batch) {
+  <div class="sales-modal-backdrop qr-modal-backdrop" (click)="!busy && closed.emit()">
+    <div
+      class="sales-modal qr-print-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Batch QR label printing"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head print-hide">
+        <div>
+          <span class="mode-badge view">Batch QR Label</span>
+          <h2 class="modal-heading">{{ batch.sku }} — {{ product.itemName }}</h2>
+          <p class="muted">
+            Code <span class="mono">{{ batch.qrCode || ('SRB:' + batch._id) }}</span> · Printed
+            <strong>{{ batch.qrPrintCount || 0 }}</strong> time(s)
+            @if (batch.lastQrPrintedAt) {
+              · Last printed {{ dateFmt(batch.lastQrPrintedAt) }}
+            }
+          </p>
+        </div>
+        <button type="button" class="btn sm" [disabled]="busy" (click)="closed.emit()">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (errorMessage) {
+          <p class="notice error print-hide" role="alert">{{ errorMessage }}</p>
+        }
+
+        <div class="modal-card-section print-hide qr-controls-bar">
+          <label class="qr-copies-label">
+            Labels / copies to print
+            <input
+              type="number"
+              min="1"
+              max="500"
+              [ngModel]="copies()"
+              (ngModelChange)="setCopies($event)"
+            />
+          </label>
+          <div class="qr-preset-group" role="group" aria-label="Quick label counts">
+            @for (preset of presetCopies; track preset) {
+              <button
+                type="button"
+                class="btn sm"
+                [class.primary]="copies() === preset"
+                (click)="setCopies(preset)"
+              >
+                {{ preset }}
+              </button>
+            }
+          </div>
+          <div class="qr-summary-stat">
+            <small class="muted">Tracked print count</small>
+            <strong>{{ batch.qrPrintCount || 0 }} → {{ (batch.qrPrintCount || 0) + copies() }}</strong>
+          </div>
+        </div>
+
+        <div class="batch-qr-print-root">
+          <div class="qr-label-grid">
+            @for (idx of labelIndices(); track idx) {
+              <article class="qr-label-card">
+                <div class="qr-label-code">
+                  @if (qrDataUrl()) {
+                    <img [src]="qrDataUrl()" [alt]="'QR code for batch ' + batch.sku" />
+                  } @else {
+                    <div class="qr-placeholder mono">{{ batch.sku }}</div>
+                  }
+                </div>
+                <div class="qr-label-meta">
+                  <div class="qr-brand">SR Resins &amp; Chemicals</div>
+                  <strong class="qr-product">{{ product.itemName }}</strong>
+                  <div class="mono qr-sku">{{ batch.sku }}</div>
+                  <div class="qr-details">
+                    @if (batch.purchaseOrderNumber || product.purchaseOrderNumber) {
+                      <span>PO: {{ batch.purchaseOrderNumber || product.purchaseOrderNumber }}</span>
+                    }
+                    @if (batch.packSize) {
+                      <span>Pack: {{ batch.packSize }}</span>
+                    }
+                    <span>Qty: {{ batch.quantity }} {{ product.unit }}</span>
+                    <span>Exp: {{ batch.expiryDate ? dateFmt(batch.expiryDate) : 'N/A' }}</span>
+                  </div>
+                </div>
+              </article>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot print-hide">
+        <button type="button" class="btn" [disabled]="busy" (click)="closed.emit()">Close</button>
+        <button type="button" class="btn primary" [disabled]="busy" (click)="submitPrint()">
+          {{ busy ? 'Recording Print…' : 'Print ' + copies() + ' Label' + (copies() === 1 ? '' : 's') }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

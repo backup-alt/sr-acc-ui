@@ -1,0 +1,372 @@
+<section class="ds-list-page" aria-label="Payments ledger">
+  <app-page-header
+    title="Payments"
+    description="Consolidated inward (Sales Payment In) and outward (Purchase Payment Out) ledger synced with invoices."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    @if (canRecordOut()) {
+      <button type="button" class="btn" (click)="openCreate('out')">+ Payment Out</button>
+    }
+    @if (canRecordIn()) {
+      <button type="button" class="btn primary" (click)="openCreate('in')">+ Payment In</button>
+    }
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Payments summary">
+    <app-stat-card
+      class="clickable-card"
+      [class.is-active-filter]="filterTab() === 'in'"
+      role="button"
+      tabindex="0"
+      [attr.aria-pressed]="filterTab() === 'in'"
+      tone="success"
+      icon="↓"
+      label="Total payment in"
+      [value]="money(summary().totalIn)"
+      [note]="summary().countIn + ' incoming receipts'"
+      (click)="toggleFilterTab('in')"
+      (keydown.enter)="toggleFilterTab('in')"
+      (keydown.space)="$event.preventDefault(); toggleFilterTab('in')"
+    />
+    <app-stat-card
+      class="clickable-card"
+      [class.is-active-filter]="filterTab() === 'out'"
+      role="button"
+      tabindex="0"
+      [attr.aria-pressed]="filterTab() === 'out'"
+      tone="warning"
+      icon="↑"
+      label="Total payment out"
+      [value]="money(summary().totalOut)"
+      [note]="summary().countOut + ' outgoing payouts'"
+      (click)="toggleFilterTab('out')"
+      (keydown.enter)="toggleFilterTab('out')"
+      (keydown.space)="$event.preventDefault(); toggleFilterTab('out')"
+    />
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Net cash flow"
+      [value]="money(summary().netCashFlow)"
+      note="Payment In minus Payment Out"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Total transactions"
+      [value]="summary().totalCount"
+      note="Sales, Purchase &amp; standalone entries"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Payments transaction ledger">
+    <div class="ds-table-toolbar">
+      <div class="payments-toolbar-meta">
+        <span class="payments-count">{{ filtered().length }} of {{ payments().length }} entries</span>
+        @if (hasActiveFilters()) {
+          <button type="button" class="payments-reset-btn" (click)="clearFilters()">Reset</button>
+        }
+      </div>
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter payments"
+          [options]="filterTabs()"
+          [selected]="filterTab()"
+          (selectedChange)="filterTab.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search payments"
+          placeholder="Search voucher #, party, invoice #, reference…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No payment transactions match the filter"
+        description="Record incoming customer receipts (Payment In) or outgoing vendor payments (Payment Out)."
+      >
+        @if (hasActiveFilters()) {
+          <button type="button" class="btn" (click)="clearFilters()">Show All Payments</button>
+        }
+        @if (canRecordOut()) {
+          <button type="button" class="btn" (click)="openCreate('out')">+ Payment Out</button>
+        }
+        @if (canRecordIn()) {
+          <button type="button" class="btn primary" (click)="openCreate('in')">+ Payment In</button>
+        }
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Payments ledger table">
+        <table class="payments-table">
+          <thead>
+            <tr>
+              <th scope="col">Payment #</th>
+              <th scope="col">Type</th>
+              <th scope="col">Date</th>
+              <th scope="col">Party &amp; Source</th>
+              <th scope="col">Mode &amp; Reference</th>
+              <th scope="col" class="ds-number">Amount</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of listSort.sortedRows(); track row.id) {
+              <tr class="clickable-row" (click)="selected.set(row)">
+                <td class="ds-record-number ds-nowrap">{{ row.paymentNumber }}</td>
+                <td>
+                  <span [class]="directionPillClass(row.direction)">
+                    <span>{{ row.direction === 'in' ? 'Payment In' : 'Payment Out' }}</span>
+                  </span>
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(row.paymentDate) }}</td>
+                <td>
+                  <strong>{{ row.partyName }}</strong>
+                  <span class="ds-cell-subtitle">
+                    {{ sourceLabel(row.sourceType) }}
+                    @if (row.invoiceNumber) {
+                      · <span class="mono">{{ row.invoiceNumber }}</span>
+                    }
+                  </span>
+                </td>
+                <td>
+                  <strong class="ds-nowrap">{{ row.mode.toUpperCase().replace('_', ' ') }}</strong>
+                  <span class="ds-cell-subtitle mono">{{ row.referenceNumber || '—' }}</span>
+                </td>
+                <td class="ds-number">
+                  <strong [class.amt-in]="row.direction === 'in'" [class.amt-out]="row.direction === 'out'">
+                    {{ row.direction === 'in' ? '+' : '-' }}{{ money(row.amount) }}
+                  </strong>
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="row.paymentNumber"
+                    [menuId]="'payment-actions-' + $index"
+                    [hasMenu]="row.deletable"
+                    viewLabel="View"
+                    (view)="selected.set(row)"
+                  >
+                    @if (row.deletable) {
+                      <button
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); deleteTarget.set(row)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Record Payment Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div class="sales-modal payment-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="sales-modal-head" [class.edit]="formDirection() === 'out'">
+        <div>
+          <span class="mode-badge" [class.create]="formDirection() === 'in'" [class.edit]="formDirection() === 'out'">
+            {{ formDirection() === 'in' ? 'Inward Receipt' : 'Outward Payout' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ formDirection() === 'in' ? 'Record Payment In (Sales)' : 'Record Payment Out (Purchase)' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              {{ formDirection() === 'in' ? 'Link Sales Invoice (optional)' : 'Link Purchase Invoice (optional)' }}
+              <app-select
+                placeholder="Standalone / Advance Payment"
+                searchPlaceholder="Search invoice #…"
+                [options]="invoiceSelectOptions()"
+                [value]="formInvoiceId()"
+                (valueChange)="onInvoicePicked($event)"
+                ariaLabel="Link Invoice"
+              />
+            </label>
+
+            @if (!formInvoiceId()) {
+              <label>
+                {{ formDirection() === 'in' ? 'Customer (optional)' : 'Vendor (optional)' }}
+                <app-select
+                  placeholder="Select party or enter below…"
+                  searchPlaceholder="Search party…"
+                  [options]="partySelectOptions()"
+                  [value]="formPartyId()"
+                  (valueChange)="onPartyPicked($event)"
+                  ariaLabel="Party"
+                />
+              </label>
+
+              @if (!formPartyId()) {
+                <label>
+                  Party / Payee Name *
+                  <input
+                    type="text"
+                    [ngModel]="formPartyName()"
+                    (ngModelChange)="formPartyName.set($event)"
+                    placeholder="Enter customer, vendor, or counterparty name"
+                  />
+                </label>
+              }
+            }
+
+            <label>
+              Payment Date *
+              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" />
+            </label>
+            <label>
+              Amount (INR) *
+              <input type="number" min="0.01" step="0.01" [ngModel]="formAmount()" (ngModelChange)="formAmount.set(+$event)" />
+            </label>
+            <label>
+              Payment Mode *
+              <app-select
+                [options]="paymentModeOptions"
+                [value]="formMode()"
+                (valueChange)="formMode.set($any($event))"
+                ariaLabel="Payment Mode"
+              />
+            </label>
+            <label>
+              UTR / Cheque / Reference #
+              <input
+                type="text"
+                class="mono"
+                [ngModel]="formRef()"
+                (ngModelChange)="formRef.set($event)"
+                placeholder="Transaction reference"
+              />
+            </label>
+          </div>
+
+          <label class="notes-field">
+            Notes / Remarks
+            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="savePayment()">
+          {{ saving() ? 'Recording…' : formDirection() === 'in' ? 'Save Payment In' : 'Save Payment Out' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Payment Detail Drawer -->
+@if (selected(); as row) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Payment details">
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">{{ sourceLabel(row.sourceType) }}</span>
+            <h2 class="mono">{{ row.paymentNumber }}</h2>
+            <span [class]="directionPillClass(row.direction)">
+              <span>{{ row.direction === 'in' ? 'Payment In' : 'Payment Out' }}</span>
+            </span>
+          </div>
+          <p class="muted">{{ row.partyName }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Amount</small>
+              <strong class="tnum">{{ money(row.amount) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Payment Date</small>
+              <strong class="tnum">{{ dateFmt(row.paymentDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Mode</small>
+              <strong>{{ row.mode.toUpperCase().replace('_', ' ') }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Reference #</small>
+              <strong class="mono">{{ row.referenceNumber || '—' }}</strong>
+            </div>
+            @if (row.invoiceNumber) {
+              <div class="detail-meta-item">
+                <small>Linked Invoice</small>
+                <strong class="mono">{{ row.invoiceNumber }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Invoice Balance Due</small>
+                <strong class="tnum">{{ money(row.invoiceBalanceDue || 0) }}</strong>
+              </div>
+            }
+            <div class="detail-meta-item">
+              <small>Recorded By</small>
+              <strong>{{ row.recordedBy || 'System' }}</strong>
+            </div>
+          </div>
+          @if (row.notes) {
+            <p class="muted" style="margin-top: 10px">{{ row.notes }}</p>
+          }
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (row.deletable) {
+          <button type="button" class="btn danger-ghost" (click)="deleteTarget.set(row)">Delete Entry</button>
+        }
+        <button type="button" class="btn" (click)="selected.set(null)">Close</button>
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Payment ' + (deleteTarget()?.paymentNumber || '')"
+  [message]="'Remove standalone payment entry ' + (deleteTarget()?.paymentNumber || '') + '?'"
+  confirmLabel="Delete Payment"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

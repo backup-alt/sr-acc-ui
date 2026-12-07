@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type {
+  PurchaseOrderOption,
   StockAdjustPayload,
   StockAlertsResponse,
   StockBatchPayload,
@@ -111,6 +112,10 @@ export class OthersApiService {
     return this.http.get<StockOptionProduct[]>(`${this.base}/stocks/options`);
   }
 
+  listPurchaseOrderOptions() {
+    return this.http.get<PurchaseOrderOption[]>(`${this.base}/stocks/purchase-order-options`);
+  }
+
   loadSrResinsProductMaster() {
     return this.http.post<{ created: number; skipped: number; total: number }>(
       `${this.base}/stocks/load-product-master`,
@@ -144,6 +149,13 @@ export class OthersApiService {
 
   deleteStockBatch(productId: string, batchId: string) {
     return this.http.delete<StockItemRecord>(`${this.base}/stocks/${productId}/batches/${batchId}`);
+  }
+
+  recordBatchQrPrint(productId: string, batchId: string, copies: number) {
+    return this.http.post<StockItemRecord>(
+      `${this.base}/stocks/${productId}/batches/${batchId}/qr-print`,
+      { copies },
+    );
   }
 
   adjustStock(id: string, payload: StockAdjustPayload) {

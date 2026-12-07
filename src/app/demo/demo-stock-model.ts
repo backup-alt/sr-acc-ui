@@ -25,15 +25,23 @@ export function computeBatchExpiry(
   return { expiryStatus: 'ok', daysToExpiry };
 }
 
-/** Recomputes derived, read-only fields (expiry status, batch values, alert flags). */
+/** Recomputes derived, read-only fields (expiry status, batch values, QR code defaults, PO tags, alert flags). */
 export function refreshStockView(product: StockItemRecord): StockItemRecord {
   const alertDays = product.expiryAlertDays ?? 30;
   product.expiryAlertDays = alertDays;
   product.batches = (product.batches ?? []).map((batch) => ({
     ...batch,
+    qrCode: batch.qrCode || `SRB:${batch._id}`,
+    qrPrintCount: batch.qrPrintCount ?? 0,
     ...computeBatchExpiry(batch.expiryDate, alertDays),
     batchValue: round2((batch.quantity ?? 0) * (batch.purchasePrice ?? 0)),
   }));
+  const poNumbers = new Set<string>();
+  if (product.purchaseOrderNumber) poNumbers.add(product.purchaseOrderNumber);
+  for (const b of product.batches) {
+    if (b.purchaseOrderNumber) poNumbers.add(b.purchaseOrderNumber);
+  }
+  product.linkedPurchaseOrderNumbers = [...poNumbers];
   product.batchCount = product.batches.length;
   product.stockValue =
     product.batches.length > 0
@@ -105,6 +113,8 @@ export function hydrateDemoStocks(raw: RawDemoStock[]): StockItemRecord[] {
       sourceType: 'manual',
       sourceId: '',
       sourceNumber: '',
+      qrCode: `SRB:batch-${item._id}`,
+      qrPrintCount: 0,
       notes: '',
       expiryStatus: 'no_expiry',
       daysToExpiry: null,

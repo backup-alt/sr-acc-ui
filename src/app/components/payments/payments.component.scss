@@ -1,0 +1,65 @@
+.modal-heading {
+  margin-top: 6px;
+}
+
+.notes-field {
+  display: block;
+  margin-top: 12px;
+}
+
+.payment-modal {
+  max-width: 720px;
+}
+
+.clickable-card {
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+
+  &:hover {
+    border-color: var(--border-strong);
+    box-shadow: 0 4px 14px rgb(15 23 42 / 6%);
+  }
+
+  &.is-active-filter {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgb(27 42 107 / 14%);
+  }
+}
+
+.payments-toolbar-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.payments-count {
+  font-size: var(--font-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+}
+
+.payments-reset-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px var(--space-1);
+  color: var(--accent);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-semibold);
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.payments-table {
+  min-width: 820px;
+}
+
+.amt-in {
+  color: var(--ok);
+}
+
+.amt-out {
+  color: var(--warn);
+}

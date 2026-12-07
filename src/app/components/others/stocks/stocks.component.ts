@@ -1,8 +1,9 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import { catchError, finalize, of } from 'rxjs';
 import type {
   BatchExpiryStatus,
+  PurchaseOrderOption,
   StockAdjustMode,
   StockBatchPayload,
   StockBatchRecord,
@@ -11,6 +12,7 @@ import type {
   StockItemType,
   StockItemUpdatePayload,
 } from '../../../interface/others';
+import { BatchQrModalComponent } from './batch-qr-modal/batch-qr-modal.component';
 import { OthersApiService } from '../../../services/others-api.service';
 import { salesError } from '../../../services/sales-api.service';
 import { SessionService } from '../../../services/session.service';
@@ -46,11 +48,21 @@ export class StocksComponent implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly seeding = signal(false);
+  protected readonly printingQr = signal(false);
   protected readonly error = signal('');
   protected readonly modalError = signal('');
+  protected readonly qrError = signal('');
   protected readonly notice = signal('');
 
   protected readonly stocks = signal<StockItemRecord[]>([]);
+  protected readonly purchaseOrders = signal<PurchaseOrderOption[]>([]);
+  protected readonly poSelectOptions = computed<SelectOption[]>(() => [
+    { value: '', label: 'None / Manual Stock' },
+    ...this.purchaseOrders().map((po) => ({
+      value: po._id,
+      label: po.vendorName ? `${po.orderNumber} — ${po.vendorName}` : po.orderNumber,
+    })),
+  ]);
   protected readonly filterTab = signal('all');
   protected readonly searchTerm = signal('');
   protected readonly hasActiveFilters = computed(() => this.filterTab() !== 'all' || this.searchTerm().trim().length > 0);
@@ -65,6 +77,8 @@ export class StocksComponent implements OnInit {
   protected readonly selected = signal<StockItemRecord | null>(null);
   protected readonly deleteTarget = signal<StockItemRecord | null>(null);
   protected readonly deleteBatchTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord } | null>(null);
+  protected readonly qrTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord } | null>(null);
+  @ViewChild(BatchQrModalComponent) private batchQrModal?: BatchQrModalComponent;
 
   // Add / Edit Product Modal
   protected readonly editorOpen = signal(false);
@@ -81,6 +95,7 @@ export class StocksComponent implements OnInit {
   protected readonly formExpiryAlertDays = signal(30);
   protected readonly formUnitCost = signal(0);
   protected readonly formLocation = signal('Main Store');
+  protected readonly formPurchaseOrderId = signal('');
   protected readonly formBatch = signal('');
   protected readonly formInitialBatchExpiry = signal('');
   protected readonly formInitialBatchPackSize = signal('');
@@ -98,6 +113,7 @@ export class StocksComponent implements OnInit {
   protected readonly batchQuantity = signal(0);
   protected readonly batchPackSize = signal('');
   protected readonly batchSupplier = signal('');
+  protected readonly batchPurchaseOrderId = signal('');
   protected readonly batchNotes = signal('');
 
   // Independent Product Configuration Modal
@@ -164,7 +180,8 @@ export class StocksComponent implements OnInit {
         (b) =>
           b.sku.toLowerCase().includes(q) ||
           (b.packSize || '').toLowerCase().includes(q) ||
-          (b.supplierName || '').toLowerCase().includes(q),
+          (b.supplierName || '').toLowerCase().includes(q) ||
+          (b.purchaseOrderNumber || '').toLowerCase().includes(q),
       );
       return (
         batchMatch ||
@@ -172,6 +189,7 @@ export class StocksComponent implements OnInit {
         row.itemName.toLowerCase().includes(q) ||
         row.category.toLowerCase().includes(q) ||
         (row.supplierName || '').toLowerCase().includes(q) ||
+        (row.purchaseOrderNumber || '').toLowerCase().includes(q) ||
         row.location.toLowerCase().includes(q) ||
         (row.batchNumber || '').toLowerCase().includes(q)
       );
@@ -190,7 +208,9 @@ export class StocksComponent implements OnInit {
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.deleteTarget() || this.deleteBatchTarget()) return;
-    if (this.configTarget() && !this.saving()) {
+    if (this.qrTarget() && !this.printingQr()) {
+      this.qrTarget.set(null);
+    } else if (this.configTarget() && !this.saving()) {
       this.configTarget.set(null);
     } else if (this.batchModalProduct() && !this.saving()) {
       this.batchModalProduct.set(null);
@@ -205,6 +225,13 @@ export class StocksComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadStocks();
+    this.api
+      .listPurchaseOrderOptions()
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        catchError(() => of<PurchaseOrderOption[]>([])),
+      )
+      .subscribe((orders) => this.purchaseOrders.set(orders));
   }
 
   protected loadStocks(): void {
@@ -282,6 +309,7 @@ export class StocksComponent implements OnInit {
     this.formExpiryAlertDays.set(30);
     this.formUnitCost.set(0);
     this.formLocation.set('Main Store');
+    this.formPurchaseOrderId.set('');
     this.formBatch.set('');
     this.formInitialBatchExpiry.set('');
     this.formInitialBatchPackSize.set('');
@@ -305,6 +333,7 @@ export class StocksComponent implements OnInit {
     this.formExpiryAlertDays.set(row.expiryAlertDays ?? 30);
     this.formUnitCost.set(row.unitCost);
     this.formLocation.set(row.location);
+    this.formPurchaseOrderId.set(row.purchaseOrderId || '');
     this.formBatch.set(row.batchNumber || '');
     this.formSupplier.set(row.supplierName || '');
     this.formLastPurchaseDate.set(row.lastPurchaseDate ? row.lastPurchaseDate.slice(0, 10) : '');
@@ -328,6 +357,10 @@ export class StocksComponent implements OnInit {
     const initialBatchSku = this.formBatch().trim().toUpperCase();
     const openingQty = Math.max(0, Number(this.formQty()) || 0);
     const unitCost = Math.max(0, Number(this.formUnitCost()) || 0);
+    const selectedPoId = this.formPurchaseOrderId().trim();
+    const selectedPoNumber =
+      this.purchaseOrders().find((po) => po._id === selectedPoId)?.orderNumber ??
+      (original?.purchaseOrderId === selectedPoId ? original.purchaseOrderNumber || '' : '');
 
     const batches: StockBatchPayload[] | undefined =
       !original && initialBatchSku.length >= 2
@@ -340,7 +373,11 @@ export class StocksComponent implements OnInit {
               packSize: this.formInitialBatchPackSize().trim(),
               supplierName: this.formSupplier().trim(),
               receivedDate: this.formLastPurchaseDate() || undefined,
-              sourceType: 'manual',
+              sourceType: selectedPoId ? 'purchase_order' : 'manual',
+              sourceId: selectedPoId || '',
+              sourceNumber: selectedPoNumber,
+              purchaseOrderId: selectedPoId || undefined,
+              purchaseOrderNumber: selectedPoNumber,
               notes: this.formNotes().trim(),
             },
           ]
@@ -359,6 +396,8 @@ export class StocksComponent implements OnInit {
       unitCost,
       location: this.formLocation().trim() || 'Main Store',
       batchNumber: initialBatchSku,
+      purchaseOrderId: selectedPoId || undefined,
+      purchaseOrderNumber: selectedPoNumber,
       supplierName: this.formSupplier().trim(),
       lastPurchaseDate: this.formLastPurchaseDate() || undefined,
       notes: this.formNotes().trim(),
@@ -386,8 +425,16 @@ export class StocksComponent implements OnInit {
   }
 
   private changedStockDetails(payload: StockItemPayload, original: StockItemRecord): StockItemUpdatePayload {
-    const fields = <K extends keyof StockItemUpdatePayload>(key: K, previous = original[key]) =>
+    const fields = <K extends keyof StockItemPayload>(key: K, previous = original[key]) =>
       payload[key] === previous ? {} : { [key]: payload[key] };
+    const prevPoId = original.purchaseOrderId ?? '';
+    const nextPoId = payload.purchaseOrderId ?? '';
+    const poChange: StockItemUpdatePayload =
+      prevPoId === nextPoId
+        ? {}
+        : nextPoId
+          ? { purchaseOrderId: nextPoId, purchaseOrderNumber: payload.purchaseOrderNumber ?? '' }
+          : { clearPurchaseOrder: true };
     return {
       ...fields('sku'),
       ...fields('itemName'),
@@ -403,6 +450,7 @@ export class StocksComponent implements OnInit {
       ...fields('supplierName', original.supplierName ?? ''),
       ...fields('notes', original.notes ?? ''),
       ...fields('lastPurchaseDate', original.lastPurchaseDate?.slice(0, 10)),
+      ...poChange,
     };
   }
 
@@ -418,6 +466,7 @@ export class StocksComponent implements OnInit {
     this.batchQuantity.set(0);
     this.batchPackSize.set('');
     this.batchSupplier.set(product.supplierName || '');
+    this.batchPurchaseOrderId.set(product.purchaseOrderId || '');
     this.batchNotes.set('');
     this.modalError.set('');
   }
@@ -432,6 +481,7 @@ export class StocksComponent implements OnInit {
     this.batchQuantity.set(mode === 'add_qty' ? 0 : batch.quantity);
     this.batchPackSize.set(batch.packSize || '');
     this.batchSupplier.set(batch.supplierName || '');
+    this.batchPurchaseOrderId.set(batch.purchaseOrderId || '');
     this.batchNotes.set(batch.notes || '');
     this.modalError.set('');
   }
@@ -461,6 +511,10 @@ export class StocksComponent implements OnInit {
     this.modalError.set('');
 
     const existingBatch = this.editingBatch();
+    const selectedBatchPoId = this.batchPurchaseOrderId().trim();
+    const selectedBatchPoNumber =
+      this.purchaseOrders().find((po) => po._id === selectedBatchPoId)?.orderNumber ??
+      (existingBatch?.purchaseOrderId === selectedBatchPoId ? existingBatch.purchaseOrderNumber || '' : '');
     const req$ =
       mode === 'create'
         ? this.api.addStockBatch(product._id, {
@@ -470,6 +524,11 @@ export class StocksComponent implements OnInit {
             quantity: qty,
             packSize: this.batchPackSize().trim(),
             supplierName: this.batchSupplier().trim(),
+            sourceType: selectedBatchPoId ? 'purchase_order' : 'manual',
+            sourceId: selectedBatchPoId || '',
+            sourceNumber: selectedBatchPoNumber,
+            purchaseOrderId: selectedBatchPoId || undefined,
+            purchaseOrderNumber: selectedBatchPoNumber,
             notes: this.batchNotes().trim(),
           })
         : mode === 'add_qty' && existingBatch
@@ -487,6 +546,9 @@ export class StocksComponent implements OnInit {
                 quantity: qty,
                 packSize: this.batchPackSize().trim(),
                 supplierName: this.batchSupplier().trim(),
+                ...(selectedBatchPoId
+                  ? { purchaseOrderId: selectedBatchPoId, purchaseOrderNumber: selectedBatchPoNumber }
+                  : { clearPurchaseOrder: true }),
                 notes: this.batchNotes().trim(),
               })
             : null;
@@ -661,6 +723,41 @@ export class StocksComponent implements OnInit {
       });
   }
 
+  protected openBatchQr(product: StockItemRecord, batch: StockBatchRecord): void {
+    this.qrError.set('');
+    this.qrTarget.set({ product, batch });
+  }
+
+  protected onBatchQrPrint(copies: number): void {
+    const target = this.qrTarget();
+    if (!target || this.printingQr()) return;
+    this.printingQr.set(true);
+    this.qrError.set('');
+    this.api
+      .recordBatchQrPrint(target.product._id, target.batch._id, copies)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.printingQr.set(false)),
+      )
+      .subscribe({
+        next: (updatedProduct) => {
+          this.stocks.update((rows) => rows.map((row) => (row._id === updatedProduct._id ? updatedProduct : row)));
+          if (this.selected()?._id === updatedProduct._id) {
+            this.selected.set(updatedProduct);
+          }
+          const updatedBatch = updatedProduct.batches.find((b) => b._id === target.batch._id);
+          if (updatedBatch) {
+            this.qrTarget.set({ product: updatedProduct, batch: updatedBatch });
+          }
+          this.notice.set(
+            `Recorded ${copies} QR label print${copies === 1 ? '' : 's'} for batch ${target.batch.sku} (total: ${updatedBatch?.qrPrintCount ?? copies}).`,
+          );
+          setTimeout(() => this.batchQrModal?.triggerBrowserPrint(), 30);
+        },
+        error: (err: unknown) => this.qrError.set(salesError(err)),
+      });
+  }
+
   protected typeLabel(t: StockItemType): string {
     const map: Record<StockItemType, string> = {
       raw_material: 'Raw Material',
@@ -703,6 +800,8 @@ export class StocksComponent implements OnInit {
       'Type',
       'Category',
       'Batch SKU',
+      'PO Number',
+      'QR Print Count',
       'Pack Size',
       'Expiry Date',
       'Purchase Price',
@@ -722,6 +821,8 @@ export class StocksComponent implements OnInit {
             this.typeLabel(product.itemType),
             product.category,
             batch.sku,
+            batch.purchaseOrderNumber || product.purchaseOrderNumber || '',
+            batch.qrPrintCount ?? 0,
             batch.packSize || '',
             batch.expiryDate ? batch.expiryDate.slice(0, 10) : '',
             batch.purchasePrice,
@@ -739,6 +840,8 @@ export class StocksComponent implements OnInit {
           this.typeLabel(product.itemType),
           product.category,
           product.batchNumber || '',
+          product.purchaseOrderNumber || '',
+          0,
           '',
           '',
           product.unitCost,

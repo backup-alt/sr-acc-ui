@@ -8,8 +8,13 @@ export const requireSession: CanActivateFn = (route, state) => {
   const session = inject(SessionService);
   const router = inject(Router);
   const login = router.createUrlTree(['/login'], { queryParams: { next: state.url } });
-  const allowed = () =>
-    !route.data['scope'] || session.can(route.data['scope']) ? true : router.createUrlTree(['/access-denied']);
+  const allowed = () => {
+    const scope = route.data['scope'] as string | undefined;
+    const anyScope = route.data['anyScope'] as readonly string[] | undefined;
+    const okSingle = !scope || session.can(scope);
+    const okAny = !anyScope?.length || anyScope.some((s) => session.can(s));
+    return okSingle && okAny ? true : router.createUrlTree(['/access-denied']);
+  };
 
   return session.user()
     ? allowed()

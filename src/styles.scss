@@ -1679,4 +1679,33 @@ select:disabled {
     background: #ffffff !important;
     box-shadow: none !important;
   }
+
+  body.printing-batch-qr {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-batch-qr * {
+    visibility: hidden;
+  }
+
+  body.printing-batch-qr .print-hide {
+    display: none !important;
+  }
+
+  body.printing-batch-qr .batch-qr-print-root,
+  body.printing-batch-qr .batch-qr-print-root * {
+    visibility: visible;
+  }
+
+  body.printing-batch-qr .batch-qr-print-root {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
 }

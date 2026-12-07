@@ -32,6 +32,8 @@ interface StockSource {
   sourceId: string;
   sourceNumber: string;
   supplierName: string;
+  purchaseOrderId?: string;
+  purchaseOrderNumber?: string;
 }
 
 class DemoRouteError extends Error {
@@ -43,13 +45,36 @@ class DemoRouteError extends Error {
   }
 }
 
+function resolveDemoPoRef(
+  db: DemoDatabase,
+  poId?: string,
+  poNum?: string,
+): { purchaseOrderId?: string; purchaseOrderNumber: string } {
+  if (poId) {
+    const found = db.purchaseOrders.find((p) => p._id === poId);
+    if (!found) throw new DemoRouteError(404, 'Linked purchase order not found');
+    return { purchaseOrderId: found._id, purchaseOrderNumber: found.orderNumber };
+  }
+  if (poNum?.trim()) {
+    const normalized = poNum.trim().toUpperCase();
+    const found = db.purchaseOrders.find((p) => p.orderNumber.toUpperCase() === normalized);
+    return found
+      ? { purchaseOrderId: found._id, purchaseOrderNumber: found.orderNumber }
+      : { purchaseOrderNumber: normalized };
+  }
+  return { purchaseOrderNumber: '' };
+}
+
 function buildBatch(
   payload: StockBatchPayload,
   fallbackSupplier: string,
   nextId: DemoRouteHelpers['nextId'],
+  poRef?: { purchaseOrderId?: string; purchaseOrderNumber?: string },
 ): StockBatchRecord {
+  const batchId = nextId('batch');
+  const poNumber = poRef?.purchaseOrderNumber || payload.purchaseOrderNumber || '';
   return {
-    _id: nextId('batch'),
+    _id: batchId,
     sku: payload.sku.trim().toUpperCase(),
     expiryDate: payload.expiryDate ?? null,
     purchasePrice: round2(Number(payload.purchasePrice ?? 0)),
@@ -60,6 +85,10 @@ function buildBatch(
     sourceType: payload.sourceType ?? 'manual',
     sourceId: payload.sourceId ?? '',
     sourceNumber: payload.sourceNumber ?? '',
+    purchaseOrderId: poRef?.purchaseOrderId || payload.purchaseOrderId || undefined,
+    purchaseOrderNumber: poNumber,
+    qrCode: `SRB:${batchId}`,
+    qrPrintCount: 0,
     notes: payload.notes ?? '',
     expiryStatus: 'no_expiry',
     daysToExpiry: null,
@@ -187,10 +216,18 @@ function ingestStockEntry(
     if (purchasePrice >= 0) batch.purchasePrice = round2(purchasePrice);
     if (entry.expiryDate) batch.expiryDate = entry.expiryDate;
     if (source.supplierName) batch.supplierName = source.supplierName;
+    if (source.purchaseOrderNumber && !batch.purchaseOrderNumber) {
+      batch.purchaseOrderId = source.purchaseOrderId;
+      batch.purchaseOrderNumber = source.purchaseOrderNumber;
+    }
     if (entry.notes) batch.notes = batch.notes ? `${batch.notes} | ${entry.notes}` : entry.notes;
     recalculateFromBatches(product);
     product.lastPurchaseDate = new Date().toISOString();
     if (source.supplierName) product.supplierName = source.supplierName;
+    if (source.purchaseOrderNumber && !product.purchaseOrderNumber) {
+      product.purchaseOrderId = source.purchaseOrderId;
+      product.purchaseOrderNumber = source.purchaseOrderNumber;
+    }
     refreshStockView(product);
     return {
       productId: product._id,
@@ -229,6 +266,8 @@ function ingestStockEntry(
       unitCost: round2(purchasePrice),
       location: np.location?.trim() || 'Main Store',
       supplierName: source.supplierName,
+      purchaseOrderId: source.purchaseOrderId,
+      purchaseOrderNumber: source.purchaseOrderNumber ?? '',
       batches: [],
       batchCount: 0,
       status: 'out_of_stock',
@@ -253,6 +292,8 @@ function ingestStockEntry(
       sourceType: source.sourceType,
       sourceId: source.sourceId,
       sourceNumber: source.sourceNumber,
+      purchaseOrderId: source.purchaseOrderId,
+      purchaseOrderNumber: source.purchaseOrderNumber,
       notes: entry.notes ?? '',
     },
     product.supplierName ?? '',
@@ -262,6 +303,10 @@ function ingestStockEntry(
   recalculateFromBatches(product);
   product.lastPurchaseDate = batch.receivedDate ?? new Date().toISOString();
   if (source.supplierName) product.supplierName = source.supplierName;
+  if (source.purchaseOrderNumber && !product.purchaseOrderNumber) {
+    product.purchaseOrderId = source.purchaseOrderId;
+    product.purchaseOrderNumber = source.purchaseOrderNumber;
+  }
   refreshStockView(product);
   const stored = product.batches.find((b) => b._id === batch._id) ?? batch;
   return {
@@ -373,6 +418,19 @@ export function handleStockBatchDemoRoute(
   ): RouteResult {
     // ── Stock lookups ────────────────────────────────────────────────────────
     if (p === '/api/others/stocks/alerts' && m === 'GET') return ok(buildAlerts(database));
+    if (p === '/api/others/stocks/purchase-order-options' && m === 'GET') {
+      return ok(
+        database.purchaseOrders
+          .filter((po) => po.status !== 'cancelled')
+          .map((po) => ({
+            _id: po._id,
+            orderNumber: po.orderNumber,
+            vendorName: po.vendorSnapshot.companyName || po.vendorSnapshot.name,
+            orderDate: po.orderDate,
+            status: po.status,
+          })),
+      );
+    }
     if ((p === '/api/others/stocks/options' || p === '/api/purchase/invoices/stock-options') && m === 'GET') {
       return ok(
         [...database.stocks]
@@ -469,7 +527,18 @@ export function handleStockBatchDemoRoute(
         assertBatchSkuUnique(database, batchSku);
       }
       const supplier = String(b['supplierName'] ?? '');
-      const batches = rawBatches.map((rb) => buildBatch(rb, supplier, nextId));
+      const itemPoRef = resolveDemoPoRef(
+        database,
+        b['purchaseOrderId'] as string | undefined,
+        b['purchaseOrderNumber'] as string | undefined,
+      );
+      const batches = rawBatches.map((rb) => {
+        const batchPo =
+          rb.purchaseOrderId || rb.purchaseOrderNumber
+            ? resolveDemoPoRef(database, rb.purchaseOrderId, rb.purchaseOrderNumber)
+            : itemPoRef;
+        return buildBatch(rb, supplier, nextId, batchPo);
+      });
       const created = refreshStockView({
         itemName: String(b['itemName'] ?? ''),
         itemType: b['itemType'] as StockItemRecord['itemType'],
@@ -479,6 +548,8 @@ export function handleStockBatchDemoRoute(
         reorderLevel: round2(Number(b['reorderLevel'] ?? 0)),
         location: String(b['location'] ?? ''),
         supplierName: supplier,
+        purchaseOrderId: itemPoRef.purchaseOrderId,
+        purchaseOrderNumber: itemPoRef.purchaseOrderNumber,
         notes: String(b['notes'] ?? ''),
         lastPurchaseDate: (b['lastPurchaseDate'] as string | null | undefined) ?? undefined,
         _id: nextId('stk'),
@@ -550,11 +621,23 @@ export function handleStockBatchDemoRoute(
         product.sku = nextSku;
       }
       // Item details never write the stock quantity or the batch list.
-      const { currentQty: _qty, batches: _batches, sku: _sku, ...details } = b;
+      const { currentQty: _qty, batches: _batches, sku: _sku, clearPurchaseOrder, ...details } = b;
       void _qty;
       void _batches;
       void _sku;
       Object.assign(product, details);
+      if (clearPurchaseOrder) {
+        product.purchaseOrderId = undefined;
+        product.purchaseOrderNumber = '';
+      } else if (b['purchaseOrderId'] !== undefined || b['purchaseOrderNumber'] !== undefined) {
+        const poRef = resolveDemoPoRef(
+          database,
+          b['purchaseOrderId'] as string | undefined,
+          b['purchaseOrderNumber'] as string | undefined,
+        );
+        product.purchaseOrderId = poRef.purchaseOrderId;
+        product.purchaseOrderNumber = poRef.purchaseOrderNumber;
+      }
       return ok({ ...refreshStockView(product) });
     }
     if (productMatch && m === 'DELETE') {
@@ -572,11 +655,34 @@ export function handleStockBatchDemoRoute(
       if (!product) return helpers.fail(404, 'Stock product not found');
       const payload = b as unknown as StockBatchPayload;
       assertBatchSkuUnique(database, payload.sku);
-      const batch = buildBatch(payload, product.supplierName ?? '', nextId);
+      const poRef =
+        payload.purchaseOrderId || payload.purchaseOrderNumber
+          ? resolveDemoPoRef(database, payload.purchaseOrderId, payload.purchaseOrderNumber)
+          : product.purchaseOrderNumber
+            ? { purchaseOrderId: product.purchaseOrderId, purchaseOrderNumber: product.purchaseOrderNumber }
+            : undefined;
+      const batch = buildBatch(payload, product.supplierName ?? '', nextId, poRef);
       product.batches.push(batch);
       recalculateFromBatches(product);
       product.lastPurchaseDate = batch.receivedDate ?? new Date().toISOString();
       if (batch.supplierName) product.supplierName = batch.supplierName;
+      if (!product.purchaseOrderNumber && poRef?.purchaseOrderNumber) {
+        product.purchaseOrderId = poRef.purchaseOrderId;
+        product.purchaseOrderNumber = poRef.purchaseOrderNumber;
+      }
+      return ok({ ...refreshStockView(product) });
+    }
+    const qrPrintMatch = /^\/api\/others\/stocks\/([^/]+)\/batches\/([^/]+)\/qr-print$/.exec(p);
+    if (qrPrintMatch && m === 'POST') {
+      const product = database.stocks.find((s) => s._id === qrPrintMatch[1]);
+      if (!product) return helpers.fail(404, 'Stock product not found');
+      const batch = product.batches.find((x) => x._id === qrPrintMatch[2]);
+      if (!batch) return helpers.fail(404, 'Stock batch not found');
+      const copies = Math.max(1, Math.min(1000, Math.round(Number(b['copies'] ?? 1))));
+      if (!batch.qrCode) batch.qrCode = `SRB:${batch._id}`;
+      batch.qrPrintCount = (batch.qrPrintCount ?? 0) + copies;
+      batch.lastQrPrintedAt = new Date().toISOString();
+      batch.lastQrPrintedBy = actorName();
       return ok({ ...refreshStockView(product) });
     }
     const batchMatch = /^\/api\/others\/stocks\/([^/]+)\/batches\/([^/]+)$/.exec(p);
@@ -611,6 +717,18 @@ export function handleStockBatchDemoRoute(
       if (dto.packSize !== undefined) batch.packSize = dto.packSize;
       if (dto.supplierName !== undefined) batch.supplierName = dto.supplierName;
       if (dto.receivedDate !== undefined) batch.receivedDate = dto.receivedDate;
+      if (dto.clearPurchaseOrder) {
+        batch.purchaseOrderId = undefined;
+        batch.purchaseOrderNumber = '';
+      } else if (dto.purchaseOrderId !== undefined || dto.purchaseOrderNumber !== undefined) {
+        const poRef = resolveDemoPoRef(database, dto.purchaseOrderId, dto.purchaseOrderNumber);
+        batch.purchaseOrderId = poRef.purchaseOrderId;
+        batch.purchaseOrderNumber = poRef.purchaseOrderNumber;
+        if (!product.purchaseOrderNumber && poRef.purchaseOrderNumber) {
+          product.purchaseOrderId = poRef.purchaseOrderId;
+          product.purchaseOrderNumber = poRef.purchaseOrderNumber;
+        }
+      }
       if (dto.notes !== undefined) batch.notes = dto.notes;
       recalculateFromBatches(product);
       if (dto.deltaQty && dto.deltaQty > 0) product.lastPurchaseDate = new Date().toISOString();
@@ -646,6 +764,8 @@ export function handleStockBatchDemoRoute(
           sourceType: 'purchase_order',
           sourceId: po._id,
           sourceNumber: po.orderNumber,
+          purchaseOrderId: po._id,
+          purchaseOrderNumber: po.orderNumber,
           supplierName: po.vendorSnapshot.companyName || po.vendorSnapshot.name,
         },
         actorName(),
@@ -671,6 +791,8 @@ export function handleStockBatchDemoRoute(
           sourceType: 'purchase_invoice',
           sourceId: inv._id,
           sourceNumber: inv.invoiceNumber,
+          purchaseOrderId: inv.purchaseOrderId,
+          purchaseOrderNumber: inv.purchaseOrderNumber,
           supplierName: inv.vendorSnapshot.companyName || inv.vendorSnapshot.name,
         },
         actorName(),
@@ -761,6 +883,9 @@ export function handleStockBatchDemoRoute(
         return helpers.fail(400, 'Record replacement products before adding them to Stock');
       }
       const dto = b as unknown as AddPurchaseToStockPayload;
+      const linkedInv = ret.purchaseInvoiceId
+        ? database.purchaseInvoices.find((i) => i._id === ret.purchaseInvoiceId)
+        : undefined;
       const outcome = addLinesToStock(
         database,
         ret.replacement.items,
@@ -769,6 +894,8 @@ export function handleStockBatchDemoRoute(
           sourceType: 'purchase_return_replacement',
           sourceId: ret._id,
           sourceNumber: ret.returnNumber,
+          purchaseOrderId: linkedInv?.purchaseOrderId,
+          purchaseOrderNumber: linkedInv?.purchaseOrderNumber,
           supplierName: ret.vendorSnapshot.companyName || ret.vendorSnapshot.name,
         },
         actorName(),

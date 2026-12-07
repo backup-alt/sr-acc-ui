@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { finalize, forkJoin } from 'rxjs';
+import { finalize, forkJoin, of, switchMap } from 'rxjs';
 import type { StockOptionProduct } from '../../../interface/others';
 import type {
   PurchaseInvoicePayload,
@@ -137,6 +137,11 @@ export class PurchaseInvoicesComponent implements OnInit {
   protected readonly payRef = signal('');
   protected readonly payNotes = signal('');
 
+  // Supporting Documents (pCloud attachments)
+  protected readonly pendingFiles = signal<File[]>([]);
+  protected readonly docUploading = signal(false);
+  protected readonly docError = signal('');
+
   // Create / Edit Modal
   protected readonly editorOpen = signal(false);
   protected readonly editingId = signal<string | null>(null);
@@ -253,6 +258,8 @@ export class PurchaseInvoicesComponent implements OnInit {
     this.editingNumber.set('');
     this.editingLockedAmounts.set(false);
     this.modalError.set('');
+    this.docError.set('');
+    this.pendingFiles.set([]);
     this.conversionSource.set(null);
 
     if (fromOrderId) {
@@ -326,6 +333,8 @@ export class PurchaseInvoicesComponent implements OnInit {
     this.editingNumber.set(inv.invoiceNumber);
     this.editingLockedAmounts.set(!!inv.purchaseOrderId || inv.amountPaid > 0 || inv.debitedAmount > 0);
     this.modalError.set('');
+    this.docError.set('');
+    this.pendingFiles.set([]);
     this.conversionSource.set(null);
     this.formOrderId.set(inv.purchaseOrderId || '');
     this.formVendorId.set(inv.vendorId);
@@ -448,26 +457,41 @@ export class PurchaseInvoicesComponent implements OnInit {
     this.saving.set(true);
     this.modalError.set('');
     const source = this.conversionSource();
-    const req$ = id
-      ? this.api.updatePurchaseInvoice(id, reqPayload)
-      : this.api.createPurchaseInvoice(basePayload);
+    const queuedFiles = this.pendingFiles();
+    const req$ = (
+      id ? this.api.updatePurchaseInvoice(id, reqPayload) : this.api.createPurchaseInvoice(basePayload)
+    ).pipe(
+      switchMap((saved) => {
+        if (queuedFiles.length === 0) {
+          return of({ saved, uploadFailed: '' });
+        }
+        return forkJoin(queuedFiles.map((file) => this.api.uploadPurchaseInvoiceAttachment(saved._id, file))).pipe(
+          switchMap((results) => of({ saved: results[results.length - 1] ?? saved, uploadFailed: '' })),
+        );
+      }),
+    );
     req$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.saving.set(false)),
       )
       .subscribe({
-        next: (saved) => {
+        next: ({ saved }) => {
           this.editorOpen.set(false);
+          this.pendingFiles.set([]);
           this.conversionSource.set(null);
+          const docsNote =
+            queuedFiles.length > 0
+              ? ` Uploaded ${queuedFiles.length} supporting document${queuedFiles.length === 1 ? '' : 's'}.`
+              : '';
           if (!id && source) {
             this.transitionBanner.set({
-              message: `Created Purchase Invoice ${saved.invoiceNumber} from ${source.sourceLabel}. You are now viewing Purchase Invoices.`,
+              message: `Created Purchase Invoice ${saved.invoiceNumber} from ${source.sourceLabel}.${docsNote} You are now viewing Purchase Invoices.`,
               backLabel: source.backLabel,
               backRoute: source.backRoute,
             });
           } else {
-            this.notice.set(`Purchase Invoice ${saved.invoiceNumber} saved.`);
+            this.notice.set(`Purchase Invoice ${saved.invoiceNumber} saved.${docsNote}`);
           }
           this.loadAll();
         },
@@ -475,8 +499,97 @@ export class PurchaseInvoicesComponent implements OnInit {
       });
   }
 
+  protected onPendingFilesSelected(event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    const files = Array.from(input?.files ?? []);
+    if (input) input.value = '';
+    if (files.length === 0) return;
+
+    const valid: File[] = [];
+    for (const file of files) {
+      if (!/\.(pdf|docx?)$/i.test(file.name)) {
+        this.modalError.set(`Unsupported file "${file.name}". Only PDF and Word (.doc, .docx) documents are allowed.`);
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        this.modalError.set(`"${file.name}" exceeds the 10 MB upload limit.`);
+        return;
+      }
+      valid.push(file);
+    }
+    this.modalError.set('');
+    this.pendingFiles.update((curr) => [...curr, ...valid]);
+  }
+
+  protected removePendingFile(index: number): void {
+    this.pendingFiles.update((curr) => curr.filter((_, idx) => idx !== index));
+  }
+
+  protected onDrawerFileSelected(event: Event, inv: PurchaseInvoiceRecord): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (input) input.value = '';
+    if (!file) return;
+
+    if (!/\.(pdf|docx?)$/i.test(file.name)) {
+      this.docError.set('Only PDF (.pdf) and Word (.doc, .docx) documents are allowed.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      this.docError.set('Document size must not exceed 10 MB.');
+      return;
+    }
+
+    this.docUploading.set(true);
+    this.docError.set('');
+    this.api
+      .uploadPurchaseInvoiceAttachment(inv._id, file)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.docUploading.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.selected.set(updated);
+          this.invoices.update((rows) => rows.map((r) => (r._id === updated._id ? updated : r)));
+          this.notice.set(`Uploaded "${file.name}" to ${updated.invoiceNumber}.`);
+        },
+        error: (err: unknown) => this.docError.set(purchaseError(err)),
+      });
+  }
+
+  protected deleteAttachment(inv: PurchaseInvoiceRecord, attachmentId: string, name: string): void {
+    this.docUploading.set(true);
+    this.docError.set('');
+    this.api
+      .deletePurchaseInvoiceAttachment(inv._id, attachmentId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.docUploading.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.selected.set(updated);
+          this.invoices.update((rows) => rows.map((r) => (r._id === updated._id ? updated : r)));
+          this.notice.set(`Removed attachment "${name}".`);
+        },
+        error: (err: unknown) => this.docError.set(purchaseError(err)),
+      });
+  }
+
+  protected attachmentUrl(invoiceId: string, attachmentId: string, inline = false): string {
+    return this.api.attachmentDownloadUrl(invoiceId, attachmentId, inline);
+  }
+
+  protected formatBytes(bytes: number): string {
+    if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
   protected openDrawer(inv: PurchaseInvoiceRecord): void {
     this.selected.set(inv);
+    this.docError.set('');
     this.payOpen.set(false);
     this.payAmount.set(inv.balanceDue);
     this.payDate.set(todayIsoDate());

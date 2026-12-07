@@ -118,7 +118,12 @@
                 <td class="ds-record-number ds-nowrap">{{ inv.invoiceNumber }}</td>
                 <td>
                   <div class="mono">{{ inv.vendorInvoiceNumber || '—' }}</div>
-                  <div class="muted mono">{{ inv.purchaseOrderNumber || 'Direct Bill' }}</div>
+                  <div class="muted mono">
+                    {{ inv.purchaseOrderNumber || 'Direct Bill' }}
+                    @if (inv.attachments?.length) {
+                      · {{ inv.attachments?.length }} doc{{ inv.attachments?.length === 1 ? '' : 's' }}
+                    }
+                  </div>
                 </td>
                 <td>
                   <strong>{{ inv.vendorSnapshot.name }}</strong>
@@ -332,6 +337,38 @@
         }
 
         <div class="modal-card-section">
+          <div class="doc-upload-head">
+            <div>
+              <strong>Supporting Documents (PDF / Word)</strong>
+              <div class="muted">Attach vendor bill copy, challan, or PO reference (.pdf, .doc, .docx · max 10 MB)</div>
+            </div>
+            <label class="btn sm doc-upload-trigger">
+              + Choose File(s)
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                multiple
+                hidden
+                (change)="onPendingFilesSelected($event)"
+              />
+            </label>
+          </div>
+          @if (pendingFiles().length > 0) {
+            <ul class="doc-list">
+              @for (file of pendingFiles(); track $index) {
+                <li class="doc-item">
+                  <span>
+                    <strong>{{ file.name }}</strong>
+                    <span class="muted"> ({{ formatBytes(file.size) }})</span>
+                  </span>
+                  <button type="button" class="btn sm danger-ghost" (click)="removePendingFile($index)">Remove</button>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+
+        <div class="modal-card-section">
           <label>
             Vendor Bill / Source Notes
             <textarea
@@ -510,6 +547,61 @@
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="doc-upload-head">
+            <div class="drawer-section-title">Supporting Documents ({{ inv.attachments?.length || 0 }})</div>
+            <label *purchaseScope="'update'" class="btn sm doc-upload-trigger">
+              {{ docUploading() ? 'Uploading…' : '+ Upload Document' }}
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                hidden
+                [disabled]="docUploading()"
+                (change)="onDrawerFileSelected($event, inv)"
+              />
+            </label>
+          </div>
+          @if (docError()) {
+            <p class="notice error" role="alert">{{ docError() }}</p>
+          }
+          @if (!inv.attachments || inv.attachments.length === 0) {
+            <p class="muted">No supporting documents attached yet.</p>
+          } @else {
+            <ul class="doc-list">
+              @for (att of inv.attachments; track att._id) {
+                <li class="doc-item">
+                  <div>
+                    <strong>{{ att.originalName }}</strong>
+                    <div class="muted">{{ formatBytes(att.size) }} · {{ dateFmt(att.uploadedAt) }}</div>
+                  </div>
+                  <div class="table-actions">
+                    @if (att.mimeType === 'application/pdf') {
+                      <a
+                        class="btn sm"
+                        [href]="attachmentUrl(inv._id, att._id, true)"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        View
+                      </a>
+                    }
+                    <a class="btn sm" [href]="attachmentUrl(inv._id, att._id, false)">Download</a>
+                    <button
+                      *purchaseScope="'update'"
+                      type="button"
+                      class="btn sm danger-ghost"
+                      [disabled]="docUploading()"
+                      (click)="deleteAttachment(inv, att._id, att.originalName)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
         </div>
 
         @if (inv.stockTransfers && inv.stockTransfers.length > 0) {

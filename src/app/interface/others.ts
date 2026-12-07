@@ -20,6 +20,12 @@ export interface StockBatchPayload {
   sourceType?: StockBatchSourceType;
   sourceId?: string;
   sourceNumber?: string;
+  purchaseOrderId?: string;
+  purchaseOrderNumber?: string;
+  qrCode?: string;
+  qrPrintCount?: number;
+  lastQrPrintedAt?: string;
+  lastQrPrintedBy?: string;
   notes?: string;
 }
 
@@ -33,6 +39,9 @@ export interface StockBatchUpdatePayload {
   packSize?: string;
   supplierName?: string;
   receivedDate?: string | null;
+  purchaseOrderId?: string;
+  clearPurchaseOrder?: boolean;
+  purchaseOrderNumber?: string;
   notes?: string;
 }
 
@@ -58,13 +67,17 @@ export interface StockItemPayload {
   unitCost?: number;
   location: string;
   batchNumber?: string;
+  purchaseOrderId?: string;
+  purchaseOrderNumber?: string;
   supplierName?: string;
   lastPurchaseDate?: string | null;
   notes?: string;
   batches?: StockBatchPayload[];
 }
 
-export type StockItemUpdatePayload = Partial<Omit<StockItemPayload, 'currentQty' | 'batches'>>;
+export type StockItemUpdatePayload = Partial<Omit<StockItemPayload, 'currentQty' | 'batches'>> & {
+  clearPurchaseOrder?: boolean;
+};
 
 export interface StockProductConfigPayload {
   reorderLevel: number;
@@ -81,6 +94,7 @@ export interface StockItemRecord extends Omit<StockItemPayload, 'sku' | 'current
   stockValue: number;
   batches: StockBatchRecord[];
   batchCount: number;
+  linkedPurchaseOrderNumbers?: string[];
   lowStockAlert: boolean;
   expiredBatchCount: number;
   expiringSoonBatchCount: number;
@@ -111,6 +125,14 @@ export interface StockOptionProduct {
   reorderLevel: number;
   status: StockStatus;
   batches: StockOptionBatch[];
+}
+
+export interface PurchaseOrderOption {
+  _id: string;
+  orderNumber: string;
+  vendorName: string;
+  orderDate: string;
+  status: string;
 }
 
 export interface LowStockAlertItem {

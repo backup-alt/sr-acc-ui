@@ -13,6 +13,7 @@ import type {
   WorkOrderRecord,
 } from '../interface/sales';
 import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
+import { handlePaymentsDemoRoute } from './demo-payments.routes';
 import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
 import { handleStockBatchDemoRoute } from './demo-stock-batches.routes';
 import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
@@ -129,7 +130,7 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     .replace('/api/others/work-orders', '/api/sales/work-orders')
     .replace('/api/others/delivery-challans', '/api/sales/delivery-challans');
   const method = req.method.toUpperCase();
-  const body = (req.body ?? {}) as Record<string, unknown>;
+  const body = req.body instanceof FormData ? {} : ((req.body ?? {}) as Record<string, unknown>);
 
   // ── Session / Auth ─────────────────────────────────────────────────────────
   if (path === '/api/user/profile' && method === 'GET') {
@@ -828,6 +829,59 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     actorName: () => readSession()?.name ?? 'Administrator',
   });
   if (stockBatches) return stockBatches;
+
+  const attachmentUploadMatch = /^\/api\/purchase\/invoices\/([^/]+)\/attachments$/.exec(path);
+  if (attachmentUploadMatch && method === 'POST') {
+    const inv = db.purchaseInvoices.find((row) => row._id === attachmentUploadMatch[1]);
+    if (!inv) return fail(404, 'Purchase invoice not found');
+    const file = req.body instanceof FormData ? req.body.get('file') : null;
+    if (!(file instanceof File)) return fail(400, 'Select a PDF or Word (.doc, .docx) file');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.pdf') && !lower.endsWith('.doc') && !lower.endsWith('.docx')) {
+      return fail(400, 'Only PDF (.pdf) and Word (.doc, .docx) documents are supported');
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      return fail(400, 'Document size must not exceed 10 MB');
+    }
+    const mimeType =
+      file.type ||
+      (lower.endsWith('.pdf')
+        ? 'application/pdf'
+        : lower.endsWith('.doc')
+          ? 'application/msword'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    inv.attachments = [
+      ...(inv.attachments ?? []),
+      {
+        _id: nextId('att'),
+        provider: 'pcloud',
+        fileId: String(Date.now()),
+        originalName: file.name,
+        storedName: `${inv.invoiceNumber}-${Date.now()}-${file.name}`,
+        mimeType,
+        size: file.size,
+        uploadedAt: new Date().toISOString(),
+        uploadedBy: readSession()?.name ?? 'Administrator',
+      },
+    ];
+    return ok({ ...inv });
+  }
+  const attachmentDeleteMatch = /^\/api\/purchase\/invoices\/([^/]+)\/attachments\/([^/]+)$/.exec(path);
+  if (attachmentDeleteMatch && method === 'DELETE') {
+    const inv = db.purchaseInvoices.find((row) => row._id === attachmentDeleteMatch[1]);
+    if (!inv) return fail(404, 'Purchase invoice not found');
+    inv.attachments = (inv.attachments ?? []).filter((a) => a._id !== attachmentDeleteMatch[2]);
+    return ok({ ...inv });
+  }
+
+  const paymentRoutes = handlePaymentsDemoRoute(path, method, body, db, {
+    ok,
+    fail,
+    nextId,
+    nextCode,
+    actorName: () => readSession()?.name ?? 'Administrator',
+  });
+  if (paymentRoutes) return paymentRoutes;
 
   const purchaseOrStocks = handlePurchaseAndStocksDemoRoute(path, method, body, db, {
     ok,

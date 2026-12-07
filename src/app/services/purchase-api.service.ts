@@ -167,6 +167,23 @@ export class PurchaseApiService {
     return this.http.patch<PurchaseInvoiceRecord>(`${this.base}/invoices/${id}/status`, { status });
   }
 
+  uploadPurchaseInvoiceAttachment(id: string, file: File) {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<PurchaseInvoiceRecord>(`${this.base}/invoices/${id}/attachments`, form);
+  }
+
+  deletePurchaseInvoiceAttachment(id: string, attachmentId: string) {
+    return this.http.delete<PurchaseInvoiceRecord>(
+      `${this.base}/invoices/${id}/attachments/${attachmentId}`,
+    );
+  }
+
+  attachmentDownloadUrl(id: string, attachmentId: string, inline = false): string {
+    const base = `${this.base}/invoices/${id}/attachments/${attachmentId}/download`;
+    return inline ? `${base}?inline=1` : base;
+  }
+
   deletePurchaseInvoice(id: string) {
     return this.http.delete<{ deleted: boolean }>(`${this.base}/invoices/${id}`);
   }

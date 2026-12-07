@@ -192,6 +192,9 @@
                         @if (item.hsnCode) {
                           · HSN {{ item.hsnCode }}
                         }
+                        @if (item.linkedPurchaseOrderNumbers?.length) {
+                          · <span class="po-ref-tag">PO {{ item.linkedPurchaseOrderNumbers?.join(', ') }}</span>
+                        }
                       </span>
                     </div>
                   </div>
@@ -314,9 +317,11 @@
                           <thead>
                             <tr>
                               <th scope="col">Batch SKU</th>
+                              <th scope="col">PO #</th>
                               <th scope="col">Pack / Source</th>
                               <th scope="col">Expiry date</th>
                               <th scope="col">Expiry status</th>
+                              <th scope="col" class="ds-number">QR prints</th>
                               <th scope="col" class="ds-number">Purchase price</th>
                               <th scope="col" class="ds-number">Available qty</th>
                               <th scope="col" class="ds-number">Batch value</th>
@@ -327,6 +332,13 @@
                             @for (batch of item.batches; track batch._id) {
                               <tr>
                                 <td class="mono"><strong>{{ batch.sku }}</strong></td>
+                                <td class="mono ds-nowrap">
+                                  @if (batch.purchaseOrderNumber || item.purchaseOrderNumber) {
+                                    <span class="po-ref-tag">{{ batch.purchaseOrderNumber || item.purchaseOrderNumber }}</span>
+                                  } @else {
+                                    <span class="muted">—</span>
+                                  }
+                                </td>
                                 <td>
                                   <div>{{ batch.packSize || '—' }}</div>
                                   @if (batch.sourceNumber) {
@@ -337,11 +349,21 @@
                                 <td>
                                   <span [class]="expiryPillClass(batch.expiryStatus)"><span>{{ expiryLabel(batch) }}</span></span>
                                 </td>
+                                <td class="ds-number">
+                                  <span class="qr-count-badge">{{ batch.qrPrintCount || 0 }}</span>
+                                </td>
                                 <td class="ds-number">{{ money(batch.purchasePrice) }}</td>
                                 <td class="ds-number"><strong>{{ batch.quantity }} {{ item.unit }}</strong></td>
                                 <td class="ds-number">{{ money(batch.batchValue) }}</td>
                                 <td class="ds-number">
                                   <div class="table-actions">
+                                    <button
+                                      type="button"
+                                      class="btn sm"
+                                      (click)="openBatchQr(item, batch)"
+                                    >
+                                      QR Label
+                                    </button>
                                     <button
                                       *salesScope="'update'"
                                       type="button"
@@ -451,6 +473,17 @@
               Vendor / Source Name
               <input type="text" [ngModel]="formSupplier()" (ngModelChange)="formSupplier.set($event)" />
             </label>
+            <label>
+              Linked Purchase Order (PO #)
+              <app-select
+                placeholder="None / Manual Stock"
+                searchPlaceholder="Search PO #…"
+                [options]="poSelectOptions()"
+                [value]="formPurchaseOrderId()"
+                (valueChange)="formPurchaseOrderId.set($event)"
+                ariaLabel="Linked Purchase Order"
+              />
+            </label>
           </div>
 
           @if (!editingId()) {
@@ -558,6 +591,17 @@
               <label>
                 Supplier / Source
                 <input type="text" [ngModel]="batchSupplier()" (ngModelChange)="batchSupplier.set($event)" />
+              </label>
+              <label>
+                Linked Purchase Order (PO #)
+                <app-select
+                  placeholder="None / Inherit Product PO"
+                  searchPlaceholder="Search PO #…"
+                  [options]="poSelectOptions()"
+                  [value]="batchPurchaseOrderId()"
+                  (valueChange)="batchPurchaseOrderId.set($event)"
+                  ariaLabel="Batch Purchase Order"
+                />
               </label>
             }
           </div>
@@ -728,6 +772,10 @@
               <small>Total Stock Value</small>
               <strong class="tnum">{{ money(item.stockValue) }}</strong>
             </div>
+            <div class="detail-meta-item">
+              <small>Linked Purchase Order(s)</small>
+              <strong class="mono">{{ item.linkedPurchaseOrderNumbers?.length ? item.linkedPurchaseOrderNumbers?.join(', ') : '—' }}</strong>
+            </div>
           </div>
         </div>
 
@@ -766,8 +814,19 @@
                       <small>Pack / Source</small>
                       <span>{{ batch.packSize || batch.sourceNumber || '—' }}</span>
                     </div>
+                    <div class="detail-meta-item">
+                      <small>Linked PO #</small>
+                      <span class="mono">{{ batch.purchaseOrderNumber || item.purchaseOrderNumber || '—' }}</span>
+                    </div>
+                    <div class="detail-meta-item">
+                      <small>QR Prints</small>
+                      <span class="tnum">{{ batch.qrPrintCount || 0 }} printed</span>
+                    </div>
                   </div>
                   <div class="table-actions" style="margin-top: 8px; justify-content: flex-end;">
+                    <button type="button" class="btn sm" (click)="openBatchQr(item, batch)">
+                      QR Label
+                    </button>
                     <button *salesScope="'update'" type="button" class="btn sm" (click)="openEditBatch(item, batch, 'add_qty')">
                       + Add Qty
                     </button>
@@ -816,4 +875,13 @@
   [busy]="saving()"
   (confirmed)="confirmDeleteBatch()"
   (cancelled)="deleteBatchTarget.set(null)"
+/>
+
+<app-batch-qr-modal
+  [product]="qrTarget()?.product ?? null"
+  [batch]="qrTarget()?.batch ?? null"
+  [busy]="printingQr()"
+  [errorMessage]="qrError()"
+  (printRequested)="onBatchQrPrint($event)"
+  (closed)="qrTarget.set(null)"
 />

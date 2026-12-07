@@ -8,6 +8,13 @@ import { StocksComponent } from './stocks.component';
 
 describe('Others > Stocks forms', () => {
   const url = '/api/others/stocks';
+  const poOption = {
+    _id: '6818ba00561b2933f651fa99',
+    orderNumber: 'PO-2026-0009',
+    vendorName: 'Test Vendor',
+    orderDate: '2026-12-01',
+    status: 'ordered',
+  };
   const item: StockItemRecord = {
     _id: '507f1f77bcf86cd799439011',
     sku: 'STK-FIXTURE',
@@ -28,6 +35,32 @@ describe('Others > Stocks forms', () => {
     lowStockAlert: false,
     expiredBatchCount: 0,
     expiringSoonBatchCount: 0,
+  };
+  const batchItem: StockItemRecord = {
+    ...item,
+    _id: '507f1f77bcf86cd799439019',
+    sku: 'STK-PO-BATCH',
+    itemName: 'Batch linked resin',
+    batchNumber: 'B-26-001',
+    purchaseOrderId: poOption._id,
+    purchaseOrderNumber: poOption.orderNumber,
+    linkedPurchaseOrderNumbers: [poOption.orderNumber],
+    batches: [
+      {
+        _id: '507f1f77bcf86cd799439022',
+        sku: 'B-26-001',
+        purchasePrice: 2,
+        quantity: 500,
+        purchaseOrderId: poOption._id,
+        purchaseOrderNumber: poOption.orderNumber,
+        qrCode: 'SRB:B-26-001:PO-2026-0009',
+        qrPrintCount: 2,
+        batchValue: 1000,
+        expiryStatus: 'no_expiry',
+        daysToExpiry: null,
+      },
+    ],
+    batchCount: 1,
   };
 
   let fixture: ComponentFixture<StocksComponent>;
@@ -59,6 +92,7 @@ describe('Others > Stocks forms', () => {
     root = fixture.nativeElement;
     fixture.detectChanges();
     http.expectOne(url).flush([item]);
+    http.expectOne(url + '/purchase-order-options').flush([poOption]);
     fixture.detectChanges();
     await fixture.whenStable();
   });
@@ -129,5 +163,130 @@ describe('Others > Stocks forms', () => {
     await fixture.whenStable();
     expect(lowStockCard.getAttribute('aria-pressed')).toBe('false');
     expect(root.textContent).toContain('Synthetic resin');
+  });
+});
+
+describe('Others > Stocks PO linking & batch QR printing', () => {
+  const url = '/api/others/stocks';
+  const poOption = {
+    _id: '6818ba00561b2933f651fa99',
+    orderNumber: 'PO-2026-0009',
+    vendorName: 'Test Vendor',
+    orderDate: '2026-12-01',
+    status: 'ordered',
+  };
+  const batchItem: StockItemRecord = {
+    _id: '507f1f77bcf86cd799439019',
+    sku: 'STK-PO-BATCH',
+    itemName: 'Batch linked resin',
+    itemType: 'raw_material',
+    category: 'Raw Material',
+    unit: 'kg',
+    currentQty: 500,
+    reorderLevel: 200,
+    expiryAlertDays: 30,
+    unitCost: 2,
+    location: 'Bay A',
+    status: 'in_stock',
+    stockValue: 1000,
+    batchNumber: 'B-26-001',
+    purchaseOrderId: poOption._id,
+    purchaseOrderNumber: poOption.orderNumber,
+    linkedPurchaseOrderNumbers: [poOption.orderNumber],
+    batches: [
+      {
+        _id: '507f1f77bcf86cd799439022',
+        sku: 'B-26-001',
+        purchasePrice: 2,
+        quantity: 500,
+        purchaseOrderId: poOption._id,
+        purchaseOrderNumber: poOption.orderNumber,
+        qrCode: 'SRB:B-26-001:PO-2026-0009',
+        qrPrintCount: 2,
+        batchValue: 1000,
+        expiryStatus: 'no_expiry',
+        daysToExpiry: null,
+      },
+    ],
+    batchCount: 1,
+    lowStockAlert: false,
+    expiredBatchCount: 0,
+    expiringSoonBatchCount: 0,
+  };
+
+  let fixture: ComponentFixture<StocksComponent>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+
+  const click = async (label: string | RegExp, selector = 'button') => {
+    const control = [...root.querySelectorAll<HTMLElement>(selector)].find((element) => {
+      const text = element.textContent.trim();
+      return typeof label === 'string' ? label === text : label.test(text);
+    });
+    expect(control).toBeDefined();
+    control?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [OthersModule],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SessionService, useValue: { can: () => true } },
+      ],
+    }).compileComponents();
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(StocksComponent);
+    root = fixture.nativeElement;
+    fixture.detectChanges();
+    http.expectOne(url).flush([batchItem]);
+    http.expectOne(url + '/purchase-order-options').flush([poOption]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  it('shows linked PO badges and records batch QR label prints via the QR modal', async () => {
+    expect(root.textContent).toContain('PO PO-2026-0009');
+    const toggleBtn = root.querySelector<HTMLButtonElement>('button[aria-label="Toggle batches for Batch linked resin"]');
+    expect(toggleBtn).toBeDefined();
+    toggleBtn?.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(root.textContent).toContain('B-26-001');
+    await click('QR Label');
+    expect(root.textContent).toContain('Batch QR Label');
+    expect(root.textContent).toContain('Printed 2 time(s)');
+
+    const copiesInput = root.querySelector<HTMLInputElement>('.qr-copies-label input[type="number"]');
+    if (!copiesInput) throw new Error('Missing QR copies input');
+    copiesInput.value = '4';
+    copiesInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const originalPrint = window.print;
+    window.print = () => undefined;
+    try {
+      await click('Print 4 Labels');
+      const qrReq = http.expectOne(`${url}/${batchItem._id}/batches/${batchItem.batches![0]._id}/qr-print`);
+      expect(qrReq.request.method).toBe('POST');
+      expect(qrReq.request.body).toEqual({ copies: 4 });
+      const updatedBatchItem: StockItemRecord = {
+        ...batchItem,
+        batches: [{ ...batchItem.batches![0], qrPrintCount: 6 }],
+      };
+      qrReq.flush(updatedBatchItem);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(root.textContent).toContain('Recorded 4 QR label prints for batch B-26-001 (total: 6).');
+    } finally {
+      window.print = originalPrint;
+    }
   });
 });

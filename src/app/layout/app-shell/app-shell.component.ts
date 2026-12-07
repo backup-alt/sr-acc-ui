@@ -22,17 +22,19 @@ export type SalesNavIcon =
   | 'purchase-return'
   | 'debit-note'
   | 'vendors'
-  | 'stocks';
+  | 'stocks'
+  | 'payments';
 
 const SIDEBAR_WIDTH_KEY = 'sr-resins.sidebar-width';
 
-const NAV_SECTIONS = ['Sales', 'Purchase', 'Operations'] as const;
+const NAV_SECTIONS = ['Sales', 'Purchase', 'Operations', 'Payments'] as const;
 type NavSection = (typeof NAV_SECTIONS)[number];
 
 const NAV_SECTION_ICONS: Record<NavSection, SalesNavIcon> = {
   Sales: 'sales-order',
   Purchase: 'purchase-order',
   Operations: 'work-order',
+  Payments: 'payments',
 };
 
 interface NavItem {
@@ -77,6 +79,7 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: 'delivery-challan',
   },
   { section: 'Operations', route: '/others/stocks', label: 'Stocks', icon: 'stocks' },
+  { section: 'Payments', route: '/payments', label: 'Payment ledger', icon: 'payments' },
 ];
 
 @Component({
