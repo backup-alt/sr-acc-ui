@@ -1,0 +1,310 @@
+<section class="qr-page" aria-label="Live stock QR status">
+  <header class="qr-topbar">
+    <div class="qr-topbar-brand">
+      <span class="qr-live-dot" aria-hidden="true"></span>
+      <div>
+        <div class="qr-brand-title">SR Resins &amp; Chemicals</div>
+        <div class="qr-brand-sub">Live Warehouse QR Tracker</div>
+      </div>
+    </div>
+
+    <div class="qr-topbar-actions">
+      <button type="button" class="btn sm" [disabled]="loading() || refreshing()" (click)="refresh()">
+        {{ refreshing() ? 'Syncing…' : 'Refresh Live Qty' }}
+      </button>
+      @if (session.user()) {
+        <a class="btn sm" routerLink="/others/stocks">Stocks Dashboard</a>
+      } @else {
+        <a
+          class="btn sm primary"
+          [routerLink]="['/login']"
+          [queryParams]="{ next: '/qr/' + activeId() }"
+        >
+          Sign in to update
+        </a>
+      }
+    </div>
+  </header>
+
+  @if (loading()) {
+    <div class="qr-card qr-loading">
+      <p class="muted">Loading live inventory status…</p>
+    </div>
+  } @else if (error()) {
+    <div class="qr-card">
+      <p class="notice error" role="alert">{{ error() }}</p>
+    </div>
+  } @else if (detail(); as d) {
+    @if (notice()) {
+      <p class="notice success" role="status">{{ notice() }}</p>
+    }
+
+    <!-- Hero live stock readout -->
+    <article class="qr-card qr-hero">
+      <div class="qr-hero-head">
+        <div class="qr-badges">
+          <span class="mode-badge view">{{ d.kind === 'batch' ? 'Batch QR' : 'Stock Product QR' }}</span>
+          <span [class]="statusPillClass(d.product.status)">
+            <span>{{ d.product.status.split('_').join(' ') }}</span>
+          </span>
+          @if (d.batch) {
+            <span [class]="expiryPillClass(d.batch.expiryStatus)">
+              <span>{{ expiryLabel(d.batch.expiryStatus, d.batch.daysToExpiry, d.batch.expiryDate) }}</span>
+            </span>
+          }
+        </div>
+        <small class="muted qr-synced-at">Synced {{ formatDateTime(d.fetchedAt) }}</small>
+      </div>
+
+      <div class="qr-hero-grid">
+        <div class="qr-identity">
+          <h1>{{ d.product.itemName }}</h1>
+          <div class="qr-submeta">
+            <span class="mono">{{ d.batch ? d.batch.sku : d.product.sku }}</span>
+            <span>· {{ typeLabel(d.product.itemType) }}</span>
+            <span>· {{ d.product.category }}</span>
+            @if (d.batch?.purchaseOrderNumber || d.product.purchaseOrderNumber) {
+              <span class="po-tag mono">
+                PO {{ d.batch?.purchaseOrderNumber || d.product.purchaseOrderNumber }}
+              </span>
+            }
+          </div>
+          <p class="muted qr-object-id mono">QR ID: {{ d.qrId }}</p>
+        </div>
+
+        <div class="qr-qty-box">
+          <small class="muted">
+            {{ d.kind === 'batch' ? 'Live Batch Available' : 'Live Total Available' }}
+          </small>
+          <div class="qr-qty-value tnum">
+            {{ liveQty() }} <span class="qr-unit">{{ d.product.unit }}</span>
+          </div>
+          @if (d.kind === 'batch') {
+            <small class="muted">
+              Product Total: <strong class="tnum">{{ d.product.currentQty }} {{ d.product.unit }}</strong>
+              (Min {{ d.product.reorderLevel }} {{ d.product.unit }})
+            </small>
+          } @else {
+            <small class="muted">
+              Min threshold: <strong class="tnum">{{ d.product.reorderLevel }} {{ d.product.unit }}</strong>
+            </small>
+          }
+        </div>
+      </div>
+
+      <div class="qr-meta-grid">
+        <div class="qr-meta-item">
+          <small>Warehouse Location</small>
+          <strong>{{ d.product.location || 'Main Store' }}</strong>
+        </div>
+        <div class="qr-meta-item">
+          <small>Product SKU</small>
+          <span class="mono">{{ d.product.sku }}</span>
+        </div>
+        <div class="qr-meta-item">
+          <small>Linked PO #</small>
+          <span class="mono">
+            {{
+              d.batch?.purchaseOrderNumber ||
+                d.product.linkedPurchaseOrderNumbers.join(', ') ||
+                d.product.purchaseOrderNumber ||
+                '—'
+            }}
+          </span>
+        </div>
+        <div class="qr-meta-item">
+          <small>Supplier</small>
+          <span>{{ d.batch?.supplierName || d.product.supplierName || '—' }}</span>
+        </div>
+        @if (d.batch) {
+          <div class="qr-meta-item">
+            <small>Pack Size</small>
+            <span>{{ d.batch.packSize || '—' }}</span>
+          </div>
+          <div class="qr-meta-item">
+            <small>Expiry Date</small>
+            <span class="tnum">{{ d.batch.expiryDate ? dateFmt(d.batch.expiryDate) : 'No expiry' }}</span>
+          </div>
+          <div class="qr-meta-item">
+            <small>Received Date</small>
+            <span class="tnum">{{ d.batch.receivedDate ? dateFmt(d.batch.receivedDate) : '—' }}</span>
+          </div>
+        }
+        <div class="qr-meta-item">
+          <small>QR Labels Printed</small>
+          <span class="tnum">
+            {{ d.batch ? d.batch.qrPrintCount : (d.product.qrPrintCount || 0) }}
+          </span>
+        </div>
+        @if (d.authenticated) {
+          @if (d.batch && d.batch.purchasePrice !== undefined) {
+            <div class="qr-meta-item">
+              <small>Batch Purchase Price</small>
+              <strong class="tnum">{{ money(d.batch.purchasePrice) }} / {{ d.product.unit }}</strong>
+            </div>
+            <div class="qr-meta-item">
+              <small>Batch Stock Value</small>
+              <strong class="tnum">{{ money(d.batch.batchValue || 0) }}</strong>
+            </div>
+          } @else if (d.product.unitCost !== undefined) {
+            <div class="qr-meta-item">
+              <small>Avg Unit Cost</small>
+              <strong class="tnum">{{ money(d.product.unitCost) }} / {{ d.product.unit }}</strong>
+            </div>
+            <div class="qr-meta-item">
+              <small>Total Stock Value</small>
+              <strong class="tnum">{{ money(d.product.stockValue || 0) }}</strong>
+            </div>
+          }
+        }
+      </div>
+    </article>
+
+    <!-- Authenticated quick stock adjustment -->
+    @if (canAdjustCurrent()) {
+      <section class="qr-card" aria-label="Quick stock adjustment">
+        <div class="qr-section-head">
+          <h2>Update Live Stock</h2>
+          <small class="muted">Changes apply immediately and are logged below</small>
+        </div>
+
+        @if (actionError()) {
+          <p class="notice error" role="alert">{{ actionError() }}</p>
+        }
+
+        <div class="qr-mode-tabs" role="group" aria-label="Stock adjustment mode">
+          <button
+            type="button"
+            class="btn sm"
+            [class.primary]="adjustMode() === 'in'"
+            (click)="adjustMode.set('in')"
+          >
+            + Stock In
+          </button>
+          <button
+            type="button"
+            class="btn sm"
+            [class.primary]="adjustMode() === 'out'"
+            (click)="adjustMode.set('out')"
+          >
+            − Stock Out
+          </button>
+          <button
+            type="button"
+            class="btn sm"
+            [class.primary]="adjustMode() === 'set'"
+            (click)="adjustMode.set('set')"
+          >
+            Set Exact Qty
+          </button>
+        </div>
+
+        <div class="qr-adjust-form">
+          <label>
+            {{ adjustMode() === 'set' ? 'Exact Quantity (' + d.product.unit + ')' : 'Quantity (' + d.product.unit + ')' }}
+            <input
+              type="number"
+              min="0"
+              step="any"
+              [ngModel]="adjustQty()"
+              (ngModelChange)="adjustQty.set(+$event)"
+            />
+          </label>
+          <label>
+            Reason / Notes
+            <input
+              type="text"
+              placeholder="e.g. Issued to reactor, vendor receipt…"
+              [ngModel]="adjustNotes()"
+              (ngModelChange)="adjustNotes.set($event)"
+            />
+          </label>
+          <button type="button" class="btn primary" [disabled]="saving()" (click)="submitAdjustment()">
+            {{ saving() ? 'Updating…' : 'Apply Stock Update' }}
+          </button>
+        </div>
+      </section>
+    } @else if (d.kind === 'stock' && d.batchesSummary.length > 0 && d.canUpdate) {
+      <section class="qr-card">
+        <p class="muted">
+          This product tracks inventory per batch. Select a batch below to open its live QR page and update quantities.
+        </p>
+      </section>
+    }
+
+    <!-- Linked batches list when viewing parent product QR -->
+    @if (d.kind === 'stock' && d.batchesSummary.length > 0) {
+      <section class="qr-card" aria-label="Tracked batches">
+        <div class="qr-section-head">
+          <h2>Tracked Batches ({{ d.batchesSummary.length }})</h2>
+          <small class="muted">Tap any batch to view its live QR page</small>
+        </div>
+        <div class="qr-batch-links">
+          @for (b of d.batchesSummary; track b._id) {
+            <a class="qr-batch-link" [routerLink]="['/qr', b._id]">
+              <div>
+                <strong class="mono">{{ b.sku }}</strong>
+                <div class="muted qr-batch-sub">
+                  {{ b.packSize || 'Standard' }}
+                  @if (b.purchaseOrderNumber) {
+                    · PO {{ b.purchaseOrderNumber }}
+                  }
+                </div>
+              </div>
+              <div class="qr-batch-qty tnum">
+                <strong>{{ b.quantity }} {{ d.product.unit }}</strong>
+                <span class="muted">Open QR →</span>
+              </div>
+            </a>
+          }
+        </div>
+      </section>
+    }
+
+    <!-- Movement history -->
+    <section class="qr-card" aria-label="Stock movement history">
+      <div class="qr-section-head">
+        <h2>Stock Movement History</h2>
+        <small class="muted">{{ d.movements.length }} recorded event(s)</small>
+      </div>
+
+      @if (d.movements.length === 0) {
+        <p class="muted">No stock increases or decreases have been logged on this QR yet.</p>
+      } @else {
+        <div class="qr-movement-list">
+          @for (mv of d.movements; track mv._id) {
+            <div class="qr-movement-row">
+              <div class="qr-movement-delta">
+                <span
+                  class="delta-chip tnum"
+                  [class.delta-up]="mv.deltaQty > 0"
+                  [class.delta-down]="mv.deltaQty < 0"
+                >
+                  {{ formatDelta(mv.deltaQty, d.product.unit) }}
+                </span>
+              </div>
+              <div class="qr-movement-info">
+                <div class="qr-movement-title">
+                  <strong>{{ movementLabel(mv.type) }}</strong>
+                  <span class="tnum muted">
+                    {{ mv.previousQty }} → <strong>{{ mv.newQty }} {{ d.product.unit }}</strong>
+                  </span>
+                </div>
+                <div class="qr-movement-meta muted">
+                  <span>{{ mv.recordedBy }}</span>
+                  <span>· {{ formatDateTime(mv.recordedAt) }}</span>
+                  @if (mv.sourceNumber) {
+                    <span>· Ref {{ mv.sourceNumber }}</span>
+                  }
+                </div>
+                @if (mv.notes) {
+                  <div class="qr-movement-note">{{ mv.notes }}</div>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+  }
+</section>

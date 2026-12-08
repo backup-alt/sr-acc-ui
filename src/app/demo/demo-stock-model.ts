@@ -1,7 +1,47 @@
-import type { BatchExpiryStatus, StockBatchRecord, StockItemRecord, StockStatus } from '../interface/others';
+import type {
+  BatchExpiryStatus,
+  StockBatchRecord,
+  StockItemRecord,
+  StockMovementRecord,
+  StockMovementType,
+  StockStatus,
+} from '../interface/others';
 import { round2 } from '../utils/gst';
 
 const MS_PER_DAY = 86_400_000;
+const demoMovements = new Map<string, StockMovementRecord[]>();
+
+export function getDemoMovements(targetId: string): StockMovementRecord[] {
+  return [...(demoMovements.get(targetId) ?? [])];
+}
+
+export function recordDemoMovement(
+  targetId: string,
+  entry: {
+    type: StockMovementType;
+    deltaQty: number;
+    previousQty: number;
+    newQty: number;
+    sourceNumber?: string;
+    notes?: string;
+    recordedBy?: string;
+    recordedAt?: string;
+  },
+): void {
+  const existing = demoMovements.get(targetId) ?? [];
+  const next: StockMovementRecord = {
+    _id: `mv-${targetId}-${existing.length + 1}`,
+    type: entry.type,
+    deltaQty: round2(entry.deltaQty),
+    previousQty: round2(entry.previousQty),
+    newQty: round2(entry.newQty),
+    sourceNumber: entry.sourceNumber ?? '',
+    notes: entry.notes ?? '',
+    recordedBy: entry.recordedBy || 'Administrator',
+    recordedAt: entry.recordedAt ?? new Date().toISOString(),
+  };
+  demoMovements.set(targetId, [next, ...existing].slice(0, 100));
+}
 
 export function deriveStatus(currentQty: number, reorderLevel: number): StockStatus {
   if (currentQty <= 0) return 'out_of_stock';
@@ -29,13 +69,41 @@ export function computeBatchExpiry(
 export function refreshStockView(product: StockItemRecord): StockItemRecord {
   const alertDays = product.expiryAlertDays ?? 30;
   product.expiryAlertDays = alertDays;
-  product.batches = (product.batches ?? []).map((batch) => ({
-    ...batch,
-    qrCode: batch.qrCode || `SRB:${batch._id}`,
-    qrPrintCount: batch.qrPrintCount ?? 0,
-    ...computeBatchExpiry(batch.expiryDate, alertDays),
-    batchValue: round2((batch.quantity ?? 0) * (batch.purchasePrice ?? 0)),
-  }));
+  product.qrCode = product.qrCode || `SRI:${product._id}`;
+  product.qrPath = `/qr/${product._id}`;
+  product.qrPrintCount = product.qrPrintCount ?? 0;
+  product.lastQrPrintedBy = product.lastQrPrintedBy || '';
+  product.batches = (product.batches ?? []).map((batch) => {
+    if (batch.quantity > 0 && getDemoMovements(batch._id).length === 0) {
+      recordDemoMovement(batch._id, {
+        type: 'initial',
+        deltaQty: batch.quantity,
+        previousQty: 0,
+        newQty: batch.quantity,
+        sourceNumber: batch.purchaseOrderNumber || batch.sourceNumber || '',
+        notes: batch.notes || 'Opening batch balance',
+        recordedAt: batch.receivedDate ?? new Date().toISOString(),
+      });
+    }
+    return {
+      ...batch,
+      qrCode: batch.qrCode || `SRB:${batch._id}`,
+      qrPath: `/qr/${batch._id}`,
+      qrPrintCount: batch.qrPrintCount ?? 0,
+      ...computeBatchExpiry(batch.expiryDate, alertDays),
+      batchValue: round2((batch.quantity ?? 0) * (batch.purchasePrice ?? 0)),
+    };
+  });
+  if (product.batches.length === 0 && product.currentQty > 0 && getDemoMovements(product._id).length === 0) {
+    recordDemoMovement(product._id, {
+      type: 'initial',
+      deltaQty: product.currentQty,
+      previousQty: 0,
+      newQty: product.currentQty,
+      sourceNumber: product.purchaseOrderNumber || '',
+      notes: product.notes || 'Opening stock balance',
+    });
+  }
   const poNumbers = new Set<string>();
   if (product.purchaseOrderNumber) poNumbers.add(product.purchaseOrderNumber);
   for (const b of product.batches) {

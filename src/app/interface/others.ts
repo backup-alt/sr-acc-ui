@@ -8,6 +8,19 @@ export type StockBatchSourceType =
   | 'purchase_order'
   | 'purchase_return_replacement'
   | 'initial_master';
+export type StockMovementType = 'initial' | 'in' | 'out' | 'set' | 'purchase_in' | 'edit';
+
+export interface StockMovementRecord {
+  _id: string;
+  type: StockMovementType;
+  deltaQty: number;
+  previousQty: number;
+  newQty: number;
+  sourceNumber: string;
+  notes: string;
+  recordedBy: string;
+  recordedAt: string;
+}
 
 export interface StockBatchPayload {
   sku: string;
@@ -23,6 +36,7 @@ export interface StockBatchPayload {
   purchaseOrderId?: string;
   purchaseOrderNumber?: string;
   qrCode?: string;
+  qrPath?: string;
   qrPrintCount?: number;
   lastQrPrintedAt?: string;
   lastQrPrintedBy?: string;
@@ -72,6 +86,12 @@ export interface StockItemPayload {
   supplierName?: string;
   lastPurchaseDate?: string | null;
   notes?: string;
+  qrCode?: string;
+  qrPath?: string;
+  qrBaseUrl?: string;
+  qrPrintCount?: number;
+  lastQrPrintedAt?: string;
+  lastQrPrintedBy?: string;
   batches?: StockBatchPayload[];
 }
 
@@ -183,3 +203,79 @@ interface StockAdjustmentFields {
 
 export type StockAdjustPayload = StockAdjustmentFields &
   ({ mode: 'in' | 'out' } | { mode: 'set'; expectedCurrentQty: number });
+
+export interface StockQrAdjustPayload {
+  mode: StockAdjustMode;
+  quantity: number;
+  notes?: string;
+}
+
+export interface StockQrBatchSummary {
+  _id: string;
+  sku: string;
+  quantity: number;
+  packSize: string;
+  purchaseOrderNumber: string;
+  expiryStatus: BatchExpiryStatus;
+  qrPath: string;
+}
+
+export interface StockQrDetailResponse {
+  qrId: string;
+  qrCode: string;
+  qrPath: string;
+  qrBaseUrl: string;
+  kind: 'batch' | 'stock';
+  fetchedAt: string;
+  authenticated: boolean;
+  canUpdate: boolean;
+  product: {
+    _id: string;
+    sku: string;
+    itemName: string;
+    itemType: StockItemType;
+    category: string;
+    hsnCode: string;
+    unit: string;
+    currentQty: number;
+    reorderLevel: number;
+    status: StockStatus;
+    location: string;
+    batchNumber?: string;
+    purchaseOrderNumber: string;
+    linkedPurchaseOrderNumbers: string[];
+    supplierName: string;
+    lastPurchaseDate?: string | null;
+    batchCount: number;
+    lowStockAlert: boolean;
+    qrPrintCount?: number;
+    lastQrPrintedAt?: string | null;
+    lastQrPrintedBy?: string;
+    notes?: string;
+    unitCost?: number;
+    stockValue?: number;
+  };
+  batch: {
+    _id: string;
+    sku: string;
+    quantity: number;
+    packSize: string;
+    expiryDate: string | null;
+    expiryStatus: BatchExpiryStatus;
+    daysToExpiry: number | null;
+    receivedDate: string | null;
+    supplierName: string;
+    sourceType: StockBatchSourceType;
+    sourceNumber: string;
+    purchaseOrderNumber: string;
+    qrCode: string;
+    qrPrintCount: number;
+    lastQrPrintedAt: string | null;
+    lastQrPrintedBy: string;
+    notes: string;
+    purchasePrice?: number;
+    batchValue?: number;
+  } | null;
+  batchesSummary: StockQrBatchSummary[];
+  movements: StockMovementRecord[];
+}

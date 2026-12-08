@@ -7,6 +7,8 @@ import type {
   StockItemRecord,
   StockOptionProduct,
   StockAdjustPayload,
+  StockQrAdjustPayload,
+  StockQrDetailResponse,
 } from '../interface/others';
 import type {
   AddPurchaseToStockPayload,
@@ -21,7 +23,7 @@ import { round2 } from '../utils/gst';
 import { SR_RESINS_PRODUCT_MASTER, SR_RESINS_STOCK_SHEET_DATE } from './demo-sr-resins-products.data';
 import type { DemoDatabase } from './demo-seed';
 import type { DemoRouteHelpers } from './demo-purchase-stocks.routes';
-import { recalculateFromBatches, refreshStockView } from './demo-stock-model';
+import { getDemoMovements, recalculateFromBatches, recordDemoMovement, refreshStockView } from './demo-stock-model';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -88,6 +90,7 @@ function buildBatch(
     purchaseOrderId: poRef?.purchaseOrderId || payload.purchaseOrderId || undefined,
     purchaseOrderNumber: poNumber,
     qrCode: `SRB:${batchId}`,
+    qrPath: `/qr/${batchId}`,
     qrPrintCount: 0,
     notes: payload.notes ?? '',
     expiryStatus: 'no_expiry',
@@ -212,7 +215,8 @@ function ingestStockEntry(
     const batch = product.batches.find((b) => b._id === entry.batchId);
     if (!batch) throw new DemoRouteError(404, 'Selected stock batch not found');
 
-    batch.quantity = round2((batch.quantity ?? 0) + quantity);
+    const prevQty = round2(batch.quantity ?? 0);
+    batch.quantity = round2(prevQty + quantity);
     if (purchasePrice >= 0) batch.purchasePrice = round2(purchasePrice);
     if (entry.expiryDate) batch.expiryDate = entry.expiryDate;
     if (source.supplierName) batch.supplierName = source.supplierName;
@@ -228,6 +232,14 @@ function ingestStockEntry(
       product.purchaseOrderId = source.purchaseOrderId;
       product.purchaseOrderNumber = source.purchaseOrderNumber;
     }
+    recordDemoMovement(batch._id, {
+      type: 'purchase_in',
+      deltaQty: round2(quantity),
+      previousQty: prevQty,
+      newQty: batch.quantity,
+      sourceNumber: source.sourceNumber,
+      notes: entry.notes || `Stocked from ${source.sourceNumber}`,
+    });
     refreshStockView(product);
     return {
       productId: product._id,
@@ -309,6 +321,14 @@ function ingestStockEntry(
   }
   refreshStockView(product);
   const stored = product.batches.find((b) => b._id === batch._id) ?? batch;
+  recordDemoMovement(stored._id, {
+    type: 'purchase_in',
+    deltaQty: round2(quantity),
+    previousQty: 0,
+    newQty: stored.quantity,
+    sourceNumber: source.sourceNumber,
+    notes: entry.notes || `Stocked from ${source.sourceNumber}`,
+  });
   return {
     productId: product._id,
     productName: product.itemName,
@@ -392,6 +412,145 @@ function addLinesToStock(
 function isOrderInvoicedAndReceived(items: Array<{ quantity: number; receivedQty?: number; invoicedQty?: number }>, status: string): boolean {
   if (status === 'cancelled' || items.length === 0) return false;
   return items.every((l) => (l.receivedQty ?? 0) >= l.quantity && (l.invoicedQty ?? 0) >= l.quantity);
+}
+
+export function buildDemoQrDetail(
+  db: DemoDatabase,
+  qrId: string,
+  options: { authenticated: boolean; canUpdate: boolean },
+): StockQrDetailResponse | null {
+  for (const rawProduct of db.stocks) {
+    const product = refreshStockView(rawProduct);
+    const batch = product.batches.find((b) => b._id === qrId);
+    if (batch) {
+      return {
+        qrId,
+        qrCode: batch.qrCode || `SRB:${batch._id}`,
+        qrPath: `/qr/${batch._id}`,
+        qrBaseUrl: '',
+        kind: 'batch',
+        fetchedAt: new Date().toISOString(),
+        authenticated: options.authenticated,
+        canUpdate: options.canUpdate,
+        product: {
+          _id: product._id,
+          sku: product.sku,
+          itemName: product.itemName,
+          itemType: product.itemType,
+          category: product.category,
+          hsnCode: product.hsnCode ?? '',
+          unit: product.unit,
+          currentQty: product.currentQty,
+          reorderLevel: product.reorderLevel,
+          status: product.status,
+          location: product.location,
+          purchaseOrderNumber: product.purchaseOrderNumber ?? '',
+          linkedPurchaseOrderNumbers: product.linkedPurchaseOrderNumbers ?? [],
+          supplierName: product.supplierName ?? '',
+          batchCount: product.batchCount,
+          lowStockAlert: product.lowStockAlert,
+          ...(options.authenticated ? { unitCost: product.unitCost, stockValue: product.stockValue } : {}),
+        },
+        batch: {
+          _id: batch._id,
+          sku: batch.sku,
+          quantity: batch.quantity,
+          packSize: batch.packSize ?? '',
+          expiryDate: batch.expiryDate ?? null,
+          expiryStatus: batch.expiryStatus,
+          daysToExpiry: batch.daysToExpiry,
+          receivedDate: batch.receivedDate ?? null,
+          supplierName: batch.supplierName ?? '',
+          sourceType: batch.sourceType ?? 'manual',
+          sourceNumber: batch.sourceNumber ?? '',
+          purchaseOrderNumber: batch.purchaseOrderNumber || product.purchaseOrderNumber || '',
+          qrCode: batch.qrCode || `SRB:${batch._id}`,
+          qrPrintCount: batch.qrPrintCount ?? 0,
+          lastQrPrintedAt: batch.lastQrPrintedAt ?? null,
+          lastQrPrintedBy: batch.lastQrPrintedBy ?? '',
+          notes: batch.notes ?? '',
+          ...(options.authenticated
+            ? { purchasePrice: batch.purchasePrice, batchValue: batch.batchValue }
+            : {}),
+        },
+        batchesSummary: [],
+        movements: getDemoMovements(batch._id),
+      };
+    }
+
+    if (product._id === qrId) {
+      const movements =
+        product.batches.length === 0
+          ? getDemoMovements(product._id)
+          : product.batches
+              .flatMap((b) =>
+                getDemoMovements(b._id).map((m) => ({
+                  ...m,
+                  notes: m.notes ? `[${b.sku}] ${m.notes}` : `Batch ${b.sku}`,
+                })),
+              )
+              .sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime())
+              .slice(0, 50);
+
+      return {
+        qrId,
+        qrCode: product.qrCode || `SRI:${product._id}`,
+        qrPath: `/qr/${product._id}`,
+        qrBaseUrl: '',
+        kind: 'stock',
+        fetchedAt: new Date().toISOString(),
+        authenticated: options.authenticated,
+        canUpdate: options.canUpdate,
+        product: {
+          _id: product._id,
+          sku: product.sku,
+          itemName: product.itemName,
+          itemType: product.itemType,
+          category: product.category,
+          hsnCode: product.hsnCode ?? '',
+          unit: product.unit,
+          currentQty: product.currentQty,
+          reorderLevel: product.reorderLevel,
+          status: product.status,
+          location: product.location,
+          batchNumber: product.batchNumber ?? '',
+          purchaseOrderNumber: product.purchaseOrderNumber ?? '',
+          linkedPurchaseOrderNumbers: product.linkedPurchaseOrderNumbers ?? [],
+          supplierName: product.supplierName ?? '',
+          lastPurchaseDate: product.lastPurchaseDate ?? null,
+          batchCount: product.batchCount,
+          lowStockAlert: product.lowStockAlert,
+          qrPrintCount: product.qrPrintCount ?? 0,
+          lastQrPrintedAt: product.lastQrPrintedAt ?? null,
+          lastQrPrintedBy: product.lastQrPrintedBy ?? '',
+          notes: product.notes ?? '',
+          ...(options.authenticated ? { unitCost: product.unitCost, stockValue: product.stockValue } : {}),
+        },
+        batch: null,
+        batchesSummary: product.batches.map((b) => ({
+          _id: b._id,
+          sku: b.sku,
+          quantity: b.quantity,
+          packSize: b.packSize ?? '',
+          purchaseOrderNumber: b.purchaseOrderNumber ?? '',
+          expiryStatus: b.expiryStatus,
+          qrPath: `/qr/${b._id}`,
+        })),
+        movements,
+      };
+    }
+  }
+  return null;
+}
+
+export function handlePublicQrDemoRoute(
+  qrId: string,
+  db: DemoDatabase,
+  h: Pick<DemoRouteHelpers, 'ok' | 'fail'>,
+  options: { authenticated: boolean; canUpdate: boolean },
+): ReturnType<HttpInterceptorFn> {
+  const detail = buildDemoQrDetail(db, qrId, options);
+  return detail ? h.ok(detail) : h.fail(404, 'QR stock record not found');
 }
 
 export function handleStockBatchDemoRoute(
@@ -597,17 +756,114 @@ export function handleStockBatchDemoRoute(
       if (adj.mode === 'out' && quantity > product.currentQty) {
         return helpers.fail(400, `Cannot deduct ${quantity} ${product.unit}; only ${product.currentQty} available`);
       }
+      const prevQty = product.currentQty;
       product.currentQty = round2(
         adj.mode === 'in'
-          ? product.currentQty + quantity
+          ? prevQty + quantity
           : adj.mode === 'out'
-            ? product.currentQty - quantity
+            ? prevQty - quantity
             : quantity,
       );
       if (adj.mode === 'in') product.lastPurchaseDate = new Date().toISOString();
       if (adj.batchNumber !== undefined) product.batchNumber = adj.batchNumber;
       if (adj.supplierName !== undefined) product.supplierName = adj.supplierName;
       if (adj.notes !== undefined) product.notes = adj.notes;
+      if (product.currentQty !== prevQty) {
+        recordDemoMovement(product._id, {
+          type: adj.mode,
+          deltaQty: round2(product.currentQty - prevQty),
+          previousQty: prevQty,
+          newQty: product.currentQty,
+          sourceNumber: product.purchaseOrderNumber || '',
+          notes: adj.notes ?? '',
+          recordedBy: actorName(),
+        });
+      }
+      return ok({ ...refreshStockView(product) });
+    }
+    const qrAdjustMatch = /^\/api\/others\/stocks\/qr\/([^/]+)\/adjust$/.exec(p);
+    if (qrAdjustMatch && m === 'PATCH') {
+      const qrId = qrAdjustMatch[1];
+      const dto = b as unknown as StockQrAdjustPayload;
+      const qty = Number(dto.quantity);
+      if (Number.isNaN(qty) || (dto.mode === 'set' ? qty < 0 : qty <= 0)) {
+        return helpers.fail(400, 'Enter a valid adjustment quantity');
+      }
+      for (const product of database.stocks) {
+        const batch = product.batches.find((x) => x._id === qrId);
+        if (batch) {
+          const prevQty = round2(batch.quantity ?? 0);
+          const nextQty = round2(
+            dto.mode === 'in' ? prevQty + qty : dto.mode === 'out' ? prevQty - qty : qty,
+          );
+          if (nextQty < 0) {
+            return helpers.fail(
+              400,
+              `Cannot deduct ${qty} ${product.unit} from batch ${batch.sku}; only ${prevQty} available`,
+            );
+          }
+          batch.quantity = nextQty;
+          if (nextQty !== prevQty) {
+            recordDemoMovement(batch._id, {
+              type: dto.mode,
+              deltaQty: round2(nextQty - prevQty),
+              previousQty: prevQty,
+              newQty: nextQty,
+              sourceNumber: batch.purchaseOrderNumber || batch.sourceNumber || '',
+              notes: dto.notes || `${dto.mode === 'in' ? 'Added' : dto.mode === 'out' ? 'Deducted' : 'Audit set'} via QR page`,
+              recordedBy: actorName(),
+            });
+          }
+          recalculateFromBatches(product);
+          if (nextQty > prevQty) product.lastPurchaseDate = new Date().toISOString();
+          refreshStockView(product);
+          return ok(buildDemoQrDetail(database, qrId, { authenticated: true, canUpdate: true }));
+        }
+        if (product._id === qrId) {
+          if (product.batches.length > 0) {
+            return helpers.fail(
+              400,
+              'This product tracks inventory by batch. Scan a specific batch QR to update stock.',
+            );
+          }
+          const prevQty = round2(product.currentQty);
+          const nextQty = round2(
+            dto.mode === 'in' ? prevQty + qty : dto.mode === 'out' ? prevQty - qty : qty,
+          );
+          if (nextQty < 0) {
+            return helpers.fail(
+              400,
+              `Cannot deduct ${qty} ${product.unit}; only ${prevQty} available`,
+            );
+          }
+          product.currentQty = nextQty;
+          if (nextQty !== prevQty) {
+            recordDemoMovement(product._id, {
+              type: dto.mode,
+              deltaQty: round2(nextQty - prevQty),
+              previousQty: prevQty,
+              newQty: nextQty,
+              sourceNumber: product.purchaseOrderNumber || '',
+              notes: dto.notes || `${dto.mode === 'in' ? 'Added' : dto.mode === 'out' ? 'Deducted' : 'Audit set'} via QR page`,
+              recordedBy: actorName(),
+            });
+          }
+          if (nextQty > prevQty) product.lastPurchaseDate = new Date().toISOString();
+          refreshStockView(product);
+          return ok(buildDemoQrDetail(database, qrId, { authenticated: true, canUpdate: true }));
+        }
+      }
+      return helpers.fail(404, 'QR stock record not found');
+    }
+    const stockQrPrintMatch = /^\/api\/others\/stocks\/([^/]+)\/qr-print$/.exec(p);
+    if (stockQrPrintMatch && m === 'POST') {
+      const product = database.stocks.find((s) => s._id === stockQrPrintMatch[1]);
+      if (!product) return helpers.fail(404, 'Stock product not found');
+      const copies = Math.max(1, Math.min(1000, Math.round(Number(b['copies'] ?? 1))));
+      product.qrCode = product.qrCode || `SRI:${product._id}`;
+      product.qrPrintCount = (product.qrPrintCount ?? 0) + copies;
+      product.lastQrPrintedAt = new Date().toISOString();
+      product.lastQrPrintedBy = actorName();
       return ok({ ...refreshStockView(product) });
     }
     if (productMatch && m === 'PUT') {

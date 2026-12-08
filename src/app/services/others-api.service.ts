@@ -11,6 +11,8 @@ import type {
   StockItemUpdatePayload,
   StockOptionProduct,
   StockProductConfigPayload,
+  StockQrAdjustPayload,
+  StockQrDetailResponse,
 } from '../interface/others';
 import type { DeliveryChallanRecord, WorkOrderRecord } from '../interface/sales';
 
@@ -156,6 +158,21 @@ export class OthersApiService {
       `${this.base}/stocks/${productId}/batches/${batchId}/qr-print`,
       { copies },
     );
+  }
+
+  recordStockQrPrint(productId: string, copies: number) {
+    return this.http.post<StockItemRecord>(
+      `${this.base}/stocks/${productId}/qr-print`,
+      { copies },
+    );
+  }
+
+  getStockQrDetail(qrId: string) {
+    return this.http.get<StockQrDetailResponse>(`${this.base}/stocks/qr/${qrId}`);
+  }
+
+  adjustStockByQr(qrId: string, payload: StockQrAdjustPayload) {
+    return this.http.patch<StockQrDetailResponse>(`${this.base}/stocks/qr/${qrId}/adjust`, payload);
   }
 
   adjustStock(id: string, payload: StockAdjustPayload) {

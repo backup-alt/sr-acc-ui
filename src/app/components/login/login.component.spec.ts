@@ -140,9 +140,14 @@ describe('workspace links through sign-in', () => {
     expect(urlAfterRedirects).toBe('/purchase/orders');
   });
 
+  it('permits resuming live QR and Payments URLs after sign-in', () => {
+    expect(postLoginDestination('/qr/507f1f77bcf86cd799439022')).toBe('/qr/507f1f77bcf86cd799439022');
+    expect(postLoginDestination('/payments')).toBe('/payments');
+  });
+
   it.each([
     null, '/login', '/sales-tools', '/othersales/work-orders', '//example.invalid/sales',
-    'https://example.invalid/sales', '/others/../login', '/others%2Fwork-orders',
+    'https://example.invalid/sales', '/others/../login', '/others%2Fwork-orders', '/qr/../../login',
   ])('falls back from a destination outside the workspace: %s', (destination) => {
     expect(postLoginDestination(destination)).toBe('/sales/quotations');
   });

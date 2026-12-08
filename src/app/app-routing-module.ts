@@ -49,6 +49,11 @@ const routes: Routes = [
     data: { anyScope: ['sales:read', 'purchase:read'] },
     loadChildren: () => import('./components/payments/payments.module').then((m) => m.PaymentsModule),
   },
+  {
+    path: 'qr',
+    title: 'Live Stock QR | SR Resins',
+    loadChildren: () => import('./components/qr-stock/qr-stock.module').then((m) => m.QrStockModule),
+  },
   { path: '', redirectTo: 'sales/quotations', pathMatch: 'full' },
   { path: '**', redirectTo: 'sales/quotations' },
 ];

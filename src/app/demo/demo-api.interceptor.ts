@@ -15,7 +15,7 @@ import type {
 import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
 import { handlePaymentsDemoRoute } from './demo-payments.routes';
 import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
-import { handleStockBatchDemoRoute } from './demo-stock-batches.routes';
+import { handlePublicQrDemoRoute, handleStockBatchDemoRoute } from './demo-stock-batches.routes';
 import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
 
 const db = createDemoDatabase();
@@ -153,6 +153,12 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
   if (path === '/api/security/logout' && method === 'POST') {
     writeSession(null);
     return ok({ ok: true });
+  }
+
+  const publicQrMatch = /^\/api\/others\/stocks\/qr\/([^/]+)$/.exec(path);
+  if (publicQrMatch && method === 'GET') {
+    const active = Boolean(readSession());
+    return handlePublicQrDemoRoute(publicQrMatch[1], db, { ok, fail }, { authenticated: active, canUpdate: active });
   }
 
   if (!readSession()) {

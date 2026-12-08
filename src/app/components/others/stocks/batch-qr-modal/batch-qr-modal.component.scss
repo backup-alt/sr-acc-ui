@@ -2,6 +2,46 @@
   max-width: 820px;
 }
 
+.qr-link-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.qr-link-copy {
+  min-width: 0;
+  flex: 1 1 300px;
+
+  small {
+    display: block;
+    margin-bottom: 2px;
+  }
+}
+
+.qr-link-url {
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--text);
+}
+
+.qr-link-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+
+  a.btn {
+    text-decoration: none;
+  }
+}
+
+.qr-live-hint {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .qr-controls-bar {
   display: flex;
   align-items: flex-end;

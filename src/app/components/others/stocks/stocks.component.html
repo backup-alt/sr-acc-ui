@@ -268,6 +268,12 @@
                     </button>
                     @if (!item.batches || item.batches.length === 0) {
                       <button
+                        type="button"
+                        (click)="rowActions.closeMenu(); openStockQr(item)"
+                      >
+                        QR Label
+                      </button>
+                      <button
                         *salesScope="'update'"
                         type="button"
                         (click)="rowActions.closeMenu(); openAdjust(item)"
@@ -845,6 +851,9 @@
         <button *salesScope="'delete'" type="button" class="btn danger-ghost" (click)="deleteTarget.set(item)">
           Delete
         </button>
+        @if (!item.batches || item.batches.length === 0) {
+          <button type="button" class="btn" (click)="openStockQr(item)">QR Label</button>
+        }
         <button *salesScope="'update'" type="button" class="btn" (click)="openConfig(item)">
           Configure Alerts
         </button>

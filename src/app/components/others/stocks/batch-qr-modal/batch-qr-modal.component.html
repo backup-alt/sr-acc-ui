@@ -1,21 +1,28 @@
-@if (product && batch) {
+@if (product) {
   <div class="sales-modal-backdrop qr-modal-backdrop" (click)="!busy && closed.emit()">
     <div
       class="sales-modal qr-print-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Batch QR label printing"
+      aria-label="Stock QR label printing"
       (click)="$event.stopPropagation()"
     >
       <div class="sales-modal-head print-hide">
         <div>
-          <span class="mode-badge view">Batch QR Label</span>
-          <h2 class="modal-heading">{{ batch.sku }} — {{ product.itemName }}</h2>
+          <span class="mode-badge view">{{ batch ? 'Batch QR Label' : 'Stock QR Label' }}</span>
+          <h2 class="modal-heading">
+            {{ batch ? batch.sku : product.sku }} — {{ product.itemName }}
+          </h2>
           <p class="muted">
-            Code <span class="mono">{{ batch.qrCode || ('SRB:' + batch._id) }}</span> · Printed
-            <strong>{{ batch.qrPrintCount || 0 }}</strong> time(s)
-            @if (batch.lastQrPrintedAt) {
-              · Last printed {{ dateFmt(batch.lastQrPrintedAt) }}
+            Code
+            <span class="mono">{{
+              batch ? (batch.qrCode || 'SRB:' + batch._id) : (product.qrCode || 'SRI:' + product._id)
+            }}</span>
+            · Printed
+            <strong>{{ batch ? (batch.qrPrintCount || 0) : (product.qrPrintCount || 0) }}</strong>
+            time(s)
+            @if (batch?.lastQrPrintedAt || product.lastQrPrintedAt) {
+              · Last printed {{ dateFmt((batch?.lastQrPrintedAt || product.lastQrPrintedAt)!) }}
             }
           </p>
         </div>
@@ -26,6 +33,21 @@
         @if (errorMessage) {
           <p class="notice error print-hide" role="alert">{{ errorMessage }}</p>
         }
+
+        <div class="modal-card-section print-hide qr-link-banner">
+          <div class="qr-link-copy">
+            <small class="muted">Permanent live QR link (one fixed QR for this {{ batch ? 'batch' : 'stock item' }})</small>
+            <div class="mono qr-link-url">{{ qrUrl() }}</div>
+          </div>
+          <div class="qr-link-actions">
+            <button type="button" class="btn sm" (click)="copyQrUrl()">
+              {{ copied() ? 'Copied' : 'Copy URL' }}
+            </button>
+            <a class="btn sm primary" [href]="qrUrl()" target="_blank" rel="noopener">
+              Open Live Page
+            </a>
+          </div>
+        </div>
 
         <div class="modal-card-section print-hide qr-controls-bar">
           <label class="qr-copies-label">
@@ -52,7 +74,8 @@
           </div>
           <div class="qr-summary-stat">
             <small class="muted">Tracked print count</small>
-            <strong>{{ batch.qrPrintCount || 0 }} → {{ (batch.qrPrintCount || 0) + copies() }}</strong>
+            @let currentCount = batch ? (batch.qrPrintCount || 0) : (product.qrPrintCount || 0);
+            <strong>{{ currentCount }} → {{ currentCount + copies() }}</strong>
           </div>
         </div>
 
@@ -62,24 +85,30 @@
               <article class="qr-label-card">
                 <div class="qr-label-code">
                   @if (qrDataUrl()) {
-                    <img [src]="qrDataUrl()" [alt]="'QR code for batch ' + batch.sku" />
+                    <img
+                      [src]="qrDataUrl()"
+                      [alt]="'Live QR code for ' + (batch ? batch.sku : product.sku)"
+                    />
                   } @else {
-                    <div class="qr-placeholder mono">{{ batch.sku }}</div>
+                    <div class="qr-placeholder mono">{{ batch ? batch.sku : product.sku }}</div>
                   }
                 </div>
                 <div class="qr-label-meta">
                   <div class="qr-brand">SR Resins &amp; Chemicals</div>
                   <strong class="qr-product">{{ product.itemName }}</strong>
-                  <div class="mono qr-sku">{{ batch.sku }}</div>
+                  <div class="mono qr-sku">{{ batch ? batch.sku : product.sku }}</div>
                   <div class="qr-details">
-                    @if (batch.purchaseOrderNumber || product.purchaseOrderNumber) {
-                      <span>PO: {{ batch.purchaseOrderNumber || product.purchaseOrderNumber }}</span>
+                    @if ((batch && batch.purchaseOrderNumber) || product.purchaseOrderNumber) {
+                      <span>PO: {{ batch?.purchaseOrderNumber || product.purchaseOrderNumber }}</span>
                     }
-                    @if (batch.packSize) {
-                      <span>Pack: {{ batch.packSize }}</span>
+                    @if (batch?.packSize) {
+                      <span>Pack: {{ batch?.packSize }}</span>
                     }
-                    <span>Qty: {{ batch.quantity }} {{ product.unit }}</span>
-                    <span>Exp: {{ batch.expiryDate ? dateFmt(batch.expiryDate) : 'N/A' }}</span>
+                    @if (batch?.expiryDate) {
+                      <span>Exp: {{ dateFmt(batch!.expiryDate!) }}</span>
+                    }
+                    <span>Loc: {{ product.location }}</span>
+                    <span class="qr-live-hint">Scan for live qty &amp; history</span>
                   </div>
                 </div>
               </article>

@@ -261,6 +261,8 @@ describe('Others > Stocks PO linking & batch QR printing', () => {
     expect(root.textContent).toContain('B-26-001');
     await click('QR Label');
     expect(root.textContent).toContain('Batch QR Label');
+    expect(root.textContent).toContain(`/qr/${batchItem.batches![0]._id}`);
+    expect(root.textContent).toContain('Open Live Page');
     expect(root.textContent).toContain('Printed 2 time(s)');
 
     const copiesInput = root.querySelector<HTMLInputElement>('.qr-copies-label input[type="number"]');

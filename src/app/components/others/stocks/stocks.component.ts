@@ -77,7 +77,7 @@ export class StocksComponent implements OnInit {
   protected readonly selected = signal<StockItemRecord | null>(null);
   protected readonly deleteTarget = signal<StockItemRecord | null>(null);
   protected readonly deleteBatchTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord } | null>(null);
-  protected readonly qrTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord } | null>(null);
+  protected readonly qrTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord | null } | null>(null);
   @ViewChild(BatchQrModalComponent) private batchQrModal?: BatchQrModalComponent;
 
   // Add / Edit Product Modal
@@ -728,13 +728,20 @@ export class StocksComponent implements OnInit {
     this.qrTarget.set({ product, batch });
   }
 
+  protected openStockQr(product: StockItemRecord): void {
+    this.qrError.set('');
+    this.qrTarget.set({ product, batch: null });
+  }
+
   protected onBatchQrPrint(copies: number): void {
     const target = this.qrTarget();
     if (!target || this.printingQr()) return;
     this.printingQr.set(true);
     this.qrError.set('');
-    this.api
-      .recordBatchQrPrint(target.product._id, target.batch._id, copies)
+    const request$ = target.batch
+      ? this.api.recordBatchQrPrint(target.product._id, target.batch._id, copies)
+      : this.api.recordStockQrPrint(target.product._id, copies);
+    request$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.printingQr.set(false)),
@@ -745,13 +752,20 @@ export class StocksComponent implements OnInit {
           if (this.selected()?._id === updatedProduct._id) {
             this.selected.set(updatedProduct);
           }
-          const updatedBatch = updatedProduct.batches.find((b) => b._id === target.batch._id);
-          if (updatedBatch) {
-            this.qrTarget.set({ product: updatedProduct, batch: updatedBatch });
+          if (target.batch) {
+            const updatedBatch = updatedProduct.batches.find((b) => b._id === target.batch!._id);
+            if (updatedBatch) {
+              this.qrTarget.set({ product: updatedProduct, batch: updatedBatch });
+            }
+            this.notice.set(
+              `Recorded ${copies} QR label print${copies === 1 ? '' : 's'} for batch ${target.batch.sku} (total: ${updatedBatch?.qrPrintCount ?? copies}).`,
+            );
+          } else {
+            this.qrTarget.set({ product: updatedProduct, batch: null });
+            this.notice.set(
+              `Recorded ${copies} QR label print${copies === 1 ? '' : 's'} for product ${updatedProduct.sku} (total: ${updatedProduct.qrPrintCount ?? copies}).`,
+            );
           }
-          this.notice.set(
-            `Recorded ${copies} QR label print${copies === 1 ? '' : 's'} for batch ${target.batch.sku} (total: ${updatedBatch?.qrPrintCount ?? copies}).`,
-          );
           setTimeout(() => this.batchQrModal?.triggerBrowserPrint(), 30);
         },
         error: (err: unknown) => this.qrError.set(salesError(err)),

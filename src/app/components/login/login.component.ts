@@ -9,7 +9,7 @@ import { SessionService } from '../../services/session.service';
 
 // Only these internal workspace paths can be resumed after sign-in.
 export function postLoginDestination(next: string | null): string {
-  return next && /^\/(sales|others|purchase)(\/[a-z-]+)*\/?(?=[?#]|$)/.test(next)
+  return next && /^\/((sales|others|purchase|payments)(\/[a-z-]+)*|qr\/[A-Za-z0-9_-]+)\/?(?=[?#]|$)/.test(next)
     ? next
     : '/sales/quotations';
 }
