@@ -125,7 +125,16 @@
                 <td class="ds-number">
                   <strong>{{ money(q.totals.grandTotal) }}</strong>
                 </td>
-                <td><app-status-badge [status]="q.status" /></td>
+                <td>
+                  <app-status-badge [status]="q.status" />
+                  @if (q.status !== 'lost' && q.status !== 'expired') {
+                    <div style="margin-top: 4px">
+                      <span [class]="creditPillClass(q.creditClearanceStatus)">
+                        <span>{{ creditLabel(q.creditClearanceStatus) }}</span>
+                      </span>
+                    </div>
+                  }
+                </td>
                 <td>
                   <app-row-actions
                     #rowActions
@@ -567,6 +576,96 @@
               }
             </div>
           }
+
+          @if (q.status !== 'lost' && q.status !== 'expired') {
+            <div class="drawer-section">
+              <div class="drawer-section-title">
+                PO-to-SO Credit Clearance (Management Gate)
+              </div>
+              <div class="detail-meta-grid">
+                <div class="detail-meta-item">
+                  <small>Clearance status</small>
+                  <span [class]="creditPillClass(q.creditClearanceStatus)">
+                    <span>{{ creditLabel(q.creditClearanceStatus) }}</span>
+                  </span>
+                </div>
+                @if (q.creditClearedBy) {
+                  <div class="detail-meta-item">
+                    <small>Reviewed by</small>
+                    <strong>{{ q.creditClearedBy }}</strong>
+                  </div>
+                }
+                @if (creditReview(); as cr) {
+                  <div class="detail-meta-item">
+                    <small>Customer credit limit</small>
+                    <strong class="tnum">{{ money(cr.customerSummary.creditLimit) }}</strong>
+                  </div>
+                  <div class="detail-meta-item">
+                    <small>Current outstanding</small>
+                    <strong class="tnum">
+                      {{ money(cr.customerSummary.outstandingBalance) }}
+                      ({{ cr.customerSummary.creditUtilizationPercent }}%)
+                    </strong>
+                  </div>
+                  <div class="detail-meta-item">
+                    <small>Overdue invoices</small>
+                    <strong class="tnum">
+                      {{ cr.customerSummary.overdueInvoicesCount }}
+                      ({{ money(cr.customerSummary.overdueAmount) }})
+                    </strong>
+                  </div>
+                  <div class="detail-meta-item">
+                    <small>Projected if converted</small>
+                    <strong class="tnum">{{ money(cr.projectedOutstanding) }}</strong>
+                  </div>
+                }
+              </div>
+
+              @if (q.creditClearanceRemarks) {
+                <p class="muted" style="margin-top: 8px">
+                  Management remarks: {{ q.creditClearanceRemarks }}
+                </p>
+              }
+
+              @if (q.status !== 'converted') {
+                <div *managementScope="'credit_clear'" style="margin-top: 10px">
+                  <label>
+                    Credit verification remarks
+                    <input
+                      type="text"
+                      [ngModel]="creditRemarks()"
+                      (ngModelChange)="creditRemarks.set($event)"
+                      placeholder="e.g. Verified payment commitment; cleared for SO conversion"
+                    />
+                  </label>
+                  <div class="action-row" style="margin-top: 8px">
+                    <button
+                      type="button"
+                      class="btn sm primary"
+                      [disabled]="saving()"
+                      (click)="submitCreditClearance(q, 'cleared')"
+                    >
+                      Clear Credit for SO
+                    </button>
+                    <button
+                      type="button"
+                      class="btn sm danger"
+                      [disabled]="saving()"
+                      (click)="submitCreditClearance(q, 'rejected')"
+                    >
+                      Hold / Reject Credit
+                    </button>
+                  </div>
+                </div>
+                @if (!session.can('management:credit_clear') && q.creditClearanceStatus !== 'cleared') {
+                  <p class="notice" style="margin-top: 8px">
+                    Restricted: Only Management role members can review and clear customer credit
+                    before PO-to-SO conversion.
+                  </p>
+                }
+              }
+            </div>
+          }
         }
 
         @if (lostPromptOpen()) {
@@ -636,7 +735,12 @@
               *salesScope="'convert'"
               type="button"
               class="btn primary"
-              [disabled]="saving()"
+              [disabled]="saving() || q.creditClearanceStatus !== 'cleared'"
+              [title]="
+                q.creditClearanceStatus !== 'cleared'
+                  ? 'Management must clear customer credit before converting to Sales Order'
+                  : 'Convert approved & credit-cleared offer to Sales Order'
+              "
               (click)="requestConvertToOrder(q)"
             >
               Convert to sales order
@@ -662,21 +766,57 @@
   (cancelled)="deleteTarget.set(null)"
 />
 
-<app-confirm-dialog
-  [open]="!!convertTarget()"
-  tone="primary"
-  badgeLabel="Convert quotation"
-  [flowFrom]="'Quotation · ' + (convertTarget()?.quotationNumber || '')"
-  flowTo="sales orders"
-  [title]="'Convert ' + (convertTarget()?.quotationNumber || '') + ' to sales order'"
-  [message]="
-    'You will be redirected to sales orders with a new order created from ' +
-    (convertTarget()?.quotationNumber || '') +
-    '. Continue?'
-  "
-  confirmLabel="Convert to sales order"
-  busyLabel="Converting…"
-  [busy]="saving()"
-  (confirmed)="confirmConvertToOrder()"
-  (cancelled)="convertTarget.set(null)"
-/>
+@if (convertTarget(); as target) {
+  <div class="sales-modal-backdrop" role="presentation" (click)="convertTarget.set(null)">
+    <section
+      class="sales-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Convert to Sales Order"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <h2>Convert {{ target.quotationNumber }} to Sales Order</h2>
+          <p class="muted">
+            Credit cleared by {{ target.creditClearedBy || 'Management' }}. Enter Customer PO
+            details to create the Sales Order.
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="convertTarget.set(null)">Close</button>
+      </div>
+      <div class="sales-modal-body">
+        <div class="form-grid">
+          <label>
+            Customer PO Number
+            <input
+              type="text"
+              [ngModel]="convertPoNumber()"
+              (ngModelChange)="convertPoNumber.set($event)"
+              placeholder="e.g. PO-CUST-2026-01"
+            />
+          </label>
+          <label>
+            Customer PO Date
+            <input
+              type="date"
+              [ngModel]="convertPoDate()"
+              (ngModelChange)="convertPoDate.set($event)"
+            />
+          </label>
+        </div>
+      </div>
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" (click)="convertTarget.set(null)">Cancel</button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving()"
+          (click)="confirmConvertToOrder()"
+        >
+          {{ saving() ? 'Converting…' : 'Convert to sales order' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}

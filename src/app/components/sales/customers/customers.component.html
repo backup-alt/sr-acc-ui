@@ -552,6 +552,47 @@
                 </div>
               }
             </div>
+            <div class="detail-meta-item">
+              <small>Credit Clearance (SO Gate)</small>
+              <span [class]="creditPillClass(c.creditClearanceStatus)">
+                <span>{{ c.creditClearanceStatus || 'pending' }}</span>
+              </span>
+              @if (c.creditClearedBy) {
+                <small class="muted">By {{ c.creditClearedBy }}</small>
+              }
+            </div>
+          </div>
+
+          <div *managementScope="'credit_clear'" style="margin-top: 10px">
+            <div class="form-grid">
+              <label>
+                Credit Clearance Remarks
+                <input
+                  type="text"
+                  [ngModel]="creditClearRemarks()"
+                  (ngModelChange)="creditClearRemarks.set($event)"
+                  placeholder="Management notes for credit approval or hold"
+                />
+              </label>
+            </div>
+            <div class="action-row" style="margin-top: 6px">
+              <button
+                type="button"
+                class="btn sm primary"
+                [disabled]="saving()"
+                (click)="submitCustomerCreditClearance(c, 'cleared')"
+              >
+                Clear Credit
+              </button>
+              <button
+                type="button"
+                class="btn sm danger"
+                [disabled]="saving()"
+                (click)="submitCustomerCreditClearance(c, 'rejected')"
+              >
+                Hold / Reject Credit
+              </button>
+            </div>
           </div>
         </div>
 
@@ -583,6 +624,13 @@
             (click)="detailTab.set('creditNotes')"
           >
             Credit Notes ({{ d.creditNotes.length }})
+          </button>
+          <button
+            type="button"
+            [class.active]="detailTab() === 'remarks'"
+            (click)="detailTab.set('remarks')"
+          >
+            Remarks &amp; Activity ({{ d.activityLog?.length ?? 0 }})
           </button>
         </div>
 
@@ -680,7 +728,7 @@
                 </table>
               </div>
             }
-          } @else {
+          } @else if (detailTab() === 'creditNotes') {
             @if (d.creditNotes.length === 0) {
               <p class="muted">No credit notes recorded for this customer yet.</p>
             } @else {
@@ -711,6 +759,231 @@
                 </table>
               </div>
             }
+
+            <div class="drawer-section" style="margin-top: 16px">
+              <div class="drawer-section-title">Payment History (Customer Credit View)</div>
+              @if (d.paymentHistory?.length) {
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Payment #</th>
+                        <th>Date</th>
+                        <th>Invoice #</th>
+                        <th>Mode / Ref</th>
+                        <th class="num">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of d.paymentHistory!; track p.id) {
+                        <tr>
+                          <td class="mono">{{ p.paymentNumber }}</td>
+                          <td class="tnum">{{ dateFmt(p.paymentDate) }}</td>
+                          <td class="mono">{{ p.invoiceNumber || 'On Account' }}</td>
+                          <td>
+                            <span>{{ p.mode.toUpperCase() }}</span>
+                            @if (p.referenceNumber) {
+                              <small class="mono muted"> · {{ p.referenceNumber }}</small>
+                            }
+                          </td>
+                          <td class="num">
+                            <strong>{{ money(p.amount) }}</strong>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <p class="muted">No customer payments recorded yet.</p>
+              }
+            </div>
+
+            <div class="drawer-section" style="margin-top: 16px">
+              <div class="drawer-section-title">Management Follow-up Remarks</div>
+              <div *managementScope="'remarks'">
+                <div class="form-grid">
+                  <label>
+                    Payment follow-up remark
+                    <textarea
+                      rows="2"
+                      [ngModel]="remarkText()"
+                      (ngModelChange)="remarkText.set($event)"
+                      placeholder="e.g. Customer confirmed payment tomorrow or on next billing cycle"
+                    ></textarea>
+                  </label>
+                  <label>
+                    Follow-up date (optional)
+                    <input
+                      type="date"
+                      [ngModel]="remarkFollowUpDate()"
+                      (ngModelChange)="remarkFollowUpDate.set($event)"
+                    />
+                  </label>
+                </div>
+                <div class="action-row" style="margin-top: 8px">
+                  <button
+                    type="button"
+                    class="btn sm primary"
+                    [disabled]="remarkSaving()"
+                    (click)="submitCustomerRemark(c, 'payment_followup')"
+                  >
+                    {{ remarkSaving() ? 'Saving…' : 'Log Follow-up Remark' }}
+                  </button>
+                </div>
+              </div>
+              @if (!session.can('management:remarks')) {
+                <p class="muted">
+                  Only Management role members can record payment follow-up remarks.
+                </p>
+              }
+            </div>
+          } @else {
+            <div class="drawer-section">
+              <div class="drawer-section-title">Add Management Remark</div>
+              <div *managementScope="'remarks'">
+                <div class="form-grid">
+                  <label>
+                    Category
+                    <select
+                      [ngModel]="remarkCategory()"
+                      (ngModelChange)="remarkCategory.set($event)"
+                    >
+                      <option value="payment_followup">Payment Follow-up</option>
+                      <option value="general">General Account Note</option>
+                      <option value="credit_clearance">Credit Review Note</option>
+                    </select>
+                  </label>
+                  <label>
+                    Follow-up date (optional)
+                    <input
+                      type="date"
+                      [ngModel]="remarkFollowUpDate()"
+                      (ngModelChange)="remarkFollowUpDate.set($event)"
+                    />
+                  </label>
+                </div>
+                <label style="margin-top: 8px; display: block">
+                  Management remark
+                  <textarea
+                    rows="2"
+                    [ngModel]="remarkText()"
+                    (ngModelChange)="remarkText.set($event)"
+                    placeholder="Record payment commitment, credit follow-up, or account note…"
+                  ></textarea>
+                </label>
+                <div class="action-row" style="margin-top: 8px">
+                  <button
+                    type="button"
+                    class="btn sm primary"
+                    [disabled]="remarkSaving()"
+                    (click)="submitCustomerRemark(c)"
+                  >
+                    {{ remarkSaving() ? 'Saving…' : 'Save Management Remark' }}
+                  </button>
+                </div>
+              </div>
+              @if (!session.can('management:remarks')) {
+                <p class="muted">
+                  Only Management role members can post remarks to the customer audit log.
+                </p>
+              }
+            </div>
+
+            <div class="drawer-section" style="margin-top: 14px">
+              <div
+                class="drawer-section-title"
+                style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"
+              >
+                <span>Consolidated Chronological Audit Log</span>
+                <div class="action-row">
+                  <button
+                    type="button"
+                    class="btn sm"
+                    [class.primary]="activityFilter() === 'all'"
+                    (click)="activityFilter.set('all')"
+                  >
+                    All
+                  </button>
+                  <button
+                    type="button"
+                    class="btn sm"
+                    [class.primary]="activityFilter() === 'remark'"
+                    (click)="activityFilter.set('remark')"
+                  >
+                    Remarks
+                  </button>
+                  <button
+                    type="button"
+                    class="btn sm"
+                    [class.primary]="activityFilter() === 'payment'"
+                    (click)="activityFilter.set('payment')"
+                  >
+                    Payments
+                  </button>
+                </div>
+              </div>
+
+              @if (filteredActivityLog().length === 0) {
+                <p class="muted">No remarks or payment events logged for this account yet.</p>
+              } @else {
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Event</th>
+                        <th>Details &amp; Remarks</th>
+                        <th>Ref / Amount</th>
+                        <th>By</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (item of filteredActivityLog(); track item.id) {
+                        <tr>
+                          <td class="tnum">{{ dateFmt(item.timestamp) }}</td>
+                          <td>
+                            <span [class]="item.kind === 'payment' ? 'pill green' : 'pill blue'">
+                              <span>{{ item.title }}</span>
+                            </span>
+                            <div class="muted" style="font-size: 12px">{{ item.subtitle }}</div>
+                          </td>
+                          <td>
+                            <div>{{ item.remark || '—' }}</div>
+                            @if (item.followUpDate) {
+                              <small class="muted">
+                                Follow-up: {{ dateFmt(item.followUpDate) }}
+                              </small>
+                            }
+                          </td>
+                          <td>
+                            @if (item.amount !== undefined) {
+                              <strong>{{ money(item.amount) }}</strong>
+                              @if (item.mode) {
+                                <div class="muted" style="font-size: 12px">
+                                  {{ item.mode.toUpperCase() }}
+                                  @if (item.referenceNumber) {
+                                    · {{ item.referenceNumber }}
+                                  }
+                                </div>
+                              }
+                            } @else {
+                              <span class="mono muted">{{ item.linkedNumber || '—' }}</span>
+                            }
+                          </td>
+                          <td>
+                            <strong>{{ item.actor }}</strong>
+                            @if (item.actorRole) {
+                              <small class="muted"> ({{ item.actorRole }})</small>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
           }
         </div>
       </div>

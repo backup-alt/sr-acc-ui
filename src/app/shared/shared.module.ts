@@ -14,6 +14,7 @@ import {
 } from './list-ui';
 import { ListSortComponent } from './list-sort';
 import { LineItemsEditorComponent } from './line-items-editor/line-items-editor.component';
+import { ManagementScopeDirective } from './management-scope.directive';
 import { PurchaseScopeDirective } from './purchase-scope.directive';
 import { SalesScopeDirective } from './sales-scope.directive';
 import { StockTransferModalComponent } from './stock-transfer-modal/stock-transfer-modal.component';
@@ -32,6 +33,7 @@ import { UiSelectComponent } from './ui-select/ui-select.component';
     FormsModule,
     SalesScopeDirective,
     PurchaseScopeDirective,
+    ManagementScopeDirective,
     PageHeaderComponent,
     StatCardComponent,
     FilterTabsComponent,
@@ -50,6 +52,7 @@ import { UiSelectComponent } from './ui-select/ui-select.component';
     StockTransferModalComponent,
     SalesScopeDirective,
     PurchaseScopeDirective,
+    ManagementScopeDirective,
     PageHeaderComponent,
     StatCardComponent,
     FilterTabsComponent,

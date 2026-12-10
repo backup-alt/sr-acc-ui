@@ -108,7 +108,7 @@
           </thead>
           <tbody>
             @for (cn of listSort.sortedRows(); track cn._id) {
-              <tr class="clickable-row" (click)="selected.set(cn)">
+              <tr class="clickable-row" (click)="openDetail(cn)">
                 <td>
                   <strong class="ds-record-number ds-nowrap">{{ cn.creditNoteNumber }}</strong>
                 </td>
@@ -137,7 +137,7 @@
                     #rowActions
                     [recordLabel]="cn.creditNoteNumber"
                     [menuId]="'credit-notes-actions-' + $index"
-                    (view)="selected.set(cn); $event.stopPropagation()"
+                    (view)="openDetail(cn, $event)"
                   >
                     @if (cn.status === 'draft') {
                       <button
@@ -428,6 +428,122 @@
               <span class="tnum">{{ money(cn.totals.grandTotal) }}</span>
             </div>
           </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Customer Payment History</div>
+          @if (cnHistoryLoading()) {
+            <p class="muted">Loading customer payment history…</p>
+          } @else if (cnHistory()?.paymentHistory?.length) {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Payment #</th>
+                    <th>Date</th>
+                    <th>Invoice #</th>
+                    <th>Mode / Ref</th>
+                    <th class="num">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (p of cnHistory()!.paymentHistory; track p.id) {
+                    <tr>
+                      <td class="mono">{{ p.paymentNumber }}</td>
+                      <td class="tnum">{{ dateFmt(p.paymentDate) }}</td>
+                      <td class="mono">{{ p.invoiceNumber || 'On Account' }}</td>
+                      <td>
+                        <span>{{ p.mode.toUpperCase() }}</span>
+                        @if (p.referenceNumber) {
+                          <small class="mono muted"> · {{ p.referenceNumber }}</small>
+                        }
+                      </td>
+                      <td class="num">
+                        <strong>{{ money(p.amount) }}</strong>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="muted">No payments recorded for this customer yet.</p>
+          }
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Management Payment Follow-up Remarks</div>
+          <div *managementScope="'remarks'" style="margin-bottom: 12px">
+            <div class="form-grid">
+              <label>
+                Payment commitment / follow-up remark
+                <textarea
+                  rows="2"
+                  [ngModel]="remarkText()"
+                  (ngModelChange)="remarkText.set($event)"
+                  placeholder="e.g. Customer confirmed NEFT tomorrow / next billing cycle"
+                ></textarea>
+              </label>
+              <label>
+                Follow-up date (optional)
+                <input
+                  type="date"
+                  [ngModel]="remarkFollowUpDate()"
+                  (ngModelChange)="remarkFollowUpDate.set($event)"
+                />
+              </label>
+            </div>
+            <div class="action-row" style="margin-top: 8px">
+              <button
+                type="button"
+                class="btn sm primary"
+                [disabled]="remarkSaving()"
+                (click)="submitCreditNoteRemark(cn)"
+              >
+                {{ remarkSaving() ? 'Saving…' : 'Save Follow-up Remark' }}
+              </button>
+            </div>
+          </div>
+          @if (!session.can('management:remarks')) {
+            <p class="muted" style="margin-bottom: 8px">
+              Only Management role members can record payment follow-up remarks.
+            </p>
+          }
+
+          @if (cnHistory()?.remarks?.length) {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Logged At</th>
+                    <th>Remark &amp; Commitment</th>
+                    <th>Follow-up</th>
+                    <th>By</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of cnHistory()!.remarks; track r._id) {
+                    <tr>
+                      <td class="tnum">{{ dateFmt(r.createdAt) }}</td>
+                      <td>
+                        <div>{{ r.remark }}</div>
+                        @if (r.creditNoteNumber) {
+                          <small class="mono muted">Ref: {{ r.creditNoteNumber }}</small>
+                        }
+                      </td>
+                      <td class="tnum">{{ r.followUpDate ? dateFmt(r.followUpDate) : '—' }}</td>
+                      <td>
+                        <strong>{{ r.createdBy }}</strong>
+                        <small class="muted"> ({{ r.createdByRole }})</small>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="muted">No management remarks logged yet.</p>
+          }
         </div>
       </div>
 

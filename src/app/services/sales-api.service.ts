@@ -2,10 +2,15 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core';
 import type {
   CatalogItemRecord,
+  CreditClearanceStatus,
+  CreditNoteHistoryResponse,
   CreditNoteRecord,
   CustomerDetailResponse,
   CustomerPayload,
   CustomerRecord,
+  CustomerRemarkCategory,
+  CustomerRemarkRecord,
+  QuotationCreditReviewResponse,
   QuotationRecord,
   SalesInvoiceRecord,
   SalesOrderRecord,
@@ -78,6 +83,20 @@ export class SalesApiService {
     return this.http.delete<{ deleted: boolean }>(`${this.base}/customers/${id}`);
   }
 
+  reviewCustomerCredit(
+    id: string,
+    payload: { status: CreditClearanceStatus; remarks?: string },
+  ) {
+    return this.http.post<CustomerRecord>(`${this.base}/customers/${id}/credit-clearance`, payload);
+  }
+
+  addCustomerRemark(
+    id: string,
+    payload: { remark: string; category?: CustomerRemarkCategory; followUpDate?: string },
+  ) {
+    return this.http.post<CustomerRemarkRecord>(`${this.base}/customers/${id}/remarks`, payload);
+  }
+
   // ── Quotations ─────────────────────────────────────────────────────────────
 
   listQuotations(query?: { search?: string; status?: string; customerId?: string }) {
@@ -88,6 +107,17 @@ export class SalesApiService {
 
   getQuotation(id: string) {
     return this.http.get<QuotationRecord>(`${this.base}/quotations/${id}`);
+  }
+
+  getQuotationCreditReview(id: string) {
+    return this.http.get<QuotationCreditReviewResponse>(`${this.base}/quotations/${id}/credit-review`);
+  }
+
+  reviewQuotationCredit(
+    id: string,
+    payload: { status: CreditClearanceStatus; remarks?: string; expectedVersion?: number },
+  ) {
+    return this.http.post<QuotationRecord>(`${this.base}/quotations/${id}/credit-clearance`, payload);
   }
 
   createQuotation(payload: Record<string, unknown>) {
@@ -219,6 +249,17 @@ export class SalesApiService {
 
   getCreditNote(id: string) {
     return this.http.get<CreditNoteRecord>(`${this.base}/credit-notes/${id}`);
+  }
+
+  getCreditNoteHistory(id: string) {
+    return this.http.get<CreditNoteHistoryResponse>(`${this.base}/credit-notes/${id}/history`);
+  }
+
+  addCreditNoteRemark(
+    id: string,
+    payload: { remark: string; followUpDate?: string; category?: 'payment_followup' | 'general' },
+  ) {
+    return this.http.post<CustomerRemarkRecord>(`${this.base}/credit-notes/${id}/remarks`, payload);
   }
 
   createCreditNote(payload: Record<string, unknown>) {

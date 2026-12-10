@@ -147,6 +147,94 @@ export interface CatalogItemRecord {
 export type CustomerType = 'existing' | 'new' | 'distributor' | 'export';
 export type GstTreatment = 'registered' | 'unregistered' | 'sez' | 'export';
 export type CustomerStatus = 'active' | 'on_hold' | 'inactive';
+export type CreditClearanceStatus = 'pending' | 'cleared' | 'rejected';
+export type CustomerRemarkCategory = 'payment_followup' | 'credit_clearance' | 'general';
+
+export interface CustomerCreditSummary {
+  customerId: string;
+  customerName: string;
+  customerStatus: string;
+  creditLimit: number;
+  outstandingBalance: number;
+  creditUtilizationPercent: number;
+  openInvoicesCount: number;
+  overdueInvoicesCount: number;
+  overdueAmount: number;
+  creditClearanceStatus: CreditClearanceStatus;
+  creditClearedBy: string;
+  creditClearedAt?: string;
+  creditClearanceRemarks: string;
+}
+
+export interface CustomerPaymentHistoryItem {
+  id: string;
+  sourceType: 'sales_invoice' | 'payment_entry';
+  paymentNumber: string;
+  invoiceId?: string;
+  invoiceNumber: string;
+  invoiceStatus: string;
+  invoiceTotal: number;
+  invoiceBalanceDue: number;
+  paymentDate: string;
+  amount: number;
+  mode: string;
+  referenceNumber: string;
+  notes: string;
+  recordedBy: string;
+}
+
+export interface CustomerRemarkRecord {
+  _id: string;
+  customerId: string;
+  creditNoteId?: string;
+  creditNoteNumber: string;
+  quotationId?: string;
+  quotationNumber: string;
+  category: CustomerRemarkCategory;
+  remark: string;
+  followUpDate?: string;
+  createdBy: string;
+  createdByRole: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CustomerActivityLogEntry {
+  id: string;
+  kind: 'remark' | 'payment';
+  timestamp: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  remark?: string;
+  followUpDate?: string;
+  amount?: number;
+  mode?: string;
+  referenceNumber?: string;
+  linkedNumber?: string;
+  actor: string;
+  actorRole?: string;
+}
+
+export interface QuotationCreditReviewResponse {
+  quotationId: string;
+  quotationNumber: string;
+  quotationTotal: number;
+  creditClearanceStatus: CreditClearanceStatus;
+  creditClearedBy: string;
+  creditClearedAt?: string;
+  creditClearanceRemarks: string;
+  customerSummary: CustomerCreditSummary;
+  projectedOutstanding: number;
+}
+
+export interface CreditNoteHistoryResponse {
+  creditNoteId: string;
+  creditNoteNumber: string;
+  customerId: string;
+  paymentHistory: CustomerPaymentHistoryItem[];
+  remarks: CustomerRemarkRecord[];
+}
 
 export interface CustomerRecord {
   _id: string;
@@ -169,6 +257,10 @@ export interface CustomerRecord {
   salesOwner: string;
   notes: string;
   status: CustomerStatus;
+  creditClearanceStatus?: CreditClearanceStatus;
+  creditClearedBy?: string;
+  creditClearedAt?: string;
+  creditClearanceRemarks?: string;
   totalInvoiced?: number;
   totalCollected?: number;
   totalCredited?: number;
@@ -186,6 +278,10 @@ export interface CustomerDetailResponse {
   orders: SalesOrderRecord[];
   invoices: SalesInvoiceRecord[];
   creditNotes: CreditNoteRecord[];
+  paymentHistory?: CustomerPaymentHistoryItem[];
+  remarks?: CustomerRemarkRecord[];
+  activityLog?: CustomerActivityLogEntry[];
+  creditSummary?: CustomerCreditSummary;
 }
 
 export interface CustomerPayload {
@@ -258,6 +354,10 @@ export interface QuotationRecord {
   versions: QuotationVersionRecord[];
   convertedSalesOrderId?: string;
   convertedSalesOrderNumber: string;
+  creditClearanceStatus?: CreditClearanceStatus;
+  creditClearedBy?: string;
+  creditClearedAt?: string;
+  creditClearanceRemarks?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -300,6 +400,10 @@ export interface SalesOrderRecord {
   paymentTermsDays: number;
   deliveryTerms: string;
   notes: string;
+  creditClearanceStatus?: CreditClearanceStatus;
+  creditClearedBy?: string;
+  creditClearedAt?: string;
+  creditClearanceRemarks?: string;
   createdAt?: string;
   updatedAt?: string;
 }

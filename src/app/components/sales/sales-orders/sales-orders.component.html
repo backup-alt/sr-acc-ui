@@ -270,6 +270,25 @@
               />
             </label>
           </div>
+          @if (!editingId() && selectedFormCustomer(); as sc) {
+            @if (sc.creditClearanceStatus !== 'cleared') {
+              <div class="notice" style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
+                <span>
+                  Credit clearance is <strong>{{ sc.creditClearanceStatus || 'pending' }}</strong>
+                  for {{ sc.name }}. Management must clear customer credit before creating a Sales Order.
+                </span>
+                <button
+                  *managementScope="'credit_clear'"
+                  type="button"
+                  class="btn sm primary"
+                  [disabled]="saving()"
+                  (click)="quickClearSelectedCustomer()"
+                >
+                  Clear Customer Credit
+                </button>
+              </div>
+            }
+          }
         </div>
 
         @if (editingFulfilledOrder()) {
@@ -376,6 +395,15 @@
             <div class="detail-meta-item">
               <small>Expected Delivery</small>
               <strong class="tnum">{{ dateFmt(o.expectedDeliveryDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Credit Clearance</small>
+              <strong>
+                {{ (o.creditClearanceStatus || 'cleared').toUpperCase() }}
+                @if (o.creditClearedBy) {
+                  <span> · {{ o.creditClearedBy }}</span>
+                }
+              </strong>
             </div>
           </div>
         </div>

@@ -18,6 +18,11 @@ import { handleFinishedGoodsDemoRoute } from './demo-finished-goods.routes';
 import { handleManufacturingDemoRoute } from './demo-manufacturing.routes';
 import { handlePaymentsDemoRoute } from './demo-payments.routes';
 import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
+import {
+  buildCustomerActivityLog,
+  buildCustomerCreditSummary,
+  handleSalesMomDemoRoute,
+} from './demo-sales-mom.routes';
 import { handlePublicQrDemoRoute, handleStockBatchDemoRoute } from './demo-stock-batches.routes';
 import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
 
@@ -66,6 +71,8 @@ const DEMO_ACCOUNTS: Array<{
           'employees:write',
           'employees:update',
           'employees:approve',
+          'management:credit_clear',
+          'management:remarks',
           'user:read',
           'role:read',
         ],
@@ -186,6 +193,15 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     return ok(db.catalog);
   }
 
+  const salesMomRoutes = handleSalesMomDemoRoute(path, method, body, db, {
+    ok,
+    fail,
+    nextId,
+    nextCode,
+    actorName: () => readSession()?.name ?? 'Administrator',
+  });
+  if (salesMomRoutes) return salesMomRoutes;
+
   // ── Customers ──────────────────────────────────────────────────────────────
   if (path === '/api/sales/customers' && method === 'GET') {
     return ok(db.customers.map(enrichCustomer));
@@ -194,12 +210,17 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     const id = path.split('/').pop()!;
     const cust = db.customers.find((c) => c._id === id);
     if (!cust) return fail(404, 'Customer not found');
+    const { remarks, paymentHistory, activityLog } = buildCustomerActivityLog(id, db);
     return ok({
       customer: enrichCustomer(cust),
       quotations: db.quotations.filter((q) => q.customerId === id),
       orders: db.orders.filter((o) => o.customerId === id),
       invoices: db.invoices.filter((i) => i.customerId === id),
       creditNotes: db.creditNotes.filter((c) => c.customerId === id),
+      paymentHistory,
+      remarks,
+      activityLog,
+      creditSummary: buildCustomerCreditSummary(cust, db),
     });
   }
   if (path === '/api/sales/customers' && method === 'POST') {
@@ -313,6 +334,10 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     q.currentVersion = nextVer;
     q.isRevised = true;
     q.status = 'revised';
+    q.creditClearanceStatus = 'pending';
+    q.creditClearedBy = '';
+    q.creditClearedAt = undefined;
+    q.creditClearanceRemarks = '';
     q.updatedAt = now;
     q.versions.push({
       version: nextVer,
@@ -343,6 +368,12 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     const id = path.split('/')[4];
     const q = db.quotations.find((x) => x._id === id);
     if (!q) return fail(404, 'Quotation not found');
+    if (q.creditClearanceStatus !== 'cleared') {
+      return fail(
+        400,
+        'Customer credit must be verified and cleared by Management before converting to a Sales Order.',
+      );
+    }
     const order: SalesOrderRecord = {
       _id: nextId('so'),
       orderNumber: nextCode('SO'),
@@ -362,6 +393,10 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
       paymentTermsDays: 30,
       deliveryTerms: q.termsAndConditions,
       notes: q.notes,
+      creditClearanceStatus: 'cleared',
+      creditClearedBy: q.creditClearedBy || 'Management',
+      creditClearedAt: q.creditClearedAt,
+      creditClearanceRemarks: q.creditClearanceRemarks,
     };
     db.orders.unshift(order);
     q.status = 'converted';
@@ -385,6 +420,12 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
   if (path === '/api/sales/orders' && method === 'POST') {
     const cust = db.customers.find((c) => c._id === body['customerId']);
     if (!cust) return fail(404, 'Customer not found');
+    if (cust.creditClearanceStatus !== 'cleared') {
+      return fail(
+        400,
+        'Customer credit must be verified and cleared by Management before creating a Sales Order.',
+      );
+    }
     const placeCode = String(body['placeOfSupplyCode'] || cust.billingAddress.stateCode || '33');
     const calc = computeGstPreview(
       (body['items'] as TaxLineItemInput[]) || [],

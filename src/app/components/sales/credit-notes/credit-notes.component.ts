@@ -7,6 +7,7 @@ import { finalize, forkJoin } from 'rxjs';
 import {
   INDIAN_GST_STATES,
   type CatalogItemRecord,
+  type CreditNoteHistoryResponse,
   type CreditNoteReason,
   type CreditNoteRecord,
   type CreditNoteStatus,
@@ -16,6 +17,7 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { SessionService } from '../../../services/session.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 import { alphabetical, dateSorts, highestFirst } from '../../../shared/list-sort';
@@ -28,6 +30,7 @@ import { alphabetical, dateSorts, highestFirst } from '../../../shared/list-sort
 })
 export class CreditNotesComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  protected readonly session = inject(SessionService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
@@ -92,6 +95,11 @@ export class CreditNotesComponent implements OnInit {
     alphabetical<CreditNoteRecord>('Customer A–Z', (row) => row.customerSnapshot.name),
   );
   protected readonly selected = signal<CreditNoteRecord | null>(null);
+  protected readonly cnHistory = signal<CreditNoteHistoryResponse | null>(null);
+  protected readonly cnHistoryLoading = signal(false);
+  protected readonly remarkText = signal('');
+  protected readonly remarkFollowUpDate = signal('');
+  protected readonly remarkSaving = signal(false);
   protected readonly deleteTarget = signal<CreditNoteRecord | null>(null);
   protected readonly conversionSource = signal<{
     sourceLabel: string;
@@ -458,6 +466,59 @@ export class CreditNotesComponent implements OnInit {
           this.deleteTarget.set(null);
           this.error.set(salesError(err));
         },
+      });
+  }
+
+  protected openDetail(cn: CreditNoteRecord, event?: Event): void {
+    event?.stopPropagation();
+    this.selected.set(cn);
+    this.remarkText.set('');
+    this.remarkFollowUpDate.set('');
+    this.loadCreditNoteHistory(cn._id);
+  }
+
+  protected loadCreditNoteHistory(id: string): void {
+    this.cnHistory.set(null);
+    this.cnHistoryLoading.set(true);
+    this.api
+      .getCreditNoteHistory(id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.cnHistoryLoading.set(false)),
+      )
+      .subscribe({
+        next: (history) => this.cnHistory.set(history),
+        error: () => this.cnHistory.set(null),
+      });
+  }
+
+  protected submitCreditNoteRemark(cn: CreditNoteRecord): void {
+    if (this.remarkSaving()) return;
+    const remark = this.remarkText().trim();
+    if (remark.length < 2) {
+      this.error.set('Enter a payment follow-up remark of at least 2 characters.');
+      return;
+    }
+    this.remarkSaving.set(true);
+    this.error.set('');
+    this.api
+      .addCreditNoteRemark(cn._id, {
+        remark,
+        followUpDate: this.remarkFollowUpDate() || undefined,
+        category: 'payment_followup',
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.remarkSaving.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.remarkText.set('');
+          this.remarkFollowUpDate.set('');
+          this.notice.set(`Saved Management follow-up remark on ${cn.creditNoteNumber}.`);
+          this.loadCreditNoteHistory(cn._id);
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
       });
   }
 

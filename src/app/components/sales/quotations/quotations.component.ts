@@ -7,13 +7,16 @@ import {
   INDIAN_GST_STATES,
   STATE_SELECT_OPTIONS,
   type CatalogItemRecord,
+  type CreditClearanceStatus,
   type CustomerRecord,
+  type QuotationCreditReviewResponse,
   type QuotationRecord,
   type QuotationStatus,
   type QuotationVersionRecord,
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { SessionService } from '../../../services/session.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import {
   downloadCsv,
@@ -33,6 +36,7 @@ import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-
 })
 export class QuotationsComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  protected readonly session = inject(SessionService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -96,6 +100,11 @@ export class QuotationsComponent implements OnInit {
   protected readonly revisionMenuOpen = signal(false);
   protected readonly lostPromptOpen = signal(false);
   protected readonly lostReason = signal('');
+  protected readonly creditReview = signal<QuotationCreditReviewResponse | null>(null);
+  protected readonly creditReviewLoading = signal(false);
+  protected readonly creditRemarks = signal('');
+  protected readonly convertPoNumber = signal('');
+  protected readonly convertPoDate = signal('');
 
   // Delete & Convert Confirmation Modals
   protected readonly deleteTarget = signal<QuotationRecord | null>(null);
@@ -390,6 +399,79 @@ export class QuotationsComponent implements OnInit {
     this.revisionMenuOpen.set(false);
     this.lostPromptOpen.set(false);
     this.lostReason.set('');
+    this.creditRemarks.set(q.creditClearanceRemarks ?? '');
+    this.loadCreditReview(q._id);
+  }
+
+  protected loadCreditReview(id: string): void {
+    this.creditReview.set(null);
+    this.creditReviewLoading.set(true);
+    this.api
+      .getQuotationCreditReview(id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.creditReviewLoading.set(false)),
+      )
+      .subscribe({
+        next: (review) => this.creditReview.set(review),
+        error: () => this.creditReview.set(null),
+      });
+  }
+
+  protected submitCreditClearance(q: QuotationRecord, status: CreditClearanceStatus): void {
+    if (this.saving()) return;
+    const remarks = this.creditRemarks().trim();
+    if (status === 'rejected' && !remarks) {
+      this.error.set('Enter remarks explaining why credit clearance is rejected or held.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .reviewQuotationCredit(q._id, {
+        status,
+        remarks,
+        expectedVersion: q.currentVersion,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.selected.set(updated);
+          this.notice.set(
+            status === 'cleared'
+              ? `Credit cleared for ${updated.quotationNumber}. Ready for Sales Order conversion.`
+              : `Credit status updated to ${status} for ${updated.quotationNumber}.`,
+          );
+          this.loadAll();
+          this.loadCreditReview(updated._id);
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected creditPillClass(status?: CreditClearanceStatus): string {
+    switch (status) {
+      case 'cleared':
+        return 'pill green';
+      case 'rejected':
+        return 'pill red';
+      default:
+        return 'pill amber';
+    }
+  }
+
+  protected creditLabel(status?: CreditClearanceStatus): string {
+    switch (status) {
+      case 'cleared':
+        return 'Credit Cleared';
+      case 'rejected':
+        return 'Credit Held';
+      default:
+        return 'Credit Pending';
+    }
   }
 
   protected closeDetail(): void {
@@ -397,6 +479,7 @@ export class QuotationsComponent implements OnInit {
     this.selectedEditionNo.set(null);
     this.revisionMenuOpen.set(false);
     this.lostPromptOpen.set(false);
+    this.creditReview.set(null);
   }
 
   protected toggleRevisionMenu(): void {
@@ -439,6 +522,14 @@ export class QuotationsComponent implements OnInit {
   }
 
   protected requestConvertToOrder(q: QuotationRecord): void {
+    if (q.creditClearanceStatus !== 'cleared') {
+      this.error.set(
+        'Customer credit must be verified and cleared by Management before converting to a Sales Order.',
+      );
+      return;
+    }
+    this.convertPoNumber.set(q.enquiryRef || '');
+    this.convertPoDate.set(todayIsoDate());
     this.convertTarget.set(q);
   }
 
@@ -450,6 +541,8 @@ export class QuotationsComponent implements OnInit {
     this.api
       .convertQuotationToOrder(q._id, {
         expectedVersion: q.currentVersion,
+        customerPoNumber: this.convertPoNumber().trim(),
+        customerPoDate: this.convertPoDate() || undefined,
         orderDate: todayIsoDate(),
         priority: 'normal',
       })

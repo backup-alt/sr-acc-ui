@@ -12,14 +12,17 @@ import { finalize } from 'rxjs';
 import {
   INDIAN_GST_STATES,
   STATE_SELECT_OPTIONS,
+  type CreditClearanceStatus,
   type CustomerDetailResponse,
   type CustomerPayload,
   type CustomerRecord,
+  type CustomerRemarkCategory,
   type CustomerStatus,
   type CustomerType,
   type GstTreatment,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { SessionService } from '../../../services/session.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 import { alphabetical, highestFirst } from '../../../shared/list-sort';
@@ -32,6 +35,7 @@ import { alphabetical, highestFirst } from '../../../shared/list-sort';
 })
 export class CustomersComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  protected readonly session = inject(SessionService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly states = INDIAN_GST_STATES;
@@ -73,10 +77,22 @@ export class CustomersComponent implements OnInit {
   ];
 
   protected readonly detail = signal<CustomerDetailResponse | null>(null);
-  protected readonly detailTab = signal<'quotations' | 'orders' | 'invoices' | 'creditNotes'>(
-    'invoices',
-  );
+  protected readonly detailTab = signal<
+    'quotations' | 'orders' | 'invoices' | 'creditNotes' | 'remarks'
+  >('invoices');
+  protected readonly activityFilter = signal<'all' | 'remark' | 'payment'>('all');
+  protected readonly remarkText = signal('');
+  protected readonly remarkCategory = signal<CustomerRemarkCategory>('payment_followup');
+  protected readonly remarkFollowUpDate = signal('');
+  protected readonly creditClearRemarks = signal('');
+  protected readonly remarkSaving = signal(false);
   protected readonly deleteTarget = signal<CustomerRecord | null>(null);
+
+  protected readonly filteredActivityLog = computed(() => {
+    const entries = this.detail()?.activityLog ?? [];
+    const kind = this.activityFilter();
+    return kind === 'all' ? entries : entries.filter((e) => e.kind === kind);
+  });
 
   // Blurred Create / Edit Modal (Multi-step wizard)
   protected readonly editorOpen = signal(false);
@@ -382,6 +398,10 @@ export class CustomersComponent implements OnInit {
     event?.stopPropagation();
     this.detailLoading.set(true);
     this.detailTab.set('invoices');
+    this.activityFilter.set('all');
+    this.remarkText.set('');
+    this.remarkFollowUpDate.set('');
+    this.creditClearRemarks.set(c.creditClearanceRemarks ?? '');
     this.api
       .getCustomerDetail(c._id)
       .pipe(
@@ -392,6 +412,81 @@ export class CustomersComponent implements OnInit {
         next: (res) => this.detail.set(res),
         error: (err: unknown) => this.error.set(salesError(err)),
       });
+  }
+
+  protected submitCustomerCreditClearance(
+    c: CustomerRecord,
+    status: CreditClearanceStatus,
+  ): void {
+    if (this.saving()) return;
+    const remarks = this.creditClearRemarks().trim();
+    if (status === 'rejected' && !remarks) {
+      this.error.set('Enter remarks explaining why credit clearance is rejected or held.');
+      return;
+    }
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .reviewCustomerCredit(c._id, { status, remarks })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.notice.set(`Customer credit clearance updated to ${status} for ${updated.name}.`);
+          this.loadCustomers();
+          this.openDetail(updated);
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected submitCustomerRemark(
+    c: CustomerRecord,
+    categoryOverride?: CustomerRemarkCategory,
+  ): void {
+    if (this.remarkSaving()) return;
+    const remark = this.remarkText().trim();
+    if (remark.length < 2) {
+      this.error.set('Enter a management remark of at least 2 characters.');
+      return;
+    }
+    this.remarkSaving.set(true);
+    this.error.set('');
+    this.api
+      .addCustomerRemark(c._id, {
+        remark,
+        category: categoryOverride ?? this.remarkCategory(),
+        followUpDate: this.remarkFollowUpDate() || undefined,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.remarkSaving.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.remarkText.set('');
+          this.remarkFollowUpDate.set('');
+          this.notice.set(`Added Management remark for ${c.name}.`);
+          this.api
+            .getCustomerDetail(c._id)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({ next: (res) => this.detail.set(res) });
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
+  }
+
+  protected creditPillClass(status?: CreditClearanceStatus): string {
+    switch (status) {
+      case 'cleared':
+        return 'pill green';
+      case 'rejected':
+        return 'pill red';
+      default:
+        return 'pill amber';
+    }
   }
 
   protected requestDelete(c: CustomerRecord, event?: Event): void {

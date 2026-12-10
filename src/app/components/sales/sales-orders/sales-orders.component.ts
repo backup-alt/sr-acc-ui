@@ -22,6 +22,7 @@ import {
   type TaxLineItemInput,
 } from '../../../interface/sales';
 import { SalesApiService, salesError } from '../../../services/sales-api.service';
+import { SessionService } from '../../../services/session.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
 import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-sort';
@@ -34,6 +35,7 @@ import { dateSorts, earliestUpcoming, highestFirst } from '../../../shared/list-
 })
 export class SalesOrdersComponent implements OnInit {
   private readonly api = inject(SalesApiService);
+  protected readonly session = inject(SessionService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
@@ -256,6 +258,35 @@ export class SalesOrdersComponent implements OnInit {
     if (found?.billingAddress?.stateCode) {
       this.formPlaceCode.set(found.billingAddress.stateCode);
     }
+  }
+
+  protected readonly selectedFormCustomer = computed(() =>
+    this.customers().find((c) => c._id === this.formCustomerId()) ?? null,
+  );
+
+  protected quickClearSelectedCustomer(): void {
+    const cust = this.selectedFormCustomer();
+    if (!cust || this.saving()) return;
+    this.saving.set(true);
+    this.error.set('');
+    this.api
+      .reviewCustomerCredit(cust._id, {
+        status: 'cleared',
+        remarks: 'Credit cleared by Management for direct Sales Order creation',
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.customers.update((list) =>
+            list.map((c) => (c._id === updated._id ? { ...c, ...updated } : c)),
+          );
+          this.notice.set(`Customer credit cleared for ${updated.name}.`);
+        },
+        error: (err: unknown) => this.error.set(salesError(err)),
+      });
   }
 
   protected canSaveOrder(): boolean {
