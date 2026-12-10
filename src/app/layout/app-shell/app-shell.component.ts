@@ -28,6 +28,8 @@ export type SalesNavIcon =
 const SIDEBAR_WIDTH_KEY = 'sr-resins.sidebar-width';
 
 const NAV_SECTIONS = [
+  'Customer',
+  'Vendor',
   'Sales',
   'Purchase',
   'Operations',
@@ -39,6 +41,8 @@ const NAV_SECTIONS = [
 type NavSection = (typeof NAV_SECTIONS)[number];
 
 const NAV_SECTION_ICONS: Record<NavSection, SalesNavIcon> = {
+  Customer: 'customers',
+  Vendor: 'vendors',
   Sales: 'sales-order',
   Purchase: 'purchase-order',
   Operations: 'work-order',
@@ -56,12 +60,15 @@ interface NavItem {
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
+  { section: 'Customer', route: '/customers/list', label: 'List customers', icon: 'customers' },
+  { section: 'Customer', route: '/customers/create', label: 'Create customer', icon: 'quotation' },
+  { section: 'Vendor', route: '/vendors/list', label: 'List vendors', icon: 'vendors' },
+  { section: 'Vendor', route: '/vendors/create', label: 'Create vendor', icon: 'quotation' },
   { section: 'Sales', route: '/sales/quotations', label: 'Quotation', icon: 'quotation' },
   { section: 'Sales', route: '/sales/orders', label: 'Sales order', icon: 'sales-order' },
   { section: 'Sales', route: '/sales/invoices', label: 'Sales invoice', icon: 'sales-invoice' },
   { section: 'Sales', route: '/sales/returns', label: 'Sales return', icon: 'sales-return' },
   { section: 'Sales', route: '/sales/credit-notes', label: 'Credit note', icon: 'credit-note' },
-  { section: 'Sales', route: '/sales/customers', label: 'Customers', icon: 'customers' },
   {
     section: 'Purchase',
     route: '/purchase/orders',
@@ -81,7 +88,6 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: 'purchase-return',
   },
   { section: 'Purchase', route: '/purchase/debit-notes', label: 'Debit note', icon: 'debit-note' },
-  { section: 'Purchase', route: '/purchase/vendors', label: 'Vendors', icon: 'vendors' },
   { section: 'Operations', route: '/others/work-orders', label: 'Work order', icon: 'work-order' },
   {
     section: 'Operations',

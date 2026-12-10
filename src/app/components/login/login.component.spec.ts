@@ -148,9 +148,13 @@ describe('workspace links through sign-in', () => {
     expect(urlAfterRedirects).toBe('/purchase/orders');
   });
 
-  it('permits resuming live QR, Payments, Manufacturing, and Finished Goods URLs after sign-in', () => {
+  it('permits resuming live QR, Payments, Customer, Vendor, Manufacturing, and Finished Goods URLs after sign-in', () => {
     expect(postLoginDestination('/qr/507f1f77bcf86cd799439022')).toBe('/qr/507f1f77bcf86cd799439022');
     expect(postLoginDestination('/payments')).toBe('/payments');
+    expect(postLoginDestination('/customers/list')).toBe('/customers/list');
+    expect(postLoginDestination('/customers/create')).toBe('/customers/create');
+    expect(postLoginDestination('/vendors/list')).toBe('/vendors/list');
+    expect(postLoginDestination('/vendors/create')).toBe('/vendors/create');
     expect(postLoginDestination('/manufacturing/production-orders')).toBe('/manufacturing/production-orders');
     expect(postLoginDestination('/finished-goods/quality-control')).toBe('/finished-goods/quality-control');
   });

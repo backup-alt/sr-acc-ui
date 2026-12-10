@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import {
   type VendorDetailResponse,
@@ -16,12 +17,13 @@ import {
   type VendorRecord,
   type VendorStatus,
   type VendorType,
-} from '../../../interface/purchase';
-import { INDIAN_GST_STATES, STATE_SELECT_OPTIONS } from '../../../interface/sales';
-import { PurchaseApiService, purchaseError } from '../../../services/purchase-api.service';
-import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
-import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
-import { alphabetical, highestFirst } from '../../../shared/list-sort';
+} from '../../interface/purchase';
+import { INDIAN_GST_STATES, STATE_SELECT_OPTIONS } from '../../interface/sales';
+import { PurchaseApiService, purchaseError } from '../../services/purchase-api.service';
+import { SessionService } from '../../services/session.service';
+import type { SelectOption } from '../../shared/ui-select/ui-select.component';
+import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../utils/format';
+import { alphabetical, highestFirst } from '../../shared/list-sort';
 
 @Component({
   selector: 'app-vendors',
@@ -31,7 +33,11 @@ import { alphabetical, highestFirst } from '../../../shared/list-sort';
 })
 export class VendorsComponent implements OnInit {
   private readonly api = inject(PurchaseApiService);
+  protected readonly session = inject(SessionService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly pageMode = signal<'list' | 'create'>('list');
 
   protected readonly states = INDIAN_GST_STATES;
   protected readonly stateOptions = STATE_SELECT_OPTIONS;
@@ -162,7 +168,7 @@ export class VendorsComponent implements OnInit {
   protected onEscape(): void {
     if (this.deleteTarget()) return;
     if (this.editorOpen() && !this.saving()) {
-      this.editorOpen.set(false);
+      this.closeEditor();
     } else if (this.detail()) {
       this.detail.set(null);
     }
@@ -170,6 +176,22 @@ export class VendorsComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadVendors();
+    this.route.data.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((data) => {
+      const mode = data['mode'] === 'create' ? 'create' : 'list';
+      this.pageMode.set(mode);
+      if (mode === 'create' && this.session.can('purchase:write')) {
+        this.openCreate();
+      } else if (mode === 'list' && this.editorOpen() && !this.editingId()) {
+        this.editorOpen.set(false);
+      }
+    });
+  }
+
+  protected closeEditor(): void {
+    this.editorOpen.set(false);
+    if (this.pageMode() === 'create') {
+      void this.router.navigate(['/vendors/list']);
+    }
   }
 
   protected loadVendors(): void {
@@ -413,6 +435,9 @@ export class VendorsComponent implements OnInit {
           this.loadVendors();
           if (this.detail()?.vendor._id === saved._id) {
             this.openDetail(saved);
+          }
+          if (this.pageMode() === 'create') {
+            void this.router.navigate(['/vendors/list']);
           }
         },
         error: (err: unknown) => this.stepError.set(purchaseError(err)),

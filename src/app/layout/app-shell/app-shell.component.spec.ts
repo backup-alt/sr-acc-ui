@@ -13,7 +13,7 @@ describe('AppShellComponent', () => {
     }).compileComponents();
   });
 
-  it('renders all workspace modules including Manufacturing and Finished Goods with their categories and SVG icons in the side navigation', () => {
+  it('renders all workspace modules including Customer, Vendor, Manufacturing, and Finished Goods with their categories and SVG icons in the side navigation', () => {
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
 
@@ -21,29 +21,33 @@ describe('AppShellComponent', () => {
     const sectionBtns = Array.from(el.querySelectorAll('.nav-section-btn')).map((b) =>
       b.textContent?.trim(),
     );
-    expect(sectionBtns.length).toBe(6);
-    expect(sectionBtns[0]).toContain('Sales');
-    expect(sectionBtns[1]).toContain('Purchase');
-    expect(sectionBtns[2]).toContain('Operations');
-    expect(sectionBtns[3]).toContain('Manufacturing');
-    expect(sectionBtns[4]).toContain('Finished Goods');
-    expect(sectionBtns[5]).toContain('Payments');
+    expect(sectionBtns.length).toBe(8);
+    expect(sectionBtns[0]).toContain('Customer');
+    expect(sectionBtns[1]).toContain('Vendor');
+    expect(sectionBtns[2]).toContain('Sales');
+    expect(sectionBtns[3]).toContain('Purchase');
+    expect(sectionBtns[4]).toContain('Operations');
+    expect(sectionBtns[5]).toContain('Manufacturing');
+    expect(sectionBtns[6]).toContain('Finished Goods');
+    expect(sectionBtns[7]).toContain('Payments');
 
     const labels = Array.from(el.querySelectorAll('.nav-item .nav-label')).map((n) =>
       n.textContent?.trim(),
     );
     expect(labels).toEqual([
+      'List customers',
+      'Create customer',
+      'List vendors',
+      'Create vendor',
       'Quotation',
       'Sales order',
       'Sales invoice',
       'Sales return',
       'Credit note',
-      'Customers',
       'Purchase order',
       'Purchase invoice',
       'Purchase return',
       'Debit note',
-      'Vendors',
       'Work order',
       'Delivery challan',
       'Stocks',
@@ -60,7 +64,7 @@ describe('AppShellComponent', () => {
       'Packaging',
       'Payment ledger',
     ]);
-    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(26);
+    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(28);
   });
 
   it('resizes the sidebar with the keyboard, saves the width, and preserves it when collapsed', () => {
@@ -83,7 +87,7 @@ describe('AppShellComponent', () => {
       expect(handle.getAttribute('aria-valuenow')).toBe('360');
       expect(localStorage.getItem(storageKey)).toBe('360');
 
-      const purchase = el.querySelectorAll<HTMLButtonElement>('.nav-section-btn')[1];
+      const purchase = el.querySelectorAll<HTMLButtonElement>('.nav-section-btn')[3];
       purchase.click();
       fixture.detectChanges();
       expect(purchase.getAttribute('aria-expanded')).toBe('false');
@@ -94,16 +98,25 @@ describe('AppShellComponent', () => {
       expect(el.querySelector('[role="separator"]')).toBeNull();
       expect(
         Array.from(el.querySelectorAll('.nav-tree-label'), (label) => label.textContent?.trim()),
-      ).toEqual(['Sales', 'Purchase', 'Operations', 'Manufacturing', 'Finished Goods', 'Payments']);
+      ).toEqual([
+        'Customer',
+        'Vendor',
+        'Sales',
+        'Purchase',
+        'Operations',
+        'Manufacturing',
+        'Finished Goods',
+        'Payments',
+      ]);
       expect(el.querySelectorAll('.nav-section-btn').length).toBe(0);
-      expect(el.querySelectorAll('#nav-tree-Sales a').length).toBe(6);
+      expect(el.querySelectorAll('#nav-tree-Sales a').length).toBe(5);
       collapse.click();
       fixture.detectChanges();
       expect(el.querySelector('[role="separator"]')?.getAttribute('aria-valuenow')).toBe('360');
       const sections = Array.from(el.querySelectorAll('.nav-section-btn'), (button) =>
         button.getAttribute('aria-expanded'),
       );
-      expect(sections).toEqual(['true', 'false', 'true', 'true', 'true', 'true']);
+      expect(sections).toEqual(['true', 'true', 'true', 'false', 'true', 'true', 'true', 'true']);
     } finally {
       localStorage.removeItem(storageKey);
     }

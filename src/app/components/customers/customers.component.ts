@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import {
   INDIAN_GST_STATES,
@@ -20,12 +21,12 @@ import {
   type CustomerStatus,
   type CustomerType,
   type GstTreatment,
-} from '../../../interface/sales';
-import { SalesApiService, salesError } from '../../../services/sales-api.service';
-import { SessionService } from '../../../services/session.service';
-import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
-import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
-import { alphabetical, highestFirst } from '../../../shared/list-sort';
+} from '../../interface/sales';
+import { SalesApiService, salesError } from '../../services/sales-api.service';
+import { SessionService } from '../../services/session.service';
+import type { SelectOption } from '../../shared/ui-select/ui-select.component';
+import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../utils/format';
+import { alphabetical, highestFirst } from '../../shared/list-sort';
 
 @Component({
   selector: 'app-customers',
@@ -36,7 +37,10 @@ import { alphabetical, highestFirst } from '../../../shared/list-sort';
 export class CustomersComponent implements OnInit {
   private readonly api = inject(SalesApiService);
   protected readonly session = inject(SessionService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly pageMode = signal<'list' | 'create'>('list');
 
   protected readonly states = INDIAN_GST_STATES;
   protected readonly stateOptions = STATE_SELECT_OPTIONS;
@@ -173,7 +177,7 @@ export class CustomersComponent implements OnInit {
   protected onEscape(): void {
     if (this.deleteTarget()) return;
     if (this.editorOpen() && !this.saving()) {
-      this.editorOpen.set(false);
+      this.closeEditor();
     } else if (this.detail()) {
       this.detail.set(null);
     }
@@ -181,6 +185,22 @@ export class CustomersComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadCustomers();
+    this.route.data.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((data) => {
+      const mode = data['mode'] === 'create' ? 'create' : 'list';
+      this.pageMode.set(mode);
+      if (mode === 'create' && this.session.can('sales:write')) {
+        this.openCreate();
+      } else if (mode === 'list' && this.editorOpen() && !this.editingId()) {
+        this.editorOpen.set(false);
+      }
+    });
+  }
+
+  protected closeEditor(): void {
+    this.editorOpen.set(false);
+    if (this.pageMode() === 'create') {
+      void this.router.navigate(['/customers/list']);
+    }
   }
 
   protected loadCustomers(): void {
@@ -389,6 +409,9 @@ export class CustomersComponent implements OnInit {
               : `Added customer ${saved.name} (${saved.customerCode}).`,
           );
           this.loadCustomers();
+          if (this.pageMode() === 'create') {
+            void this.router.navigate(['/customers/list']);
+          }
         },
         error: (err: unknown) => this.error.set(salesError(err)),
       });

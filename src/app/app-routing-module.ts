@@ -25,6 +25,19 @@ const routes: Routes = [
     loadChildren: () => import('./components/login/login.module').then((m) => m.LoginModule),
   },
   {
+    path: 'customers',
+    canActivate: [requireSession],
+    data: { scope: 'sales:read' },
+    loadChildren: () =>
+      import('./components/customers/customers.module').then((m) => m.CustomersModule),
+  },
+  {
+    path: 'vendors',
+    canActivate: [requireSession],
+    data: { scope: 'purchase:read' },
+    loadChildren: () => import('./components/vendors/vendors.module').then((m) => m.VendorsModule),
+  },
+  {
     path: 'sales',
     canActivate: [requireSession],
     data: { scope: 'sales:read' },

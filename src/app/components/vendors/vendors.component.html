@@ -11,6 +11,28 @@
     </button>
   </app-page-header>
 
+  <div class="tabs" role="tablist" aria-label="Vendor views" style="margin-bottom: 14px">
+    <a
+      routerLink="/vendors/list"
+      class="btn sm"
+      [class.primary]="pageMode() === 'list'"
+      role="tab"
+      [attr.aria-selected]="pageMode() === 'list'"
+    >
+      List vendors
+    </a>
+    <a
+      *purchaseScope="'write'"
+      routerLink="/vendors/create"
+      class="btn sm"
+      [class.primary]="pageMode() === 'create'"
+      role="tab"
+      [attr.aria-selected]="pageMode() === 'create'"
+    >
+      Create vendor
+    </a>
+  </div>
+
   @if (error() && !editorOpen()) {
     <p class="notice error" role="alert">{{ error() }}</p>
   }
@@ -164,7 +186,7 @@
 
 <!-- 4-Step Wizard Create / Edit Modal -->
 @if (editorOpen()) {
-  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+  <div class="sales-modal-backdrop" (click)="!saving() && closeEditor()">
     <div
       class="sales-modal"
       appRecordEditor
@@ -182,7 +204,7 @@
             {{ editingId() ? 'Edit Vendor Profile' : 'Onboard Supplier / Vendor' }}
           </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="closeEditor()">
           Close
         </button>
       </div>
@@ -514,7 +536,7 @@
           }
         </div>
         <div class="action-row">
-          <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          <button type="button" class="btn" [disabled]="saving()" (click)="closeEditor()">
             Cancel
           </button>
           @if (currentStep() < 4) {

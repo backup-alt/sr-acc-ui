@@ -8,7 +8,6 @@ import { PurchaseInvoicesComponent } from './purchase-invoices/purchase-invoices
 import { PurchaseOrdersComponent } from './purchase-orders/purchase-orders.component';
 import { PurchaseReturnsComponent } from './purchase-returns/purchase-returns.component';
 import { PurchaseRoutingModule } from './purchase-routing.module';
-import { VendorsComponent } from './vendors/vendors.component';
 
 @NgModule({
   declarations: [
@@ -16,7 +15,6 @@ import { VendorsComponent } from './vendors/vendors.component';
     PurchaseInvoicesComponent,
     PurchaseReturnsComponent,
     DebitNotesComponent,
-    VendorsComponent,
   ],
   imports: [
     CommonModule,

@@ -11,6 +11,28 @@
     </button>
   </app-page-header>
 
+  <div class="tabs" role="tablist" aria-label="Customer views" style="margin-bottom: 14px">
+    <a
+      routerLink="/customers/list"
+      class="btn sm"
+      [class.primary]="pageMode() === 'list'"
+      role="tab"
+      [attr.aria-selected]="pageMode() === 'list'"
+    >
+      List customers
+    </a>
+    <a
+      *salesScope="'write'"
+      routerLink="/customers/create"
+      class="btn sm"
+      [class.primary]="pageMode() === 'create'"
+      role="tab"
+      [attr.aria-selected]="pageMode() === 'create'"
+    >
+      Create customer
+    </a>
+  </div>
+
   @if (error() && !editorOpen()) {
     <p class="notice error" role="alert">{{ error() }}</p>
   }
@@ -163,7 +185,7 @@
   <div
     *salesScope="editingId() ? 'update' : 'write'"
     class="sales-modal-backdrop"
-    (click)="!saving() && editorOpen.set(false)"
+    (click)="!saving() && closeEditor()"
   >
     <div
       class="sales-modal"
@@ -183,7 +205,7 @@
             {{ editingId() ? 'Edit Customer Account' : 'Add Customer Account' }}
           </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="closeEditor()">
           Close
         </button>
       </div>
@@ -466,7 +488,7 @@
         @if (error()) {
           <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
         }
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+        <button type="button" class="btn" [disabled]="saving()" (click)="closeEditor()">
           Cancel
         </button>
         <div class="wizard-foot-actions">

@@ -4,7 +4,6 @@ import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { SharedModule } from '../../shared/shared.module';
 import { CreditNotesComponent } from './credit-notes/credit-notes.component';
-import { CustomersComponent } from './customers/customers.component';
 import { QuotationsComponent } from './quotations/quotations.component';
 import { SalesInvoicePrintComponent } from './sales-invoices/sales-invoice-print/sales-invoice-print.component';
 import { SalesInvoicesComponent } from './sales-invoices/sales-invoices.component';
@@ -20,7 +19,6 @@ import { SalesRoutingModule } from './sales-routing.module';
     SalesInvoicePrintComponent,
     SalesReturnsComponent,
     CreditNotesComponent,
-    CustomersComponent,
   ],
   imports: [
     CommonModule,
