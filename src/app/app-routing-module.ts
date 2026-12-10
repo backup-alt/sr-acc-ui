@@ -50,6 +50,26 @@ const routes: Routes = [
     loadChildren: () => import('./components/payments/payments.module').then((m) => m.PaymentsModule),
   },
   {
+    path: 'manufacturing',
+    canActivate: [requireSession],
+    data: { scope: 'manufacturing:read' },
+    loadChildren: () =>
+      import('./components/manufacturing/manufacturing.module').then((m) => m.ManufacturingModule),
+  },
+  {
+    path: 'finished-goods',
+    canActivate: [requireSession],
+    data: { scope: 'finished_goods:read' },
+    loadChildren: () =>
+      import('./components/finished-goods/finished-goods.module').then((m) => m.FinishedGoodsModule),
+  },
+  {
+    path: 'employees',
+    canActivate: [requireSession],
+    data: { scope: 'employees:read' },
+    loadChildren: () => import('./components/employees/employees.module').then((m) => m.EmployeesModule),
+  },
+  {
     path: 'qr',
     title: 'Live Stock QR | SR Resins',
     loadChildren: () => import('./components/qr-stock/qr-stock.module').then((m) => m.QrStockModule),

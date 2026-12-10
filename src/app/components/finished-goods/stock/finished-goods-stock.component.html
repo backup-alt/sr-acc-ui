@@ -1,0 +1,644 @@
+<section class="ds-list-page" aria-label="Finished goods stock">
+  <app-page-header
+    title="Finished goods stock"
+    description="Real-time SKU balances separating QC-held receipts, released available stock, packed inventory, and rejected quantities with batch traceability."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *finishedGoodsScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Register stock SKU
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen() && !adjustTarget()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Finished goods stock summary">
+    <app-stat-card
+      tone="primary"
+      icon="✓"
+      label="Available stock (QC released)"
+      [value]="qtyFmt(kpis().available)"
+      note="Across {{ kpis().totalSkus }} finished SKUs"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="!"
+      label="Pending QC hold"
+      [value]="qtyFmt(kpis().pendingQc)"
+      note="{{ kpis().qcHoldCount }} SKUs awaiting QC release"
+    />
+    <app-stat-card
+      tone="success"
+      icon="▤"
+      label="Packed / allocated"
+      [value]="qtyFmt(kpis().packed)"
+      note="Allocated to containers & drums"
+    />
+    <app-stat-card
+      tone="default"
+      icon="✕"
+      label="Rejected qty"
+      [value]="qtyFmt(kpis().rejected)"
+      note="{{ kpis().lowOrOut }} low or out-of-stock SKUs"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Finished goods stock list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter by stock status"
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search finished goods stock"
+          placeholder="Search SKU, product, batch, location…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No finished goods stock items found"
+        description="Production receipts automatically populate Pending QC stock, or register a finished SKU to track balances and reorder levels."
+      >
+        <button
+          *finishedGoodsScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + Register stock SKU
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Finished goods stock balances table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">SKU &amp; product</th>
+              <th scope="col" class="ds-number">Pending QC</th>
+              <th scope="col" class="ds-number">Available</th>
+              <th scope="col" class="ds-number">Packed</th>
+              <th scope="col" class="ds-number">Rejected</th>
+              <th scope="col" class="ds-number">Unit cost</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of listSort.sortedRows(); track item._id) {
+              <tr class="clickable-row" (click)="openDetail(item, 'batches')">
+                <td>
+                  <div class="ds-record-number mono">{{ item.sku }}</div>
+                  <strong>{{ item.productName }}</strong>
+                  <span class="ds-cell-subtitle">
+                    {{ item.location || 'Main Warehouse' }} ·
+                    {{ item.batches.length || 0 }} batch(es)
+                  </span>
+                </td>
+                <td class="ds-number">
+                  <span [class.qty-hold]="item.pendingQcQty > 0">
+                    {{ qtyFmt(item.pendingQcQty) }} {{ item.unit }}
+                  </span>
+                </td>
+                <td class="ds-number">
+                  <strong class="qty-available"
+                    >{{ qtyFmt(item.availableQty) }} {{ item.unit }}</strong
+                  >
+                  <span class="ds-cell-subtitle">Reorder @ {{ qtyFmt(item.reorderLevel) }}</span>
+                </td>
+                <td class="ds-number">
+                  <span class="qty-packed">{{ qtyFmt(item.packedQty) }} {{ item.unit }}</span>
+                </td>
+                <td class="ds-number">
+                  <span [class.qty-rejected]="item.rejectedQty > 0">
+                    {{ qtyFmt(item.rejectedQty) }} {{ item.unit }}
+                  </span>
+                </td>
+                <td class="ds-number">
+                  {{ money(item.unitCost) }}
+                  <span class="ds-cell-subtitle">per {{ item.unit }}</span>
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="stockStatusTone(item.status)"
+                    [label]="stockStatusLabel(item.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="item.sku"
+                    [menuId]="'fg-stock-actions-' + $index"
+                    viewLabel="Batches"
+                    (view)="openDetail(item, 'batches')"
+                  >
+                    <button
+                      type="button"
+                      (click)="rowActions.closeMenu(); openDetail(item, 'movements')"
+                    >
+                      Movement ledger
+                    </button>
+                    <button
+                      *finishedGoodsScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openAdjust(item)"
+                    >
+                      Adjust available stock
+                    </button>
+                    <button
+                      *finishedGoodsScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(item)"
+                    >
+                      Edit SKU settings
+                    </button>
+                    <button
+                      *finishedGoodsScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); deleteTarget.set(item)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Batch Breakdown & Movement Ledger Drawer -->
+@if (selected(); as item) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Finished goods stock details"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">FG Stock</span>
+            <h2 class="mono">{{ item.sku }}</h2>
+            <app-status-badge
+              [status]="stockStatusTone(item.status)"
+              [label]="stockStatusLabel(item.status)"
+            />
+          </div>
+          <p class="muted">
+            {{ item.productName }} · {{ item.location || 'Finished Goods Warehouse' }}
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Pending QC (Locked)</small>
+              <strong class="tnum qty-hold">{{ qtyFmt(item.pendingQcQty) }} {{ item.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Available (Released)</small>
+              <strong class="tnum qty-available"
+                >{{ qtyFmt(item.availableQty) }} {{ item.unit }}</strong
+              >
+            </div>
+            <div class="detail-meta-item">
+              <small>Packed</small>
+              <strong class="tnum qty-packed">{{ qtyFmt(item.packedQty) }} {{ item.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Rejected</small>
+              <strong class="tnum qty-rejected"
+                >{{ qtyFmt(item.rejectedQty) }} {{ item.unit }}</strong
+              >
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="filter-pills drawer-tabs">
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="detailTab() === 'batches'"
+              (click)="detailTab.set('batches')"
+            >
+              <span>Batch Breakdown</span>
+              <span class="count">{{ item.batches.length || 0 }}</span>
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="detailTab() === 'movements'"
+              (click)="detailTab.set('movements')"
+            >
+              <span>Movement Ledger</span>
+              <span class="count">{{ item.movements.length || 0 }}</span>
+            </button>
+          </div>
+
+          @if (detailTab() === 'batches') {
+            @if (!item.batches || item.batches.length === 0) {
+              <p class="muted">No batches recorded for this SKU yet.</p>
+            } @else {
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Batch #</th>
+                      <th>Receipt / PO</th>
+                      <th>QC Status</th>
+                      <th class="num">Pending QC</th>
+                      <th class="num">Available</th>
+                      <th class="num">Packed</th>
+                      <th class="num">Rejected</th>
+                      <th>Received</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (b of item.batches; track b.batchNumber + '-' + $index) {
+                      <tr>
+                        <td class="mono">
+                          <strong>{{ b.batchNumber }}</strong>
+                        </td>
+                        <td>
+                          <div class="mono">{{ b.receiptNumber || '—' }}</div>
+                          @if (b.productionOrderNumber) {
+                            <div class="muted">{{ b.productionOrderNumber }}</div>
+                          }
+                        </td>
+                        <td>
+                          <app-status-badge
+                            [status]="batchQcTone(b.qcStatus)"
+                            [label]="b.qcStatus"
+                          />
+                        </td>
+                        <td class="num">{{ qtyFmt(b.pendingQcQty) }}</td>
+                        <td class="num">
+                          <strong>{{ qtyFmt(b.availableQty) }}</strong>
+                        </td>
+                        <td class="num">{{ qtyFmt(b.packedQty) }}</td>
+                        <td class="num">{{ qtyFmt(b.rejectedQty) }}</td>
+                        <td class="tnum">{{ dateFmt(b.receivedDate) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          } @else {
+            @if (!item.movements || item.movements.length === 0) {
+              <p class="muted">No stock movements logged yet.</p>
+            } @else {
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Movement</th>
+                      <th class="num">Qty</th>
+                      <th>Batch / Ref</th>
+                      <th>By &amp; Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (mv of item.movements; track mv._id || $index) {
+                      <tr>
+                        <td class="tnum">{{ dateTimeFmt(mv.recordedAt) }}</td>
+                        <td>
+                          <app-status-badge
+                            [status]="movementTone(mv.type)"
+                            [label]="movementLabel(mv.type)"
+                          />
+                        </td>
+                        <td class="num">
+                          <strong>{{ qtyFmt(mv.qty) }} {{ item.unit }}</strong>
+                        </td>
+                        <td>
+                          <div class="mono">{{ mv.batchNumber || '—' }}</div>
+                          @if (mv.referenceNumber) {
+                            <div class="muted">{{ mv.referenceNumber }}</div>
+                          }
+                        </td>
+                        <td>
+                          <div>{{ mv.recordedBy || 'System' }}</div>
+                          @if (mv.notes) {
+                            <div class="muted">{{ mv.notes }}</div>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          }
+        </div>
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button *finishedGoodsScope="'update'" type="button" class="btn" (click)="openEdit(item)">
+          Edit SKU settings
+        </button>
+        <button
+          *finishedGoodsScope="'update'"
+          type="button"
+          class="btn primary"
+          (click)="openAdjust(item)"
+        >
+          Adjust available stock
+        </button>
+      </div>
+    </aside>
+  </div>
+}
+
+<!-- Guarded Stock Adjustment Modal -->
+@if (adjustTarget(); as target) {
+  <div class="sales-modal-backdrop" (click)="!saving() && adjustTarget.set(null)">
+    <div
+      class="sales-modal stock-adjust-modal"
+      appRecordEditor
+      aria-label="Adjust finished goods available stock"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head edit">
+        <div>
+          <span class="mode-badge edit">Guarded Stock Adjustment</span>
+          <h2 class="modal-heading">{{ target.sku }} — {{ target.productName }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="adjustTarget.set(null)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="qc-guard-callout" role="note">
+          <strong>QC-Release Restriction Enforced</strong>
+          <p>
+            Manual stock adjustments apply <strong>only</strong> to QC-released Available Stock.
+            Pending QC stock ({{ qtyFmt(target.pendingQcQty) }} {{ target.unit }}) is locked and
+            cannot be released or adjusted here — pass inspection and release it from Quality
+            Control.
+          </p>
+        </div>
+
+        <div class="balance-strip">
+          <div class="balance-chip">
+            <small>Available (Adjustable)</small>
+            <strong class="qty-available"
+              >{{ qtyFmt(target.availableQty) }} {{ target.unit }}</strong
+            >
+          </div>
+          <div class="balance-chip locked">
+            <small>Pending QC (Locked)</small>
+            <strong class="qty-hold">{{ qtyFmt(target.pendingQcQty) }} {{ target.unit }}</strong>
+          </div>
+          <div class="balance-chip">
+            <small>Packed</small>
+            <strong class="qty-packed">{{ qtyFmt(target.packedQty) }} {{ target.unit }}</strong>
+          </div>
+        </div>
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="full-span">
+              Adjustment Type *
+              <app-select
+                [options]="adjustTypeOptions"
+                [value]="adjustType()"
+                (valueChange)="adjustType.set($any($event))"
+                [searchable]="false"
+                ariaLabel="Adjustment Type"
+              />
+            </label>
+            <label>
+              Quantity ({{ target.unit }}) *
+              <input
+                type="number"
+                min="0.001"
+                step="0.01"
+                [ngModel]="adjustQty()"
+                (ngModelChange)="adjustQty.set(+$event)"
+                placeholder="Enter positive quantity"
+              />
+            </label>
+            <label>
+              Batch Number (optional)
+              <input
+                type="text"
+                class="mono"
+                [ngModel]="adjustBatchNumber()"
+                (ngModelChange)="adjustBatchNumber.set($event)"
+                placeholder="e.g. BATCH-2026-01"
+              />
+            </label>
+            <label class="full-span">
+              Reference Document (optional)
+              <input
+                type="text"
+                [ngModel]="adjustReference()"
+                (ngModelChange)="adjustReference.set($event)"
+                placeholder="e.g. AUDIT-2026-04 / DISP-0012"
+              />
+            </label>
+            <label class="full-span">
+              Reason / Notes
+              <textarea
+                rows="2"
+                [ngModel]="adjustNotes()"
+                (ngModelChange)="adjustNotes.set($event)"
+                placeholder="Document audit variance or manual dispatch adjustment"
+              ></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="adjustTarget.set(null)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving()"
+          (click)="submitAdjustment()"
+        >
+          {{ saving() ? 'Applying…' : 'Apply Adjustment' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Create / Edit Stock Profile Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Finished goods stock profile editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + formSku() : 'Register Finished Stock SKU' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Stock SKU Settings' : 'Register Finished Goods Stock SKU' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="section-caption">SKU Identity &amp; Warehouse Settings</div>
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label class="full-span">
+                Link from Product Catalogue (optional)
+                <app-select
+                  [options]="catalogueOptions()"
+                  [value]="formProductId()"
+                  (valueChange)="onCatalogueProductChange($event)"
+                  searchPlaceholder="Search catalogue SKU…"
+                  ariaLabel="Link Product Catalogue"
+                />
+              </label>
+            }
+            <label>
+              SKU *
+              <input
+                type="text"
+                class="mono"
+                [disabled]="!!editingId()"
+                [ngModel]="formSku()"
+                (ngModelChange)="formSku.set($event.toUpperCase())"
+                placeholder="e.g. FG-UPR-GP100"
+              />
+            </label>
+            <label>
+              Product Name *
+              <input
+                type="text"
+                [ngModel]="formProductName()"
+                (ngModelChange)="formProductName.set($event)"
+                placeholder="Finished resin name"
+              />
+            </label>
+            <label>
+              Unit
+              <app-select
+                [options]="unitOptions"
+                [value]="formUnit()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Unit"
+              />
+            </label>
+            <label>
+              Reorder Level
+              <input
+                type="number"
+                min="0"
+                [ngModel]="formReorderLevel()"
+                (ngModelChange)="formReorderLevel.set(+$event)"
+              />
+            </label>
+            <label>
+              Unit Cost (INR)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formUnitCost()"
+                (ngModelChange)="formUnitCost.set(+$event)"
+              />
+            </label>
+            <label>
+              Warehouse Location
+              <input
+                type="text"
+                [ngModel]="formLocation()"
+                (ngModelChange)="formLocation.set($event)"
+                placeholder="e.g. Bay B / FG Drum Yard"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving()"
+          (click)="saveStockProfile()"
+        >
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Register SKU' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Stock SKU ' + (deleteTarget()?.sku || '')"
+  [message]="
+    'Remove stock record ' +
+    (deleteTarget()?.sku || '') +
+    '? Stock items with active balances or linked batches cannot be deleted.'
+  "
+  confirmLabel="Delete Stock SKU"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

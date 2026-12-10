@@ -13,7 +13,7 @@ describe('AppShellComponent', () => {
     }).compileComponents();
   });
 
-  it('renders the Sales, Purchase, Operations, and Payments modules with their categories and SVG icons in the side navigation', () => {
+  it('renders all workspace modules including Manufacturing and Finished Goods with their categories and SVG icons in the side navigation', () => {
     const fixture = TestBed.createComponent(AppShellComponent);
     fixture.detectChanges();
 
@@ -21,11 +21,13 @@ describe('AppShellComponent', () => {
     const sectionBtns = Array.from(el.querySelectorAll('.nav-section-btn')).map((b) =>
       b.textContent?.trim(),
     );
-    expect(sectionBtns.length).toBe(4);
+    expect(sectionBtns.length).toBe(6);
     expect(sectionBtns[0]).toContain('Sales');
     expect(sectionBtns[1]).toContain('Purchase');
     expect(sectionBtns[2]).toContain('Operations');
-    expect(sectionBtns[3]).toContain('Payments');
+    expect(sectionBtns[3]).toContain('Manufacturing');
+    expect(sectionBtns[4]).toContain('Finished Goods');
+    expect(sectionBtns[5]).toContain('Payments');
 
     const labels = Array.from(el.querySelectorAll('.nav-item .nav-label')).map((n) =>
       n.textContent?.trim(),
@@ -45,9 +47,20 @@ describe('AppShellComponent', () => {
       'Work order',
       'Delivery challan',
       'Stocks',
+      'Bill of materials',
+      'Production order',
+      'Material issue',
+      'Work in progress',
+      'Production receipt',
+      'Wastage & scrap',
+      'Product catalogue',
+      'Finished goods stock',
+      'Quality control',
+      'Product costing',
+      'Packaging',
       'Payment ledger',
     ]);
-    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(15);
+    expect(el.querySelectorAll('.nav-item .nav-svg').length).toBe(26);
   });
 
   it('resizes the sidebar with the keyboard, saves the width, and preserves it when collapsed', () => {
@@ -81,7 +94,7 @@ describe('AppShellComponent', () => {
       expect(el.querySelector('[role="separator"]')).toBeNull();
       expect(
         Array.from(el.querySelectorAll('.nav-tree-label'), (label) => label.textContent?.trim()),
-      ).toEqual(['Sales', 'Purchase', 'Operations', 'Payments']);
+      ).toEqual(['Sales', 'Purchase', 'Operations', 'Manufacturing', 'Finished Goods', 'Payments']);
       expect(el.querySelectorAll('.nav-section-btn').length).toBe(0);
       expect(el.querySelectorAll('#nav-tree-Sales a').length).toBe(6);
       collapse.click();
@@ -90,7 +103,7 @@ describe('AppShellComponent', () => {
       const sections = Array.from(el.querySelectorAll('.nav-section-btn'), (button) =>
         button.getAttribute('aria-expanded'),
       );
-      expect(sections).toEqual(['true', 'false', 'true', 'true']);
+      expect(sections).toEqual(['true', 'false', 'true', 'true', 'true', 'true']);
     } finally {
       localStorage.removeItem(storageKey);
     }

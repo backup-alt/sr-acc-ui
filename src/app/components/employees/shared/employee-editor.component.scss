@@ -1,0 +1,22 @@
+.employee-editor {
+  box-sizing: border-box;
+  max-width: calc(100% - 2rem);
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+
+  &:not([open]) {
+    display: none;
+  }
+
+  &::backdrop {
+    background: rgba(12, 22, 42, 0.52);
+    backdrop-filter: blur(5px);
+  }
+}
+
+@media (width <= 680px) {
+  .employee-editor {
+    max-width: 100%;
+  }
+}

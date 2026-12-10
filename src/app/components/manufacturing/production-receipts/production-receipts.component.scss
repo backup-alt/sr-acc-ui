@@ -1,0 +1,23 @@
+.modal-heading {
+  margin-top: 6px;
+}
+
+.mfg-qc-callout {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--warn-bg, rgba(245, 158, 11, 0.1));
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+
+.mfg-order-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 13px;
+}

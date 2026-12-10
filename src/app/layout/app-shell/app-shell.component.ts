@@ -27,14 +27,25 @@ export type SalesNavIcon =
 
 const SIDEBAR_WIDTH_KEY = 'sr-resins.sidebar-width';
 
-const NAV_SECTIONS = ['Sales', 'Purchase', 'Operations', 'Payments'] as const;
+const NAV_SECTIONS = [
+  'Sales',
+  'Purchase',
+  'Operations',
+  'Manufacturing',
+  'Finished Goods',
+  'Payments',
+  'Employees',
+] as const;
 type NavSection = (typeof NAV_SECTIONS)[number];
 
 const NAV_SECTION_ICONS: Record<NavSection, SalesNavIcon> = {
   Sales: 'sales-order',
   Purchase: 'purchase-order',
   Operations: 'work-order',
+  Manufacturing: 'work-order',
+  'Finished Goods': 'stocks',
   Payments: 'payments',
+  Employees: 'customers',
 };
 
 interface NavItem {
@@ -79,7 +90,79 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: 'delivery-challan',
   },
   { section: 'Operations', route: '/others/stocks', label: 'Stocks', icon: 'stocks' },
+  {
+    section: 'Manufacturing',
+    route: '/manufacturing/bill-of-materials',
+    label: 'Bill of materials',
+    icon: 'quotation',
+  },
+  {
+    section: 'Manufacturing',
+    route: '/manufacturing/production-orders',
+    label: 'Production order',
+    icon: 'work-order',
+  },
+  {
+    section: 'Manufacturing',
+    route: '/manufacturing/material-issues',
+    label: 'Material issue',
+    icon: 'purchase-order',
+  },
+  {
+    section: 'Manufacturing',
+    route: '/manufacturing/work-in-progress',
+    label: 'Work in progress',
+    icon: 'sales-order',
+  },
+  {
+    section: 'Manufacturing',
+    route: '/manufacturing/production-receipts',
+    label: 'Production receipt',
+    icon: 'delivery-challan',
+  },
+  {
+    section: 'Manufacturing',
+    route: '/manufacturing/wastage-scrap',
+    label: 'Wastage & scrap',
+    icon: 'sales-return',
+  },
+  {
+    section: 'Finished Goods',
+    route: '/finished-goods/product-catalogue',
+    label: 'Product catalogue',
+    icon: 'quotation',
+  },
+  {
+    section: 'Finished Goods',
+    route: '/finished-goods/stock',
+    label: 'Finished goods stock',
+    icon: 'stocks',
+  },
+  {
+    section: 'Finished Goods',
+    route: '/finished-goods/quality-control',
+    label: 'Quality control',
+    icon: 'sales-order',
+  },
+  {
+    section: 'Finished Goods',
+    route: '/finished-goods/product-costing',
+    label: 'Product costing',
+    icon: 'payments',
+  },
+  {
+    section: 'Finished Goods',
+    route: '/finished-goods/packaging',
+    label: 'Packaging',
+    icon: 'delivery-challan',
+  },
   { section: 'Payments', route: '/payments', label: 'Payment ledger', icon: 'payments' },
+  { section: 'Employees', route: '/employees/directory', label: 'Employee directory', icon: 'customers' },
+  { section: 'Employees', route: '/employees/departments', label: 'Departments', icon: 'customers' },
+  { section: 'Employees', route: '/employees/designations', label: 'Designations', icon: 'customers' },
+  { section: 'Employees', route: '/employees/shifts', label: 'Shifts', icon: 'work-order' },
+  { section: 'Employees', route: '/employees/attendance', label: 'Attendance', icon: 'work-order' },
+  { section: 'Employees', route: '/employees/leave', label: 'Leave', icon: 'quotation' },
 ];
 
 @Component({
@@ -93,12 +176,15 @@ export class AppShellComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly navGroups = NAV_SECTIONS.map((section) => ({
+  private readonly allNavGroups = NAV_SECTIONS.map((section) => ({
     section,
     icon: NAV_SECTION_ICONS[section],
     items: NAV_ITEMS.filter((item) => item.section === section),
     open: signal(true),
   }));
+  protected readonly navGroups = computed(() => this.allNavGroups.filter(
+    (group) => group.section !== 'Employees' || this.session.can('employees:read'),
+  ));
   protected readonly collapsed = signal(false);
   protected readonly sidebarBounds = { min: 200, max: 360, defaultWidth: 248 };
   protected readonly sidebarWidth = signal(this.loadSidebarWidth());
@@ -302,7 +388,7 @@ export class AppShellComponent implements OnInit {
       searchInput.focus();
       searchInput.select();
     } else {
-      void this.router.navigate(['/sales/quotations']);
+      void this.router.navigateByUrl(this.session.workspaceHome());
     }
   }
 
@@ -332,7 +418,7 @@ export class AppShellComponent implements OnInit {
         next: () => {
           this.switchMode.set(false);
           this.accountMenuOpen.set(false);
-          void this.router.navigateByUrl('/sales/quotations');
+          void this.router.navigateByUrl(this.session.workspaceHome());
         },
         error: (err: unknown) => this.switchError.set(accessError(err)),
       });

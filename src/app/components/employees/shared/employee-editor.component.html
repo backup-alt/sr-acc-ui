@@ -1,0 +1,29 @@
+<dialog
+  #dialog
+  appRecordEditor
+  class="sales-modal employee-editor"
+  aria-labelledby="employee-editor-title"
+  (cancel)="cancel($event)"
+>
+  <header class="sales-modal-head">
+    <div>
+      <span class="mode-badge create">Employees</span>
+      <h2 class="modal-heading" id="employee-editor-title">{{ title() }}</h2>
+    </div>
+    <button type="button" class="btn sm" [disabled]="saving()" (click)="dismissed.emit()">
+      Close
+    </button>
+  </header>
+  <div class="sales-modal-body">
+    <ng-content />
+  </div>
+  <footer class="sales-modal-foot">
+    @if (error()) {
+      <p class="notice error ds-editor-error" role="alert">{{ error() }}</p>
+    }
+    <button type="button" class="btn" [disabled]="saving()" (click)="dismissed.emit()">
+      Cancel
+    </button>
+    <ng-content select="[editorAction]" />
+  </footer>
+</dialog>

@@ -1,0 +1,465 @@
+<section class="ds-list-page" aria-label="Wastage and scrap">
+  <app-page-header
+    title="Wastage &amp; scrap"
+    description="Capture production process losses, off-spec batches, recovery values, and yield reconciliation across production orders."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *manufacturingScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Log wastage / scrap
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Wastage and yield summary">
+    <app-stat-card
+      tone="warning"
+      icon="⚠"
+      label="Total scrap qty"
+      [value]="qtyFmt(kpis().totalScrapQty)"
+      note="{{ kpis().total }} loss events recorded"
+    />
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Net loss cost"
+      [value]="money(kpis().netLossCost)"
+      note="Gross {{ money(kpis().grossCost) }} less recovery"
+    />
+    <app-stat-card
+      tone="success"
+      icon="♻"
+      label="Recovery value"
+      [value]="money(kpis().recoveryValue)"
+      note="From rework & recycling"
+    />
+    <app-stat-card
+      tone="default"
+      icon="%"
+      label="Overall batch yield"
+      [value]="kpis().avgYieldPct + '%'"
+      note="Good output vs total output + scrap"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Wastage and scrap list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter by disposition"
+          [options]="dispositionTabs()"
+          [selected]="dispositionFilter()"
+          (selectedChange)="dispositionFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search wastage and scrap"
+          placeholder="Search scrap #, order #, item, reason…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No wastage or scrap records found"
+        description="Log process losses, spillage, or off-spec rejections to reconcile batch yield and cost."
+      >
+        <button
+          *manufacturingScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + Log wastage / scrap
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Wastage and scrap table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Scrap #</th>
+              <th scope="col">Production Order</th>
+              <th scope="col">Material / Product</th>
+              <th scope="col" class="ds-number">Scrap Qty</th>
+              <th scope="col">Reason</th>
+              <th scope="col">Disposition</th>
+              <th scope="col" class="ds-number">Net Loss</th>
+              <th scope="col">Date</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of listSort.sortedRows(); track row._id) {
+              <tr class="clickable-row" (click)="selected.set(row)">
+                <td class="ds-record-number ds-nowrap">{{ row.scrapNumber }}</td>
+                <td class="mono">
+                  <strong>{{ row.productionOrderNumber }}</strong>
+                </td>
+                <td>
+                  <strong>{{ row.materialOrProductName }}</strong>
+                  <div class="muted mono">{{ row.materialOrProductCode }}</div>
+                </td>
+                <td class="ds-number ds-nowrap">
+                  <strong>{{ qtyFmt(row.scrapQty) }} {{ row.unit }}</strong>
+                </td>
+                <td>{{ reasonText(row.reason) }}</td>
+                <td>
+                  <app-status-badge
+                    [status]="toneOf(row.disposition)"
+                    [label]="statusLabel(row.disposition)"
+                  />
+                </td>
+                <td class="ds-number">
+                  <strong>{{ money(row.netLossCost) }}</strong>
+                  @if (row.recoveryValue > 0) {
+                    <div class="muted">Rec: {{ money(row.recoveryValue) }}</div>
+                  }
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(row.recordedDate) }}</td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="row.scrapNumber"
+                    [menuId]="'scrap-actions-' + $index"
+                    (view)="selected.set(row)"
+                  >
+                    <button
+                      *manufacturingScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(row)"
+                    >
+                      Edit Record
+                    </button>
+                    <button
+                      *manufacturingScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); deleteTarget.set(row)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit Wastage & Scrap Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      aria-label="Wastage and scrap editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'Yield & Loss Capture' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Wastage / Scrap' : 'Log Wastage / Scrap' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="span-2">
+              Production Order *
+              <app-select
+                placeholder="Select Production Order…"
+                searchPlaceholder="Search order # or product…"
+                [options]="orderOptions()"
+                [value]="formOrderId()"
+                [disabled]="!!editingId()"
+                (valueChange)="onOrderChange($event)"
+                ariaLabel="Production Order"
+              />
+            </label>
+            <label class="span-2">
+              Linked Production Receipt (Optional)
+              <app-select
+                [options]="receiptOptions()"
+                [value]="formReceiptId()"
+                (valueChange)="formReceiptId.set($event)"
+                ariaLabel="Production Receipt"
+              />
+            </label>
+            <label>
+              Material / Product Code *
+              <input
+                type="text"
+                [ngModel]="formCode()"
+                (ngModelChange)="formCode.set($event)"
+                placeholder="e.g. FG-EPOXY-101"
+              />
+            </label>
+            <label>
+              Material / Product Name *
+              <input
+                type="text"
+                [ngModel]="formName()"
+                (ngModelChange)="formName.set($event)"
+                placeholder="e.g. Liquid Epoxy Resin SR-101"
+              />
+            </label>
+            <label>
+              Scrap Quantity *
+              <input
+                type="number"
+                min="0.001"
+                step="any"
+                [ngModel]="formScrapQty()"
+                (ngModelChange)="formScrapQty.set(+$event)"
+              />
+            </label>
+            <label>
+              Unit
+              <app-select
+                [options]="unitOptions"
+                [value]="formUnit()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Scrap unit"
+              />
+            </label>
+            <label>
+              Loss Reason *
+              <app-select
+                [options]="reasonOptions"
+                [value]="formReason()"
+                (valueChange)="formReason.set($any($event))"
+                ariaLabel="Loss reason"
+              />
+            </label>
+            <label>
+              Disposition *
+              <app-select
+                [options]="dispositionOptions"
+                [value]="formDisposition()"
+                (valueChange)="formDisposition.set($any($event))"
+                ariaLabel="Disposition"
+              />
+            </label>
+            <label>
+              Unit Cost (₹)
+              <input
+                type="number"
+                min="0"
+                step="any"
+                [ngModel]="formUnitCost()"
+                (ngModelChange)="formUnitCost.set(+$event)"
+              />
+            </label>
+            <label>
+              Recovery / Salvage Value (₹)
+              <input
+                type="number"
+                min="0"
+                step="any"
+                [ngModel]="formRecoveryValue()"
+                (ngModelChange)="formRecoveryValue.set(+$event)"
+              />
+            </label>
+            <label>
+              Recorded Date
+              <input
+                type="date"
+                [ngModel]="formRecordedDate()"
+                (ngModelChange)="formRecordedDate.set($event)"
+              />
+            </label>
+            <label>
+              Recorded By
+              <input
+                type="text"
+                [ngModel]="formRecordedBy()"
+                (ngModelChange)="formRecordedBy.set($event)"
+                placeholder="Supervisor / QA staff"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <label>
+            Root Cause &amp; Corrective Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Kettle residue, off-spec viscosity details, disposal method…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <div class="ds-editor-total">
+          <span>Net loss (gross {{ money(liveGrossScrapCost()) }})</span>
+          <strong>{{ money(liveNetLossCost()) }}</strong>
+        </div>
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveScrap()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Scrap Record' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as row) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      aria-label="Wastage and scrap details"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Wastage &amp; Scrap</span>
+            <h2 class="mono">{{ row.scrapNumber }}</h2>
+            <app-status-badge
+              [status]="toneOf(row.disposition)"
+              [label]="statusLabel(row.disposition)"
+            />
+          </div>
+          <p class="muted">
+            {{ row.productionOrderNumber }} · {{ row.materialOrProductName }} ({{
+              row.materialOrProductCode
+            }})
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Scrap Qty</small>
+              <strong class="tnum">{{ qtyFmt(row.scrapQty) }} {{ row.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Loss Reason</small>
+              <strong>{{ reasonText(row.reason) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Gross Scrap Cost</small>
+              <strong class="tnum">{{ money(row.scrapCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Recovery Value</small>
+              <strong class="tnum">{{ money(row.recoveryValue) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Net Loss Cost</small>
+              <strong class="tnum">{{ money(row.netLossCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Recorded By / Date</small>
+              <strong>{{ row.recordedBy || '—' }} · {{ dateFmt(row.recordedDate) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        @if (selectedOrderReconciliation(); as rec) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">
+              Yield Reconciliation — {{ rec.order.orderNumber }}
+            </div>
+            <div class="detail-meta-grid">
+              <div class="detail-meta-item">
+                <small>Target Qty</small>
+                <strong class="tnum">{{ qtyFmt(rec.order.targetQty) }} {{ rec.order.unit }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Completed Good Qty</small>
+                <strong class="tnum"
+                  >{{ qtyFmt(rec.order.completedQty) }} {{ rec.order.unit }}</strong
+                >
+              </div>
+              <div class="detail-meta-item">
+                <small>Total Order Scrap</small>
+                <strong class="tnum">{{ qtyFmt(rec.orderScrap) }} {{ rec.order.unit }}</strong>
+              </div>
+              <div class="detail-meta-item">
+                <small>Process Yield</small>
+                <strong class="tnum"
+                  >{{ rec.yieldPct }}% ({{ rec.targetAchievementPct }}% of target)</strong
+                >
+              </div>
+            </div>
+          </div>
+        }
+
+        @if (row.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p>{{ row.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button
+          *manufacturingScope="'delete'"
+          type="button"
+          class="btn danger-ghost"
+          (click)="deleteTarget.set(row)"
+        >
+          Delete
+        </button>
+        <button *manufacturingScope="'update'" type="button" class="btn" (click)="openEdit(row)">
+          Edit
+        </button>
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Scrap Record ' + (deleteTarget()?.scrapNumber || '')"
+  [message]="'Remove wastage/scrap record ' + (deleteTarget()?.scrapNumber || '') + '?'"
+  confirmLabel="Delete Record"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

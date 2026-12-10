@@ -1,0 +1,201 @@
+<section class="ds-list-page" aria-label="Employee directory">
+  <app-page-header title="Employee directory">
+    @if (session.can('employees:write')) {
+      <button
+        class="btn primary"
+        type="button"
+        (click)="open()"
+        [disabled]="loading() || saving() || !departments().length || !designations().length"
+      >
+        Add employee
+      </button>
+    }
+  </app-page-header>
+
+  @if (!loading() && !error() && session.can('employees:write')) {
+    @if (!departments().length) {
+      <div><a class="btn" routerLink="/employees/departments">Set up departments</a></div>
+    } @else if (!designations().length) {
+      <div><a class="btn" routerLink="/employees/designations">Set up job titles</a></div>
+    }
+  }
+
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  @if (editing(); as record) {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <app-employee-editor
+        [title]="record === 'new' ? 'Add employee' : 'Edit employee'"
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="closeEditor()"
+      >
+        <p class="editor-help muted">Required fields are marked *.</p>
+        <section class="modal-card-section">
+          <h3 class="editor-section-title">Personal details</h3>
+
+          <div class="form-grid employee-editor-fields">
+            <label
+              >Employee code *<input type="text" formControlName="code" maxlength="30" required
+            /></label>
+            <label
+              >Full name *<input type="text" formControlName="name" maxlength="120" required
+            /></label>
+            <label>Email<input type="email" formControlName="email" maxlength="254" /></label>
+            <label>Mobile<input type="tel" formControlName="mobile" maxlength="30" /></label>
+            <label>Date of birth<input type="date" formControlName="dateOfBirth" /></label>
+            <label class="editor-full-width"
+              >Address<textarea formControlName="address" rows="2" maxlength="500"></textarea>
+            </label>
+          </div>
+        </section>
+        <section class="modal-card-section">
+          <h3 class="editor-section-title">Employment</h3>
+
+          <div class="form-grid employee-editor-fields">
+            <label>Joining date *<input type="date" formControlName="joinedOn" required /></label>
+            <label
+              >Department *
+              <select formControlName="departmentId" (change)="departmentChanged()" required>
+                <option value="">Select department</option>
+                @for (option of departments(); track option._id) {
+                  <option [value]="option._id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+            <label
+              >Designation *
+              <select formControlName="designationId" required>
+                <option value="">Select job title</option>
+                @for (option of designationOptions(); track option._id) {
+                  <option [value]="option._id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+            <label
+              >Assigned shift
+              <select formControlName="shiftId">
+                <option [ngValue]="null">No shift assigned</option>
+                @for (option of shifts(); track option._id) {
+                  <option [value]="option._id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+            <label
+              >Employment status<select formControlName="status">
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select></label
+            >
+          </div>
+        </section>
+
+        <button editorAction type="submit" class="btn primary" [disabled]="saving()">
+          {{ saving() ? 'Saving…' : 'Save employee' }}
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+
+  <section class="ds-table-card" aria-label="Employee directory list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="list.rows()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Employment status"
+          [options]="list.filters()"
+          [selected]="list.filter()"
+          (selectedChange)="list.filter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search employee directory"
+          placeholder="Search employee name or code"
+          [ngModel]="list.search()"
+          (ngModelChange)="list.search.set($event)"
+        />
+      </div>
+    </div>
+    @if (loading()) {
+      <p class="employee-panel muted" role="status">Loading employee directory…</p>
+    } @else if (!list.rows().length) {
+      @if (list.narrowed()) {
+        <app-empty-state title="No matching employees">
+          <button class="btn" type="button" (click)="list.reset()">Clear search and filter</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state title="No employees yet" />
+      }
+    } @else {
+      <app-data-table label="Employee directory">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Code</th>
+              <th scope="col">Employee</th>
+              <th scope="col">Department</th>
+              <th scope="col">Designation</th>
+              <th scope="col">Shift</th>
+              <th scope="col">Status</th>
+              <th scope="col">Personal details</th>
+              @if (session.can('employees:update')) {
+                <th scope="col">Actions</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of listSort.sortedRows(); track row._id) {
+              <tr>
+                <td>{{ row.code }}</td>
+                <td>
+                  <strong>{{ row.name }}</strong>
+                </td>
+                <td>{{ recordName(departments(), row.departmentId) }}</td>
+                <td>{{ recordName(designations(), row.designationId) }}</td>
+                <td>{{ recordName(shifts(), row.shiftId) }}</td>
+                <td><app-status-badge [status]="row.status" /></td>
+                <td>
+                  <details>
+                    <summary>View profile</summary>
+                    <div>Joined {{ row.joinedOn }}</div>
+                    @if (row.email) {
+                      <div>{{ row.email }}</div>
+                    }
+                    @if (row.mobile) {
+                      <div>{{ row.mobile }}</div>
+                    }
+                    @if (row.dateOfBirth) {
+                      <div>Born {{ row.dateOfBirth }}</div>
+                    }
+                    @if (row.address) {
+                      <div>{{ row.address }}</div>
+                    }
+                  </details>
+                </td>
+                @if (session.can('employees:update')) {
+                  <td>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      [attr.aria-label]="'Edit ' + row.name"
+                      (click)="open(row)"
+                      [disabled]="saving()"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>

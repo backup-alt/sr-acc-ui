@@ -1,0 +1,538 @@
+<section class="ds-list-page" aria-label="Leave">
+  <app-page-header title="Leave">
+    @if (tab() === 'requests' && session.can('employees:write')) {
+      <button
+        class="btn primary"
+        type="button"
+        (click)="openRequest()"
+        [disabled]="loading() || saving() || !eligible().length || !types().length"
+      >
+        New leave request
+      </button>
+    }
+    @if (tab() === 'balances' && session.can('employees:update')) {
+      <button
+        class="btn primary"
+        type="button"
+        (click)="openBalance()"
+        [disabled]="loading() || saving() || !employees().length || !paidTypes().length"
+      >
+        Set allocation
+      </button>
+    }
+    @if (tab() === 'types' && session.can('employees:write')) {
+      <button
+        class="btn primary"
+        type="button"
+        (click)="openType()"
+        [disabled]="loading() || saving()"
+      >
+        Add leave type
+      </button>
+    }
+  </app-page-header>
+
+  @if (!loading() && !error()) {
+    @if (tab() === 'requests' && session.can('employees:write') && !types().length) {
+      <div>
+        <button class="btn sm" type="button" (click)="changeTab('types')">
+          Set up leave types
+        </button>
+      </div>
+    } @else if (tab() === 'requests' && session.can('employees:write') && !eligible().length) {
+      <div><a class="btn" routerLink="/employees/directory">Assign employee shifts</a></div>
+    }
+  }
+
+  <nav class="employee-tabs" aria-label="Leave views">
+    <button
+      class="btn"
+      type="button"
+      [class.primary]="tab() === 'requests'"
+      [attr.aria-pressed]="tab() === 'requests'"
+      (click)="changeTab('requests')"
+      [disabled]="saving()"
+    >
+      Requests
+    </button>
+    <button
+      class="btn"
+      type="button"
+      [class.primary]="tab() === 'balances'"
+      [attr.aria-pressed]="tab() === 'balances'"
+      (click)="changeTab('balances')"
+      [disabled]="saving()"
+    >
+      Balances
+    </button>
+    <button
+      class="btn"
+      type="button"
+      [class.primary]="tab() === 'types'"
+      [attr.aria-pressed]="tab() === 'types'"
+      (click)="changeTab('types')"
+      [disabled]="saving()"
+    >
+      Leave types
+    </button>
+  </nav>
+
+  @if (error() && !editor()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  @switch (editor()) {
+    @case ('type') {
+      <form [formGroup]="typeForm" (ngSubmit)="saveType()">
+        <app-employee-editor
+          [title]="editingTypeId() ? 'Edit leave type' : 'Add leave type'"
+          [saving]="saving()"
+          [error]="error()"
+          (dismissed)="closeEditor()"
+        >
+          <p class="editor-help muted">Required fields are marked *.</p>
+          <section class="modal-card-section">
+            <h3 class="editor-section-title">Leave type details</h3>
+
+            <div class="form-grid employee-editor-fields">
+              <label>Code *<input formControlName="code" maxlength="30" required /></label>
+              <label>Name *<input formControlName="name" maxlength="120" required /></label>
+              <label
+                >Payment<select formControlName="paid">
+                  <option [ngValue]="true">Paid</option>
+                  <option [ngValue]="false">Unpaid</option>
+                </select></label
+              >
+            </div>
+          </section>
+
+          <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+            Save leave type
+          </button>
+        </app-employee-editor>
+      </form>
+    }
+    @case ('balance') {
+      <form [formGroup]="balanceForm" (ngSubmit)="saveBalance()">
+        <app-employee-editor
+          [title]="'Set paid leave allocation'"
+          [saving]="saving()"
+          [error]="error()"
+          (dismissed)="closeEditor()"
+        >
+          <p class="editor-help muted">Required fields are marked *.</p>
+          <section class="modal-card-section">
+            <h3 class="editor-section-title">Paid leave balance</h3>
+
+            <div class="form-grid employee-editor-fields">
+              <label
+                >Employee *<select formControlName="employeeId" required>
+                  <option value="">Select employee</option>
+                  @for (employee of employees(); track employee._id) {
+                    <option [value]="employee._id">
+                      {{ employee.code }} · {{ employee.name }}
+                    </option>
+                  }
+                </select></label
+              >
+              <label
+                >Paid leave type *<select formControlName="leaveTypeId" required>
+                  <option value="">Select type</option>
+                  @for (type of paidTypes(); track type._id) {
+                    <option [value]="type._id">{{ type.name }}</option>
+                  }
+                </select></label
+              >
+              <label
+                >Total allocated days *<input
+                  type="number"
+                  formControlName="allocatedDays"
+                  min="0"
+                  max="3660"
+                  step="1"
+                  required
+              /></label>
+            </div>
+          </section>
+
+          <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+            Save allocation
+          </button>
+        </app-employee-editor>
+      </form>
+    }
+    @case ('request') {
+      <form [formGroup]="requestForm" (ngSubmit)="submitRequest()">
+        <app-employee-editor
+          [title]="'New leave request'"
+          [saving]="saving()"
+          [error]="error()"
+          (dismissed)="closeEditor()"
+        >
+          <p class="editor-help muted">Required fields are marked *.</p>
+          <section class="modal-card-section">
+            <h3 class="editor-section-title">Employee and dates</h3>
+
+            <div class="form-grid employee-editor-fields">
+              <label
+                >Employee *<select formControlName="employeeId" required>
+                  <option value="">Select employee</option>
+                  @for (employee of eligible(); track employee._id) {
+                    <option [value]="employee._id">
+                      {{ employee.code }} · {{ employee.name }}
+                    </option>
+                  }
+                </select></label
+              >
+              <label
+                >Leave type *<select formControlName="leaveTypeId" required>
+                  <option value="">Select type</option>
+                  @for (type of types(); track type._id) {
+                    <option [value]="type._id">{{ type.name }}</option>
+                  }
+                </select></label
+              >
+              <label>First day *<input type="date" formControlName="firstDay" required /></label>
+              <label
+                >Last day *<input
+                  type="date"
+                  formControlName="lastDay"
+                  [min]="requestForm.controls.firstDay.value"
+                  required
+              /></label>
+              <label class="editor-full-width"
+                >Reason *<textarea
+                  formControlName="reason"
+                  rows="2"
+                  maxlength="500"
+                  required
+                ></textarea>
+              </label>
+            </div>
+          </section>
+
+          <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+            Submit for approval
+          </button>
+        </app-employee-editor>
+      </form>
+    }
+    @case ('review') {
+      @if (reviewTarget(); as request) {
+        <app-employee-editor
+          [title]="'Review leave for ' + recordName(employees(), request.employeeId)"
+          [saving]="saving()"
+          [error]="error()"
+          (dismissed)="closeEditor()"
+        >
+          <section class="modal-card-section">
+            <h3 class="editor-section-title">Request details</h3>
+            <dl class="employee-review">
+              <div>
+                <dt>Leave type</dt>
+                <dd>
+                  {{ recordName(types(), request.leaveTypeId) }} ·
+                  {{ request.paid ? 'Paid' : 'Unpaid' }}
+                </dd>
+              </div>
+              <div>
+                <dt>Dates</dt>
+                <dd>
+                  {{ request.firstDay | date: 'dd MMM yyyy' : 'UTC' }} to
+                  {{ request.lastDay | date: 'dd MMM yyyy' : 'UTC' }}
+                </dd>
+              </div>
+              <div>
+                <dt>Scheduled workdays</dt>
+                <dd>{{ request.workDates.length }}</dd>
+              </div>
+              <div>
+                <dt>Reason</dt>
+                <dd>{{ request.reason }}</dd>
+              </div>
+            </dl>
+            <label
+              >Review note (optional)<textarea
+                [formControl]="reviewNote"
+                maxlength="500"
+                rows="2"
+              ></textarea>
+            </label>
+          </section>
+          <button
+            editorAction
+            class="btn"
+            type="button"
+            (click)="review('rejected')"
+            [disabled]="saving() || reviewNote.invalid"
+          >
+            Reject request
+          </button>
+          <button
+            editorAction
+            class="btn primary"
+            type="button"
+            (click)="review('approved')"
+            [disabled]="saving() || reviewNote.invalid"
+          >
+            Approve request
+          </button>
+        </app-employee-editor>
+      }
+    }
+  }
+
+  @if (loading()) {
+    <p class="employee-panel muted" role="status">Loading leave records…</p>
+  } @else {
+    @switch (tab()) {
+      @case ('requests') {
+        <section class="ds-table-card" aria-label="Leave requests">
+          <div class="ds-table-toolbar">
+            <div class="ds-table-controls">
+              <app-list-sort #requestSort [rows]="requestList.rows()" [options]="requestSorts" />
+              <app-filter-tabs
+                label="Request status"
+                [options]="requestList.filters()"
+                [selected]="requestList.filter()"
+                (selectedChange)="requestList.filter.set($event)"
+              />
+              <input
+                type="search"
+                class="ds-search"
+                aria-label="Search employee or leave request"
+                placeholder="Search employee or leave request"
+                [ngModel]="requestList.search()"
+                (ngModelChange)="requestList.search.set($event)"
+              />
+            </div>
+          </div>
+          @if (!requestList.rows().length) {
+            <app-empty-state
+              [title]="
+                requestList.narrowed() ? 'No matching leave requests' : 'No leave requests yet'
+              "
+            >
+              @if (requestList.narrowed()) {
+                <button type="button" class="btn" (click)="requestList.reset()">
+                  Clear search and filter
+                </button>
+              }
+            </app-empty-state>
+          } @else {
+            <app-data-table label="Leave requests">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Employee</th>
+                    <th scope="col">Leave type</th>
+                    <th scope="col">Dates requested</th>
+                    <th scope="col">Workdays</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col">Status</th>
+                    @if (session.can('employees:approve')) {
+                      <th scope="col">Actions</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of requestSort.sortedRows(); track row._id) {
+                    <tr>
+                      <td>{{ recordName(employees(), row.employeeId) }}</td>
+                      <td>
+                        {{ recordName(types(), row.leaveTypeId) }}
+                        <span class="muted">{{ row.paid ? '(Paid)' : '(Unpaid)' }}</span>
+                      </td>
+                      <td>{{ row.firstDay }} to {{ row.lastDay }}</td>
+                      <td>{{ row.workDates.length }}</td>
+                      <td>{{ row.reason }}</td>
+                      <td>
+                        <app-status-badge [status]="row.status" />
+                        @if (row.reviewNote) {
+                          <div class="muted">{{ row.reviewNote }}</div>
+                        }
+                      </td>
+                      @if (session.can('employees:approve')) {
+                        <td>
+                          @if (row.status === 'pending') {
+                            <button
+                              class="btn sm"
+                              type="button"
+                              (click)="openReview(row)"
+                              [disabled]="saving()"
+                              [attr.aria-label]="
+                                'Review leave for ' + recordName(employees(), row.employeeId)
+                              "
+                            >
+                              Review
+                            </button>
+                          }
+                        </td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </app-data-table>
+          }
+        </section>
+      }
+      @case ('balances') {
+        <section class="ds-table-card" aria-label="Paid leave balances">
+          <div class="ds-table-toolbar">
+            <div class="ds-table-controls">
+              <app-list-sort #balanceSort [rows]="balanceList.rows()" [options]="balanceSorts" />
+              <app-filter-tabs
+                label="Balance availability"
+                [options]="balanceList.filters()"
+                [selected]="balanceList.filter()"
+                (selectedChange)="balanceList.filter.set($event)"
+              />
+              <input
+                type="search"
+                class="ds-search"
+                aria-label="Search employee or leave type"
+                placeholder="Search employee or leave type"
+                [ngModel]="balanceList.search()"
+                (ngModelChange)="balanceList.search.set($event)"
+              />
+            </div>
+          </div>
+          @if (!balanceList.rows().length) {
+            <app-empty-state
+              [title]="
+                balanceList.narrowed()
+                  ? 'No matching leave balances'
+                  : 'No paid leave balances allocated'
+              "
+            >
+              @if (balanceList.narrowed()) {
+                <button type="button" class="btn" (click)="balanceList.reset()">
+                  Clear search and filter
+                </button>
+              }
+            </app-empty-state>
+          } @else {
+            <app-data-table label="Paid leave balances">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Employee</th>
+                    <th scope="col">Leave type</th>
+                    <th scope="col">Allocated days</th>
+                    <th scope="col">Used days</th>
+                    <th scope="col">Remaining days</th>
+                    @if (session.can('employees:update')) {
+                      <th scope="col">Actions</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (balance of balanceSort.sortedRows(); track balance._id) {
+                    <tr>
+                      <td>{{ recordName(employees(), balance.employeeId) }}</td>
+                      <td>{{ recordName(types(), balance.leaveTypeId) }}</td>
+                      <td>{{ balance.allocatedDays }}</td>
+                      <td>{{ balance.usedDays }}</td>
+                      <td>{{ balance.remainingDays }}</td>
+                      @if (session.can('employees:update')) {
+                        <td>
+                          @if (canEditBalance(balance)) {
+                            <button
+                              class="btn sm"
+                              type="button"
+                              (click)="openBalance(balance)"
+                              [disabled]="saving()"
+                            >
+                              Edit allocation
+                            </button>
+                          }
+                        </td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </app-data-table>
+          }
+        </section>
+      }
+      @case ('types') {
+        <section class="ds-table-card" aria-label="Leave types">
+          <div class="ds-table-toolbar">
+            <div class="ds-table-controls">
+              <app-list-sort #typeSort [rows]="typeList.rows()" [options]="typeSorts" />
+              <app-filter-tabs
+                label="Payment type"
+                [options]="typeList.filters()"
+                [selected]="typeList.filter()"
+                (selectedChange)="typeList.filter.set($event)"
+              />
+              <input
+                type="search"
+                class="ds-search"
+                aria-label="Search leave type name or code"
+                placeholder="Search leave type name or code"
+                [ngModel]="typeList.search()"
+                (ngModelChange)="typeList.search.set($event)"
+              />
+            </div>
+          </div>
+          @if (!typeList.rows().length) {
+            <app-empty-state
+              [title]="
+                typeList.narrowed() ? 'No matching leave types' : 'No leave types configured'
+              "
+            >
+              @if (typeList.narrowed()) {
+                <button type="button" class="btn" (click)="typeList.reset()">
+                  Clear search and filter
+                </button>
+              }
+            </app-empty-state>
+          } @else {
+            <app-data-table label="Leave types">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Code</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Payment</th>
+                    @if (session.can('employees:update')) {
+                      <th scope="col">Actions</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (type of typeSort.sortedRows(); track type._id) {
+                    <tr>
+                      <td>{{ type.code }}</td>
+                      <td>{{ type.name }}</td>
+                      <td>{{ type.paid ? 'Paid' : 'Unpaid' }}</td>
+                      @if (session.can('employees:update')) {
+                        <td>
+                          <button
+                            class="btn sm"
+                            type="button"
+                            (click)="openType(type)"
+                            [disabled]="saving()"
+                            [attr.aria-label]="'Edit ' + type.name"
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </app-data-table>
+          }
+        </section>
+      }
+    }
+  }
+</section>

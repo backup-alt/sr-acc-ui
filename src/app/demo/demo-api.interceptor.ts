@@ -13,6 +13,9 @@ import type {
   WorkOrderRecord,
 } from '../interface/sales';
 import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
+import { handleEmployeesDemoRoute } from './demo-employees.routes';
+import { handleFinishedGoodsDemoRoute } from './demo-finished-goods.routes';
+import { handleManufacturingDemoRoute } from './demo-manufacturing.routes';
 import { handlePaymentsDemoRoute } from './demo-payments.routes';
 import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
 import { handlePublicQrDemoRoute, handleStockBatchDemoRoute } from './demo-stock-batches.routes';
@@ -50,6 +53,19 @@ const DEMO_ACCOUNTS: Array<{
           'purchase:write',
           'purchase:update',
           'purchase:delete',
+          'manufacturing:read',
+          'manufacturing:write',
+          'manufacturing:update',
+          'manufacturing:delete',
+          'finished_goods:read',
+          'finished_goods:write',
+          'finished_goods:update',
+          'finished_goods:approve',
+          'finished_goods:delete',
+          'employees:read',
+          'employees:write',
+          'employees:update',
+          'employees:approve',
           'user:read',
           'role:read',
         ],
@@ -897,6 +913,23 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     actorName: () => readSession()?.name ?? 'Administrator',
   });
   if (purchaseOrStocks) return purchaseOrStocks;
+
+  const helpers = {
+    ok,
+    fail,
+    nextId,
+    nextCode,
+    actorName: () => readSession()?.name ?? 'Administrator',
+  };
+
+  const manufacturingRoutes = handleManufacturingDemoRoute(path, method, req.urlWithParams, body, helpers);
+  if (manufacturingRoutes) return manufacturingRoutes;
+
+  const finishedGoodsRoutes = handleFinishedGoodsDemoRoute(path, method, req.urlWithParams, body, helpers);
+  if (finishedGoodsRoutes) return finishedGoodsRoutes;
+
+  const employeesRoutes = handleEmployeesDemoRoute(path, method, req.urlWithParams, body, helpers);
+  if (employeesRoutes) return employeesRoutes;
 
   return fail(404, `Demo endpoint not implemented: ${method} ${path}`);
 };

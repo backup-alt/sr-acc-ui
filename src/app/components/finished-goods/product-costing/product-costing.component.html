@@ -1,0 +1,678 @@
+<section class="ds-list-page" aria-label="Product costing">
+  <app-page-header
+    title="Product costing"
+    description="Roll up issued materials, wastage/scrap losses, labor & processing, and packaging overhead into effective per-unit finished goods cost."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *finishedGoodsScope="'write'" type="button" class="btn" (click)="openCreate()">
+      + Manual costing
+    </button>
+    <button
+      *finishedGoodsScope="'write'"
+      type="button"
+      class="btn primary"
+      (click)="openAutoCalculate()"
+    >
+      ⚡ Auto-calculate from Production Order
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen() && !autoCalcOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Product costing summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Weighted avg. unit cost"
+      [value]="money(kpis().weightedUnitCost)"
+      note="Across {{ kpis().total }} batch costings"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Total batch cost"
+      [value]="money(kpis().totalBatchValue)"
+      note="Cumulative materials, labor & overhead"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Finalized costings"
+      [value]="kpis().finalizedCount"
+      note="Locked & posted to stock valuation"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="!"
+      label="Drafts awaiting review"
+      [value]="kpis().draftCount"
+      note="Open for labor/overhead verification"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Product costing list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter by costing status"
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search product costings"
+          placeholder="Search costing #, PO #, SKU, batch…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No product costing sheets found"
+        description="Auto-calculate directly from a Manufacturing Production Order or enter a manual batch costing sheet for review."
+      >
+        <button
+          *finishedGoodsScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openAutoCalculate()"
+        >
+          ⚡ Auto-calculate from Production Order
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Product costing records table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Costing #</th>
+              <th scope="col">Product &amp; batch</th>
+              <th scope="col" class="ds-number">Material &amp; wastage</th>
+              <th scope="col" class="ds-number">Labor &amp; packaging</th>
+              <th scope="col" class="ds-number">Net approved qty</th>
+              <th scope="col" class="ds-number">Effective unit cost</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (rec of listSort.sortedRows(); track rec._id) {
+              <tr class="clickable-row" (click)="selected.set(rec)">
+                <td>
+                  <div class="ds-record-number ds-nowrap mono">{{ rec.costingNumber }}</div>
+                  <span class="ds-cell-subtitle">
+                    {{ rec.productionOrderNumber || dateFmt(rec.calculatedAt || rec.createdAt) }}
+                  </span>
+                </td>
+                <td>
+                  <strong>{{ rec.productName }}</strong>
+                  <span class="ds-cell-subtitle mono">
+                    {{ rec.sku }}
+                    @if (rec.batchNumber) {
+                      · Batch {{ rec.batchNumber }}
+                    }
+                  </span>
+                </td>
+                <td class="ds-number">
+                  <div>{{ money(rec.materialCost) }}</div>
+                  <span class="ds-cell-subtitle">Wastage {{ money(rec.wastageCost) }}</span>
+                </td>
+                <td class="ds-number">
+                  <div>{{ money(rec.laborAndProcessingCost) }}</div>
+                  <span class="ds-cell-subtitle">Pkg {{ money(rec.packagingOverhead) }}</span>
+                </td>
+                <td class="ds-number">
+                  <strong>{{ qtyFmt(rec.netApprovedQty) }} {{ rec.unit }}</strong>
+                  <span class="ds-cell-subtitle">Gross {{ qtyFmt(rec.grossProducedQty) }}</span>
+                </td>
+                <td class="ds-number">
+                  <strong class="unit-cost-value">{{ money(rec.unitCost) }}</strong>
+                  <span class="ds-cell-subtitle">Total {{ money(rec.totalBatchCost) }}</span>
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="statusBadgeTone(rec.status)"
+                    [label]="statusLabel(rec.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="rec.costingNumber"
+                    [menuId]="'fg-costing-actions-' + $index"
+                    (view)="selected.set(rec)"
+                  >
+                    @if (rec.status === 'draft') {
+                      <button
+                        *finishedGoodsScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(rec)"
+                      >
+                        Review &amp; edit
+                      </button>
+                      <button
+                        *finishedGoodsScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); finalizeTarget.set(rec)"
+                      >
+                        Finalize costing
+                      </button>
+                      <button
+                        *finishedGoodsScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); deleteTarget.set(rec)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Auto-Calculate from Production Order Modal -->
+@if (autoCalcOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && autoCalcOpen.set(false)">
+    <div
+      class="sales-modal sm"
+      appRecordEditor
+      aria-label="Auto-calculate product costing from production order"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge create">Auto-Costing Engine</span>
+          <h2 class="modal-heading">Calculate from Production Order</h2>
+        </div>
+        <button
+          type="button"
+          class="btn sm"
+          [disabled]="saving()"
+          (click)="autoCalcOpen.set(false)"
+        >
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="calc-info-banner">
+          Aggregates issued raw materials, recorded wastage/scrap, production receipt output, QC
+          approved vs rejected quantities, and linked packaging overhead automatically.
+        </div>
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            @if (productionOrderOptions().length > 0) {
+              <label class="full-span">
+                Select Production Order *
+                <app-select
+                  [options]="productionOrderOptions()"
+                  [value]="calcOrderId()"
+                  (valueChange)="calcOrderId.set($event)"
+                  searchPlaceholder="Search PO #, SKU…"
+                  ariaLabel="Production Order"
+                />
+              </label>
+            } @else {
+              <label class="full-span">
+                Production Order ID *
+                <input
+                  type="text"
+                  class="mono"
+                  [ngModel]="calcManualOrderId()"
+                  (ngModelChange)="calcManualOrderId.set($event)"
+                  placeholder="24-character Production Order ObjectId"
+                />
+              </label>
+            }
+            <label>
+              Labor &amp; Processing Cost (INR)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="calcLaborCost()"
+                (ngModelChange)="calcLaborCost.set(+$event)"
+              />
+            </label>
+            <label>
+              Additional Packaging Overhead (INR)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="calcPackagingOverhead()"
+                (ngModelChange)="calcPackagingOverhead.set(+$event)"
+                placeholder="0 = auto from packaging records"
+              />
+            </label>
+            <label class="full-span">
+              Costing Notes
+              <textarea
+                rows="2"
+                [ngModel]="calcNotes()"
+                (ngModelChange)="calcNotes.set($event)"
+                placeholder="Utilities, shift labor rate, or overhead allocation basis"
+              ></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="autoCalcOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving()"
+          (click)="runAutoCalculate()"
+        >
+          {{ saving() ? 'Calculating…' : 'Calculate Batch Cost' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Manual Create / Review & Edit Costing Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Product costing editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{
+              editingRecord()
+                ? 'Reviewing ' + editingRecord()!.costingNumber
+                : 'Manual Costing Sheet'
+            }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Review & Adjust Product Costing' : 'Create Product Costing Sheet' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="section-caption">Product &amp; Batch Yield</div>
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label class="full-span">
+                Product from Catalogue (optional)
+                <app-select
+                  [options]="catalogueOptions()"
+                  [value]="formProductId()"
+                  (valueChange)="onCatalogueProductChange($event)"
+                  searchPlaceholder="Search SKU…"
+                  ariaLabel="Product Catalogue"
+                />
+              </label>
+            }
+            <label>
+              SKU *
+              <input
+                type="text"
+                class="mono"
+                [disabled]="!!editingId()"
+                [ngModel]="formSku()"
+                (ngModelChange)="formSku.set($event.toUpperCase())"
+              />
+            </label>
+            <label>
+              Product Name *
+              <input
+                type="text"
+                [disabled]="!!editingId()"
+                [ngModel]="formProductName()"
+                (ngModelChange)="formProductName.set($event)"
+              />
+            </label>
+            <label>
+              Batch Number
+              <input
+                type="text"
+                class="mono"
+                [disabled]="!!editingId()"
+                [ngModel]="formBatchNumber()"
+                (ngModelChange)="formBatchNumber.set($event.toUpperCase())"
+              />
+            </label>
+            <label>
+              Unit
+              <app-select
+                [options]="unitOptions"
+                [disabled]="!!editingId()"
+                [value]="formUnit()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Unit"
+              />
+            </label>
+            <label>
+              Gross Produced Qty *
+              <input
+                type="number"
+                min="0.001"
+                step="0.01"
+                [ngModel]="formGrossProducedQty()"
+                (ngModelChange)="formGrossProducedQty.set(+$event); syncNetApprovedQty()"
+              />
+            </label>
+            <label>
+              Wastage / Scrap Qty
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formWastageScrapQty()"
+                (ngModelChange)="formWastageScrapQty.set(+$event); syncNetApprovedQty()"
+              />
+            </label>
+            <label>
+              QC Rejected Qty
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formQcRejectedQty()"
+                (ngModelChange)="formQcRejectedQty.set(+$event); syncNetApprovedQty()"
+              />
+            </label>
+            <label>
+              Net Approved Qty *
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formNetApprovedQty()"
+                (ngModelChange)="formNetApprovedQty.set(+$event)"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="section-caption">Cost Components (INR)</div>
+          <div class="form-grid">
+            <label>
+              Material Cost *
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formMaterialCost()"
+                (ngModelChange)="formMaterialCost.set(+$event)"
+              />
+            </label>
+            <label>
+              Wastage Cost
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formWastageCost()"
+                (ngModelChange)="formWastageCost.set(+$event)"
+              />
+            </label>
+            <label>
+              Labor &amp; Processing Cost
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formLaborCost()"
+                (ngModelChange)="formLaborCost.set(+$event)"
+              />
+            </label>
+            <label>
+              Packaging Overhead
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formPackagingOverhead()"
+                (ngModelChange)="formPackagingOverhead.set(+$event)"
+              />
+            </label>
+          </div>
+
+          <div class="cost-preview-bar">
+            <div>
+              <small>Total Batch Cost</small>
+              <strong class="tnum">{{ money(previewTotalBatchCost()) }}</strong>
+            </div>
+            <div>
+              <small>Net Approved Qty</small>
+              <strong class="tnum">{{ qtyFmt(formNetApprovedQty()) }} {{ formUnit() }}</strong>
+            </div>
+            <div>
+              <small>Effective Unit Cost</small>
+              <strong class="tnum unit-cost-value">
+                {{ money(previewEffectiveUnitCost()) }} / {{ formUnit() }}
+              </strong>
+            </div>
+          </div>
+
+          <label class="stacked-field">
+            Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveCosting()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save Draft Costing' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Costing Detail Drawer -->
+@if (selected(); as rec) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Product costing details"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Batch Costing</span>
+            <h2 class="mono">{{ rec.costingNumber }}</h2>
+            <app-status-badge
+              [status]="statusBadgeTone(rec.status)"
+              [label]="statusLabel(rec.status)"
+            />
+          </div>
+          <p class="muted">
+            {{ rec.sku }} — {{ rec.productName }}
+            @if (rec.batchNumber) {
+              · Batch {{ rec.batchNumber }}
+            }
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="drawer-section-title">Cost Breakdown</div>
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Material Cost</small>
+              <strong class="tnum">{{ money(rec.materialCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Wastage Cost</small>
+              <strong class="tnum">{{ money(rec.wastageCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Labor &amp; Processing</small>
+              <strong class="tnum">{{ money(rec.laborAndProcessingCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Packaging Overhead</small>
+              <strong class="tnum">{{ money(rec.packagingOverhead) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Total Batch Cost</small>
+              <strong class="tnum">{{ money(rec.totalBatchCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Effective Unit Cost</small>
+              <strong class="tnum unit-cost-value">
+                {{ money(rec.unitCost) }} / {{ rec.unit }}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Yield &amp; Traceability</div>
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Gross Produced</small>
+              <span class="tnum">{{ qtyFmt(rec.grossProducedQty) }} {{ rec.unit }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Wastage / Scrap</small>
+              <span class="tnum">{{ qtyFmt(rec.wastageScrapQty) }} {{ rec.unit }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>QC Rejected</small>
+              <span class="tnum">{{ qtyFmt(rec.qcRejectedQty) }} {{ rec.unit }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Net Approved Qty</small>
+              <strong class="tnum">{{ qtyFmt(rec.netApprovedQty) }} {{ rec.unit }}</strong>
+            </div>
+            @if (rec.productionOrderNumber) {
+              <div class="detail-meta-item">
+                <small>Production Order</small>
+                <span class="mono">{{ rec.productionOrderNumber }}</span>
+              </div>
+            }
+            <div class="detail-meta-item">
+              <small>Calculated At</small>
+              <span class="tnum">{{ dateTimeFmt(rec.calculatedAt || rec.createdAt) }}</span>
+            </div>
+          </div>
+        </div>
+
+        @if (rec.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p class="muted">{{ rec.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (rec.status === 'draft') {
+          <button *finishedGoodsScope="'update'" type="button" class="btn" (click)="openEdit(rec)">
+            Review &amp; edit
+          </button>
+          <button
+            *finishedGoodsScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="finalizeTarget.set(rec)"
+          >
+            Finalize costing
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!finalizeTarget()"
+  tone="primary"
+  badgeLabel="Finalize Costing"
+  [title]="'Finalize ' + (finalizeTarget()?.costingNumber || '')"
+  [message]="
+    'Finalize ' +
+    (finalizeTarget()?.costingNumber || '') +
+    ' at ' +
+    money(finalizeTarget()?.unitCost) +
+    ' / ' +
+    (finalizeTarget()?.unit || 'unit') +
+    '? Finalized costing records lock valuation and update finished goods unit cost.'
+  "
+  confirmLabel="Finalize Costing"
+  [busy]="saving()"
+  (confirmed)="confirmFinalize()"
+  (cancelled)="finalizeTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Costing ' + (deleteTarget()?.costingNumber || '')"
+  [message]="
+    'Delete draft costing sheet ' +
+    (deleteTarget()?.costingNumber || '') +
+    '? Finalized costings cannot be deleted.'
+  "
+  confirmLabel="Delete Costing"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

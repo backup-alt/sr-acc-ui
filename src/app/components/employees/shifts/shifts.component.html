@@ -1,0 +1,152 @@
+<section class="ds-list-page" aria-label="Shifts">
+  <app-page-header title="Shifts">
+    @if (session.can('employees:write')) {
+      <button class="btn primary" type="button" (click)="open()" [disabled]="loading() || saving()">
+        Add shift
+      </button>
+    }
+  </app-page-header>
+
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  @if (editing(); as record) {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <app-employee-editor
+        [title]="record === 'new' ? 'Add shift' : 'Edit shift'"
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="closeEditor()"
+      >
+        <p class="editor-help muted">Required fields are marked *.</p>
+        <section class="modal-card-section">
+          <h3 class="editor-section-title">Shift schedule</h3>
+
+          <div class="form-grid employee-editor-fields">
+            <label
+              >Shift code *<input type="text" formControlName="code" maxlength="30" required
+            /></label>
+            <label
+              >Shift name *<input type="text" formControlName="name" maxlength="120" required
+            /></label>
+            <label>Start time *<input type="time" formControlName="startTime" required /></label>
+            <label>End time *<input type="time" formControlName="endTime" required /></label>
+            <label
+              >Grace period (minutes) *<input
+                type="number"
+                formControlName="graceMinutes"
+                min="0"
+                max="180"
+                step="1"
+                required
+            /></label>
+            <fieldset>
+              <legend>Scheduled workdays *</legend>
+              @if (form.controls.workdays.invalid && form.controls.workdays.touched) {
+                <p class="notice error">Select at least one scheduled workday.</p>
+              }
+              <div class="weekday-options">
+                @for (day of workdays; track day; let index = $index) {
+                  <label>
+                    <input
+                      type="checkbox"
+                      [checked]="form.controls.workdays.value.includes(index)"
+                      (change)="setWorkday(index, $any($event.target).checked)"
+                    />
+                    {{ day }}
+                  </label>
+                }
+              </div>
+            </fieldset>
+          </div>
+        </section>
+
+        <button editorAction type="submit" class="btn primary" [disabled]="saving()">
+          {{ saving() ? 'Saving…' : 'Save shift' }}
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+
+  <section class="ds-table-card" aria-label="Shifts list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="list.rows()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Workweek"
+          [options]="list.filters()"
+          [selected]="list.filter()"
+          (selectedChange)="list.filter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search shifts"
+          placeholder="Search shift name or code"
+          [ngModel]="list.search()"
+          (ngModelChange)="list.search.set($event)"
+        />
+      </div>
+    </div>
+    @if (loading()) {
+      <p class="employee-panel muted" role="status">Loading shifts…</p>
+    } @else if (!list.rows().length) {
+      @if (list.narrowed()) {
+        <app-empty-state title="No matching shifts">
+          <button class="btn" type="button" (click)="list.reset()">Clear search and filter</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state title="No shifts yet" />
+      }
+    } @else {
+      <app-data-table label="Shifts">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Code</th>
+              <th scope="col">Shift</th>
+              <th scope="col">Start</th>
+              <th scope="col">End</th>
+              <th scope="col">Grace (minutes)</th>
+              <th scope="col">Scheduled workdays</th>
+              @if (session.can('employees:update')) {
+                <th scope="col">Actions</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of listSort.sortedRows(); track row._id) {
+              <tr>
+                <td>{{ row.code }}</td>
+                <td>
+                  <strong>{{ row.name }}</strong>
+                </td>
+                <td>{{ row.startTime }}</td>
+                <td>{{ row.endTime }}</td>
+                <td>{{ row.graceMinutes }}</td>
+                <td>{{ workweekLabel(row.workdays) }}</td>
+                @if (session.can('employees:update')) {
+                  <td>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      [attr.aria-label]="'Edit ' + row.name"
+                      (click)="open(row)"
+                      [disabled]="saving()"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>

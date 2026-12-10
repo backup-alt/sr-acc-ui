@@ -9,7 +9,10 @@ import { SessionService } from '../../services/session.service';
 
 // Only these internal workspace paths can be resumed after sign-in.
 export function postLoginDestination(next: string | null): string {
-  return next && /^\/((sales|others|purchase|payments)(\/[a-z-]+)*|qr\/[A-Za-z0-9_-]+)\/?(?=[?#]|$)/.test(next)
+  return next &&
+    /^\/((sales|others|purchase|payments|employees|manufacturing|finished-goods)(\/[a-z-]+)*|qr\/[A-Za-z0-9_-]+)\/?(?=[?#]|$)/.test(
+      next,
+    )
     ? next
     : '/sales/quotations';
 }
@@ -45,7 +48,8 @@ export class LoginComponent {
       .subscribe({
         next: () => {
           const next = this.route.snapshot.queryParamMap.get('next');
-          void this.router.navigateByUrl(postLoginDestination(next ?? (!this.session.can('sales:read') && this.session.can('purchase:read') ? '/purchase/orders' : null)));
+          const destination = next ? postLoginDestination(next) : this.session.workspaceHome();
+          void this.router.navigateByUrl(destination);
         },
         error: (error: unknown) =>
           this.error.set(

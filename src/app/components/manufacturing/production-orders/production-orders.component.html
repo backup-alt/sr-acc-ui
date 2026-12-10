@@ -1,0 +1,609 @@
+<section class="ds-list-page" aria-label="Production orders">
+  <app-page-header
+    title="Production orders"
+    description="Schedule batch runs against active BOM recipes, track reactor kettle assignments, and monitor output progress."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *manufacturingScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New production order
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Production orders summary">
+    <app-stat-card
+      tone="warning"
+      icon="◷"
+      label="Planned batches"
+      [value]="kpis().planned"
+      note="Scheduled & awaiting start"
+    />
+    <app-stat-card
+      tone="primary"
+      icon="⚙"
+      label="In progress"
+      [value]="kpis().active"
+      note="Active on shop floor"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Completed"
+      [value]="kpis().completed"
+      note="Out of {{ kpis().total }} orders"
+    />
+    <app-stat-card
+      tone="default"
+      icon="₹"
+      label="Issued material cost"
+      [value]="money(kpis().totalIssuedCost)"
+      note="Allocated across active orders"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Production orders list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search production orders"
+          placeholder="Search order #, BOM, product, kettle…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No production orders found"
+        description="Create a production order from an active Bill of Materials to start scheduling and issuing materials."
+      >
+        <button
+          *manufacturingScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + New production order
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Production orders table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Order #</th>
+              <th scope="col">Product &amp; BOM</th>
+              <th scope="col">Kettle / Line</th>
+              <th scope="col">Schedule</th>
+              <th scope="col" class="ds-number">Output Progress</th>
+              <th scope="col" class="ds-number">Issued Cost</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (order of listSort.sortedRows(); track order._id) {
+              <tr class="clickable-row" (click)="selected.set(order)">
+                <td class="ds-record-number ds-nowrap">{{ order.orderNumber }}</td>
+                <td>
+                  <strong>{{ order.productName }}</strong>
+                  <div class="muted mono">
+                    {{ order.productSku }} · {{ order.bomCode }} v{{ order.bomVersion }}
+                  </div>
+                </td>
+                <td>
+                  {{ order.kettleOrLine || '—' }}
+                  @if (order.supervisorName) {
+                    <div class="muted">{{ order.supervisorName }}</div>
+                  }
+                </td>
+                <td class="ds-nowrap">
+                  {{ order.scheduledStartDate ? dateFmt(order.scheduledStartDate) : '—' }}
+                  @if (order.scheduledEndDate) {
+                    <div class="muted">to {{ dateFmt(order.scheduledEndDate) }}</div>
+                  }
+                </td>
+                <td class="ds-number ds-nowrap">
+                  <strong
+                    >{{ qtyFmt(order.completedQty) }} / {{ qtyFmt(order.targetQty) }}
+                    {{ order.unit }}</strong
+                  >
+                  <div class="muted">{{ progressPct(order) }}% complete</div>
+                </td>
+                <td class="ds-number">
+                  <strong>{{ money(order.issuedMaterialCost) }}</strong>
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="toneOf(order.status)"
+                    [label]="statusLabel(order.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="order.orderNumber"
+                    [menuId]="'prod-order-actions-' + $index"
+                    (view)="selected.set(order)"
+                  >
+                    @if (canEdit(order)) {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(order)"
+                      >
+                        Edit Order
+                      </button>
+                    }
+                    @if (order.status === 'planned') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); requestStatusChange(order, 'in_progress')"
+                      >
+                        Start Production
+                      </button>
+                    }
+                    @if (order.status === 'in_progress') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); requestStatusChange(order, 'completed')"
+                      >
+                        Mark Completed
+                      </button>
+                    }
+                    @if (order.status === 'planned' || order.status === 'in_progress') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); requestStatusChange(order, 'cancelled')"
+                      >
+                        Cancel Order
+                      </button>
+                    }
+                    @if (order.status !== 'completed') {
+                      <button
+                        *manufacturingScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); deleteTarget.set(order)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit Production Order Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      aria-label="Production order editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'Batch Scheduling' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Production Order' : 'New Production Order' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        @if (!editingId() && activeBoms().length === 0) {
+          <p class="notice error" role="alert">
+            No active BOM recipes are available. Activate a Bill of Materials first before
+            scheduling a Production Order.
+          </p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="span-2">
+              Active Bill of Materials *
+              <app-select
+                placeholder="Select active BOM…"
+                searchPlaceholder="Search BOM or SKU…"
+                [options]="bomOptions()"
+                [value]="formBomId()"
+                [disabled]="!!editingId() && editingStatus() !== 'planned'"
+                (valueChange)="onBomChange($event)"
+                ariaLabel="Active Bill of Materials"
+              />
+            </label>
+            <label>
+              Target Batch Qty *
+              <input
+                type="number"
+                min="0.001"
+                step="any"
+                [ngModel]="formTargetQty()"
+                (ngModelChange)="formTargetQty.set(+$event)"
+              />
+            </label>
+            <label>
+              Output Unit
+              <app-select
+                [options]="unitOptions"
+                [value]="formUnit()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Output unit"
+              />
+            </label>
+            <label>
+              Scheduled Start Date
+              <input
+                type="date"
+                [ngModel]="formStartDate()"
+                (ngModelChange)="formStartDate.set($event)"
+              />
+            </label>
+            <label>
+              Scheduled End Date
+              <input
+                type="date"
+                [ngModel]="formEndDate()"
+                (ngModelChange)="formEndDate.set($event)"
+              />
+            </label>
+            <label>
+              Reactor Kettle / Production Line
+              <input
+                type="text"
+                [ngModel]="formKettle()"
+                (ngModelChange)="formKettle.set($event)"
+                placeholder="e.g. Reactor Kettle K-1"
+              />
+            </label>
+            <label>
+              Shift Supervisor
+              <input
+                type="text"
+                [ngModel]="formSupervisor()"
+                (ngModelChange)="formSupervisor.set($event)"
+                placeholder="Supervisor name"
+              />
+            </label>
+          </div>
+        </div>
+
+        @if (selectedFormBom(); as bom) {
+          <div class="modal-card-section">
+            <div class="mfg-bom-preview-head">
+              <strong>Scaled Recipe Preview — {{ bom.bomCode }} v{{ bom.version }}</strong>
+              <span class="muted">
+                Std batch: {{ qtyFmt(bom.outputQty) }} {{ bom.outputUnit }} → Target:
+                {{ qtyFmt(formTargetQty()) }} {{ formUnit() }}
+              </span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th class="num">Std Qty</th>
+                    <th class="num">Required Qty</th>
+                    <th class="num">Est. Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (comp of bom.components; track $index) {
+                    @let reqQty = scaledQty(comp.qtyPerBatch, bom, formTargetQty() || 0);
+                    <tr>
+                      <td>
+                        <strong>{{ comp.materialName }}</strong>
+                        <span class="muted mono"> ({{ comp.materialCode }})</span>
+                      </td>
+                      <td class="num tnum">{{ qtyFmt(comp.qtyPerBatch) }} {{ comp.unit }}</td>
+                      <td class="num tnum">
+                        <strong>{{ qtyFmt(reqQty) }} {{ comp.unit }}</strong>
+                      </td>
+                      <td class="num tnum">{{ money(reqQty * comp.unitCost) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+
+        <div class="modal-card-section">
+          <label>
+            Batch &amp; Scheduling Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Special operating instructions or customer batch reference…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving() || (!editingId() && activeBoms().length === 0)"
+          (click)="saveOrder()"
+        >
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Production Order' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as order) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      aria-label="Production order details"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Production Order</span>
+            <h2 class="mono">{{ order.orderNumber }}</h2>
+            <app-status-badge [status]="toneOf(order.status)" [label]="statusLabel(order.status)" />
+          </div>
+          <p class="muted">
+            {{ order.productName }} ({{ order.productSku }}) · Linked BOM {{ order.bomCode }} v{{
+              order.bomVersion
+            }}
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="mfg-progress-header">
+            <span>Batch Completion Progress</span>
+            <strong class="tnum">
+              {{ qtyFmt(order.completedQty) }} / {{ qtyFmt(order.targetQty) }} {{ order.unit }} ({{
+                progressPct(order)
+              }}%)
+            </strong>
+          </div>
+          <div
+            class="mfg-progress-track"
+            role="progressbar"
+            [attr.aria-valuenow]="progressPct(order)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+          >
+            <div class="mfg-progress-fill" [style.width.%]="progressPct(order)"></div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Kettle / Line</small>
+              <strong>{{ order.kettleOrLine || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Supervisor</small>
+              <strong>{{ order.supervisorName || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Scheduled Window</small>
+              <strong class="tnum">
+                {{ order.scheduledStartDate ? dateFmt(order.scheduledStartDate) : '—' }} →
+                {{ order.scheduledEndDate ? dateFmt(order.scheduledEndDate) : '—' }}
+              </strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Actual Start / End</small>
+              <strong class="tnum">
+                {{ order.actualStartDate ? dateFmt(order.actualStartDate) : '—' }} →
+                {{ order.actualEndDate ? dateFmt(order.actualEndDate) : '—' }}
+              </strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Issued Material Cost</small>
+              <strong class="tnum">{{ money(order.issuedMaterialCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Recorded Scrap Qty</small>
+              <strong class="tnum">{{ qtyFmt(order.scrapQty) }} {{ order.unit }}</strong>
+            </div>
+          </div>
+        </div>
+
+        @if (selectedOrderBom(); as bom) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">
+              Linked BOM Requirements ({{ bom.bomCode }} v{{ bom.version }})
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th class="num">Required Qty</th>
+                    <th class="num">Tol %</th>
+                    <th class="num">Est. Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (comp of bom.components; track $index) {
+                    @let reqQty = scaledQty(comp.qtyPerBatch, bom, order.targetQty);
+                    <tr>
+                      <td>
+                        <strong>{{ comp.materialName }}</strong>
+                        <div class="muted mono">{{ comp.materialCode }}</div>
+                      </td>
+                      <td class="num tnum">
+                        <strong>{{ qtyFmt(reqQty) }} {{ comp.unit }}</strong>
+                      </td>
+                      <td class="num tnum">±{{ comp.tolerancePct }}%</td>
+                      <td class="num tnum">{{ money(reqQty * comp.unitCost) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Shop-Floor Workflows</div>
+          <div class="action-row">
+            <button
+              type="button"
+              class="btn sm"
+              (click)="navigateToChild('material-issues', order._id)"
+            >
+              Material Issues →
+            </button>
+            <button
+              type="button"
+              class="btn sm"
+              (click)="navigateToChild('work-in-progress', order._id)"
+            >
+              Work in Progress →
+            </button>
+            <button
+              type="button"
+              class="btn sm"
+              (click)="navigateToChild('production-receipts', order._id)"
+            >
+              Production Receipts →
+            </button>
+            <button
+              type="button"
+              class="btn sm"
+              (click)="navigateToChild('wastage-scrap', order._id)"
+            >
+              Wastage &amp; Scrap →
+            </button>
+          </div>
+        </div>
+
+        @if (order.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p>{{ order.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (order.status !== 'completed') {
+          <button
+            *manufacturingScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="deleteTarget.set(order)"
+          >
+            Delete
+          </button>
+        }
+        @if (canEdit(order)) {
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn"
+            (click)="openEdit(order)"
+          >
+            Edit
+          </button>
+        }
+        @if (order.status === 'planned') {
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="requestStatusChange(order, 'in_progress')"
+          >
+            Start Production
+          </button>
+        }
+        @if (order.status === 'in_progress') {
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn success"
+            (click)="requestStatusChange(order, 'completed')"
+          >
+            Mark Completed
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Production Order ' + (deleteTarget()?.orderNumber || '')"
+  [message]="'Remove production order ' + (deleteTarget()?.orderNumber || '') + '?'"
+  confirmLabel="Delete Order"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingStatus()"
+  [tone]="pendingStatus()?.tone || 'primary'"
+  badgeLabel="Order Progression"
+  [title]="pendingStatus()?.title || ''"
+  [message]="pendingStatus()?.message || ''"
+  [confirmLabel]="pendingStatus()?.confirmLabel || 'Confirm'"
+  [busy]="saving()"
+  (confirmed)="confirmStatusChange()"
+  (cancelled)="pendingStatus.set(null)"
+/>

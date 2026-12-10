@@ -27,6 +27,15 @@ export class SessionService {
     this.account.set(null);
   }
 
+  workspaceHome() {
+    if (this.can('sales:read')) return '/sales/quotations';
+    if (this.can('purchase:read')) return '/purchase/orders';
+    if (this.can('manufacturing:read')) return '/manufacturing/production-orders';
+    if (this.can('finished_goods:read')) return '/finished-goods/product-catalogue';
+    if (this.can('employees:read')) return '/employees/directory';
+    return '/sales/quotations';
+  }
+
   can(scope: string) {
     return this.user()?.role.scopes.includes(scope) ?? false;
   }

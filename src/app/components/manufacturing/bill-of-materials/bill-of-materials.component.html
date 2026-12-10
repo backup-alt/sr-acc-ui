@@ -1,0 +1,586 @@
+<section class="ds-list-page" aria-label="Bill of materials">
+  <app-page-header
+    title="Bill of materials"
+    description="Manage resin and chemical formulation recipes, component tolerances, version revisions, and standard batch material costs."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *manufacturingScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New BOM recipe
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="BOM summary">
+    <app-stat-card
+      tone="primary"
+      icon="⚗"
+      label="Active recipes"
+      [value]="kpis().activeCount"
+      note="Available for production orders"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="✎"
+      label="Draft formulations"
+      [value]="kpis().draftCount"
+      note="Pending review or approval"
+    />
+    <app-stat-card
+      tone="success"
+      icon="₹"
+      label="Avg active batch cost"
+      [value]="money(kpis().avgCost)"
+      note="Standard material cost per recipe"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Total recipes"
+      [value]="kpis().total"
+      note="{{ kpis().totalIngredients }} active component lines"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Bill of materials list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search bills of materials"
+          placeholder="Search BOM code, SKU, product…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No bill of materials recipes found"
+        description="Define a chemical formulation with raw material quantities, tolerances, and batch output size."
+      >
+        <button
+          *manufacturingScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + New BOM recipe
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Bill of materials table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">BOM Code</th>
+              <th scope="col">Finished Product</th>
+              <th scope="col">Category</th>
+              <th scope="col" class="ds-number">Batch Output</th>
+              <th scope="col" class="ds-number">Ingredients</th>
+              <th scope="col" class="ds-number">Std Material Cost</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (bom of listSort.sortedRows(); track bom._id) {
+              <tr class="clickable-row" (click)="selected.set(bom)">
+                <td class="ds-record-number ds-nowrap">
+                  {{ bom.bomCode }}
+                  <span class="muted">v{{ bom.version }}</span>
+                </td>
+                <td>
+                  <strong>{{ bom.productName }}</strong>
+                  <div class="muted mono">{{ bom.productSku }}</div>
+                </td>
+                <td>{{ bom.productCategory || '—' }}</td>
+                <td class="ds-number ds-nowrap">
+                  {{ qtyFmt(bom.outputQty) }} {{ bom.outputUnit }}
+                </td>
+                <td class="ds-number">{{ bom.components.length }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(bom.standardMaterialCost) }}</strong>
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="toneOf(bom.status)"
+                    [label]="statusLabel(bom.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="bom.bomCode + ' v' + bom.version"
+                    [menuId]="'bom-actions-' + $index"
+                    (view)="selected.set(bom)"
+                  >
+                    <button
+                      *manufacturingScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(bom)"
+                    >
+                      Edit Recipe
+                    </button>
+                    @if (bom.status !== 'active') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); requestStatusChange(bom, 'active')"
+                      >
+                        Activate BOM
+                      </button>
+                    }
+                    @if (bom.status === 'active') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); requestStatusChange(bom, 'draft')"
+                      >
+                        Move to Draft
+                      </button>
+                    }
+                    @if (bom.status !== 'archived') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); requestStatusChange(bom, 'archived')"
+                      >
+                        Archive BOM
+                      </button>
+                    }
+                    <button
+                      *manufacturingScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); deleteTarget.set(bom)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit BOM Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      aria-label="Bill of materials editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingCode() : 'Formulation Recipe' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Bill of Materials' : 'New Bill of Materials' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              BOM Code (leave blank to auto-generate)
+              <input
+                type="text"
+                [ngModel]="formBomCode()"
+                (ngModelChange)="formBomCode.set($event)"
+                placeholder="e.g. BOM-0001"
+                [disabled]="!!editingId()"
+              />
+            </label>
+            <label>
+              Version *
+              <input
+                type="number"
+                min="1"
+                step="1"
+                [ngModel]="formVersion()"
+                (ngModelChange)="formVersion.set(+$event)"
+              />
+            </label>
+            <label>
+              Product SKU *
+              <input
+                type="text"
+                [ngModel]="formProductSku()"
+                (ngModelChange)="formProductSku.set($event)"
+                placeholder="e.g. FG-EPOXY-101"
+              />
+            </label>
+            <label>
+              Product Name *
+              <input
+                type="text"
+                [ngModel]="formProductName()"
+                (ngModelChange)="formProductName.set($event)"
+                placeholder="e.g. Liquid Epoxy Resin SR-101"
+              />
+            </label>
+            <label>
+              Product Category
+              <input
+                type="text"
+                [ngModel]="formProductCategory()"
+                (ngModelChange)="formProductCategory.set($event)"
+                placeholder="e.g. Epoxy Resin"
+              />
+            </label>
+            <label>
+              Status
+              <app-select
+                [options]="bomStatusOptions"
+                [value]="formStatus()"
+                (valueChange)="formStatus.set($any($event))"
+                ariaLabel="BOM status"
+              />
+            </label>
+            <label>
+              Standard Batch Output Qty *
+              <input
+                type="number"
+                min="0.001"
+                step="any"
+                [ngModel]="formOutputQty()"
+                (ngModelChange)="formOutputQty.set(+$event)"
+              />
+            </label>
+            <label>
+              Output Unit *
+              <app-select
+                [options]="unitOptions"
+                [value]="formOutputUnit()"
+                (valueChange)="formOutputUnit.set($event)"
+                ariaLabel="Output unit"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="mfg-section-head">
+            <div>
+              <h3>Component Ingredients *</h3>
+              <p class="muted">Quantities are specified per standard batch output above.</p>
+            </div>
+            <button type="button" class="btn sm" (click)="addComponentLine()">
+              + Add Ingredient
+            </button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="mfg-lines-table">
+              <thead>
+                <tr>
+                  <th>Material Code *</th>
+                  <th>Material Name *</th>
+                  <th class="num">Qty / Batch *</th>
+                  <th>Unit</th>
+                  <th class="num">Unit Cost (₹)</th>
+                  <th class="num">Tol %</th>
+                  <th class="num">Line Cost</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of formComponents(); track $index) {
+                  <tr>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Material code"
+                        placeholder="RM-BPA-01"
+                        [ngModel]="line.materialCode"
+                        (ngModelChange)="updateLineField($index, 'materialCode', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Material name"
+                        placeholder="Bisphenol-A"
+                        [ngModel]="line.materialName"
+                        (ngModelChange)="updateLineField($index, 'materialName', $event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="any"
+                        aria-label="Quantity per batch"
+                        [ngModel]="line.qtyPerBatch"
+                        (ngModelChange)="updateLineField($index, 'qtyPerBatch', +$event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Unit"
+                        placeholder="kg"
+                        [ngModel]="line.unit"
+                        (ngModelChange)="updateLineField($index, 'unit', $event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        aria-label="Unit cost"
+                        [ngModel]="line.unitCost"
+                        (ngModelChange)="updateLineField($index, 'unitCost', +$event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        aria-label="Tolerance percent"
+                        [ngModel]="line.tolerancePct"
+                        (ngModelChange)="updateLineField($index, 'tolerancePct', +$event)"
+                      />
+                    </td>
+                    <td class="num tnum ds-nowrap">
+                      {{ money((line.qtyPerBatch || 0) * (line.unitCost || 0)) }}
+                    </td>
+                    <td class="num">
+                      <button
+                        type="button"
+                        class="btn sm danger-ghost"
+                        [disabled]="formComponents().length <= 1"
+                        aria-label="Remove ingredient line"
+                        (click)="removeComponentLine($index)"
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <label>
+            Formulation &amp; Process Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Reaction temperature profile, catalyst sequence, safety notes…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <div class="ds-editor-total">
+          <span>Std material cost</span>
+          <strong>{{ money(liveStandardCost()) }}</strong>
+        </div>
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveBom()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Save BOM Recipe' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as bom) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      aria-label="Bill of materials details"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">BOM Recipe</span>
+            <h2 class="mono">{{ bom.bomCode }} v{{ bom.version }}</h2>
+            <app-status-badge [status]="toneOf(bom.status)" [label]="statusLabel(bom.status)" />
+          </div>
+          <p class="muted">{{ bom.productName }} · {{ bom.productSku }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Batch Output</small>
+              <strong class="tnum">{{ qtyFmt(bom.outputQty) }} {{ bom.outputUnit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Category</small>
+              <strong>{{ bom.productCategory || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Std Material Cost</small>
+              <strong class="tnum">{{ money(bom.standardMaterialCost) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Cost / {{ bom.outputUnit }}</small>
+              <strong class="tnum">
+                {{ bom.outputQty > 0 ? money(bom.standardMaterialCost / bom.outputQty) : '—' }}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">
+            Formulation Components ({{ bom.components.length }})
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Material</th>
+                  <th class="num">Qty / Batch</th>
+                  <th class="num">Tol %</th>
+                  <th class="num">Unit Cost</th>
+                  <th class="num">Line Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of bom.components; track $index) {
+                  <tr>
+                    <td>
+                      <strong>{{ item.materialName }}</strong>
+                      <div class="muted mono">{{ item.materialCode }}</div>
+                    </td>
+                    <td class="num tnum">{{ qtyFmt(item.qtyPerBatch) }} {{ item.unit }}</td>
+                    <td class="num tnum">±{{ item.tolerancePct }}%</td>
+                    <td class="num tnum">{{ money(item.unitCost) }}</td>
+                    <td class="num tnum">
+                      <strong>{{ money(item.qtyPerBatch * item.unitCost) }}</strong>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        @if (bom.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Process Notes</div>
+            <p>{{ bom.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button
+          *manufacturingScope="'delete'"
+          type="button"
+          class="btn danger-ghost"
+          (click)="deleteTarget.set(bom)"
+        >
+          Delete
+        </button>
+        <button *manufacturingScope="'update'" type="button" class="btn" (click)="openEdit(bom)">
+          Edit
+        </button>
+        @if (bom.status !== 'active') {
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="requestStatusChange(bom, 'active')"
+          >
+            Activate BOM
+          </button>
+        }
+        @if (bom.status !== 'archived') {
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn"
+            (click)="requestStatusChange(bom, 'archived')"
+          >
+            Archive
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete BOM ' + (deleteTarget()?.bomCode || '')"
+  [message]="
+    'Remove ' +
+    (deleteTarget()?.bomCode || '') +
+    ' v' +
+    (deleteTarget()?.version || 1) +
+    '? BOMs referenced by Production Orders cannot be deleted.'
+  "
+  confirmLabel="Delete BOM"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!pendingStatus()"
+  [tone]="pendingStatus()?.tone || 'primary'"
+  badgeLabel="BOM Status Change"
+  [title]="pendingStatus()?.title || ''"
+  [message]="pendingStatus()?.message || ''"
+  [confirmLabel]="pendingStatus()?.confirmLabel || 'Confirm'"
+  [busy]="saving()"
+  (confirmed)="confirmStatusChange()"
+  (cancelled)="pendingStatus.set(null)"
+/>

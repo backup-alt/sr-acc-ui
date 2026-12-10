@@ -18,9 +18,9 @@
       <a
         class="brand"
         aria-label="SR Resins and Chemicals Industries"
-        routerLink="/sales/quotations"
+        [routerLink]="session.workspaceHome()"
         (click)="mobileOpen.set(false)"
-        title="SR Resins and Chemicals Industries — Sales"
+        title="SR Resins and Chemicals Industries"
       >
         <img class="brand-logo-full" src="sr-logo-full.png" alt="" width="852" height="250" />
         <img class="brand-logo-icon" src="sr-logo-icon.png" alt="" width="189" height="250" />
@@ -37,7 +37,7 @@
     </div>
 
     <nav class="nav-list" aria-label="Workspace navigation">
-      @for (group of navGroups; track group.section) {
+      @for (group of navGroups(); track group.section) {
         <div class="sidebar-section">
           @if (collapsed() && !mobileOpen()) {
             <button

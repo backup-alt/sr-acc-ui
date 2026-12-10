@@ -1,0 +1,547 @@
+<section class="ds-list-page" aria-label="Material issues">
+  <app-page-header
+    title="Material issues"
+    description="Allocate and dispatch raw materials from BOM requirements against active production orders with planned vs issued validation."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *manufacturingScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Issue raw materials
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Material issues summary">
+    <app-stat-card
+      tone="primary"
+      icon="₹"
+      label="Issued material value"
+      [value]="money(kpis().totalCost)"
+      note="Posted to production orders"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Dispatched issues"
+      [value]="kpis().issuedCount"
+      note="{{ kpis().totalLines }} material lines issued"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="✎"
+      label="Draft allocations"
+      [value]="kpis().draftCount"
+      note="Awaiting floor dispatch"
+    />
+    <app-stat-card
+      tone="default"
+      icon="▤"
+      label="Total issue slips"
+      [value]="kpis().total"
+      note="Across all production batches"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Material issues list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search material issues"
+          placeholder="Search issue #, order #, material…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No material issue slips found"
+        description="Allocate raw materials against a planned or in-progress Production Order."
+      >
+        <button
+          *manufacturingScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + Issue raw materials
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Material issues table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Issue #</th>
+              <th scope="col">Production Order</th>
+              <th scope="col">Issue Date</th>
+              <th scope="col">Issued By</th>
+              <th scope="col" class="ds-number">Lines</th>
+              <th scope="col" class="ds-number">Total Issue Cost</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (issue of listSort.sortedRows(); track issue._id) {
+              <tr class="clickable-row" (click)="selected.set(issue)">
+                <td class="ds-record-number ds-nowrap">{{ issue.issueNumber }}</td>
+                <td class="mono">
+                  <strong>{{ issue.productionOrderNumber }}</strong>
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(issue.issueDate) }}</td>
+                <td>{{ issue.issuedBy || '—' }}</td>
+                <td class="ds-number">{{ issue.lines.length }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(issue.totalIssueCost) }}</strong>
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="toneOf(issue.status)"
+                    [label]="statusLabel(issue.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="issue.issueNumber"
+                    [menuId]="'material-issue-actions-' + $index"
+                    [hasMenu]="issue.status === 'draft'"
+                    (view)="selected.set(issue)"
+                  >
+                    @if (issue.status === 'draft') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(issue)"
+                      >
+                        Edit Draft
+                      </button>
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); dispatchTarget.set(issue)"
+                      >
+                        Dispatch Issue
+                      </button>
+                      <button
+                        *manufacturingScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); deleteTarget.set(issue)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit Material Issue Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      aria-label="Material issue editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'Raw Material Allocation' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Material Issue' : 'New Material Issue' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        @if (!editingId() && eligibleOrders().length === 0) {
+          <p class="notice error" role="alert">
+            No planned or in-progress Production Orders found. Create a Production Order first
+            before issuing materials.
+          </p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="span-2">
+              Production Order *
+              <app-select
+                placeholder="Select active Production Order…"
+                searchPlaceholder="Search order # or product…"
+                [options]="orderOptions()"
+                [value]="formOrderId()"
+                [disabled]="!!editingId()"
+                (valueChange)="onOrderChange($event)"
+                ariaLabel="Production Order"
+              />
+            </label>
+            <label>
+              Issue Date
+              <input
+                type="date"
+                [ngModel]="formIssueDate()"
+                (ngModelChange)="formIssueDate.set($event)"
+              />
+            </label>
+            <label>
+              Issued By (Storekeeper)
+              <input
+                type="text"
+                [ngModel]="formIssuedBy()"
+                (ngModelChange)="formIssuedBy.set($event)"
+                placeholder="Storekeeper / Issuer name"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="mfg-section-head">
+            <div>
+              <h3>Material Lines (Planned vs Issued) *</h3>
+              <p class="muted">
+                Quantities are pre-scaled from the order's BOM; adjust actual issued qty and batch
+                lot below.
+              </p>
+            </div>
+            <button type="button" class="btn sm" (click)="addLine()">+ Add Line</button>
+          </div>
+
+          <div class="table-wrap">
+            <table class="mfg-lines-table">
+              <thead>
+                <tr>
+                  <th>Code *</th>
+                  <th>Material *</th>
+                  <th class="num">Planned</th>
+                  <th class="num">Issued *</th>
+                  <th>Unit</th>
+                  <th class="num">Unit Cost</th>
+                  <th>Batch / Lot</th>
+                  <th class="num">Line Cost</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of formLines(); track $index) {
+                  <tr>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Material code"
+                        [ngModel]="line.materialCode"
+                        (ngModelChange)="updateLineField($index, 'materialCode', $event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Material name"
+                        [ngModel]="line.materialName"
+                        (ngModelChange)="updateLineField($index, 'materialName', $event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        aria-label="Planned quantity"
+                        [ngModel]="line.plannedQty"
+                        (ngModelChange)="updateLineField($index, 'plannedQty', +$event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0.001"
+                        step="any"
+                        aria-label="Issued quantity"
+                        [ngModel]="line.issuedQty"
+                        (ngModelChange)="updateLineField($index, 'issuedQty', +$event)"
+                      />
+                      <div class="muted mfg-variance">
+                        {{ varianceLabel(line.plannedQty, line.issuedQty) }}
+                      </div>
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Unit"
+                        [ngModel]="line.unit"
+                        (ngModelChange)="updateLineField($index, 'unit', $event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        aria-label="Unit cost"
+                        [ngModel]="line.unitCost"
+                        (ngModelChange)="updateLineField($index, 'unitCost', +$event)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        aria-label="Batch or lot number"
+                        placeholder="LOT-01"
+                        [ngModel]="line.batchLot"
+                        (ngModelChange)="updateLineField($index, 'batchLot', $event)"
+                      />
+                    </td>
+                    <td class="num tnum ds-nowrap">
+                      <strong>{{ money((line.issuedQty || 0) * (line.unitCost || 0)) }}</strong>
+                    </td>
+                    <td class="num">
+                      <button
+                        type="button"
+                        class="btn sm danger-ghost"
+                        [disabled]="formLines().length <= 1"
+                        aria-label="Remove material line"
+                        (click)="removeLine($index)"
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <label>
+            Issue Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Drum numbers, store location, or special handling instructions…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <div class="ds-editor-total">
+          <span>Total issue cost</span>
+          <strong>{{ money(liveTotalCost()) }}</strong>
+        </div>
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn"
+          [disabled]="saving() || (!editingId() && eligibleOrders().length === 0)"
+          (click)="saveIssue('draft')"
+        >
+          Save Draft
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving() || (!editingId() && eligibleOrders().length === 0)"
+          (click)="saveIssue('issued')"
+        >
+          {{ saving() ? 'Saving…' : 'Save & Dispatch Issue' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as issue) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      aria-label="Material issue details"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Material Issue</span>
+            <h2 class="mono">{{ issue.issueNumber }}</h2>
+            <app-status-badge [status]="toneOf(issue.status)" [label]="statusLabel(issue.status)" />
+          </div>
+          <p class="muted">
+            Production Order {{ issue.productionOrderNumber }} · {{ dateFmt(issue.issueDate) }}
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Production Order</small>
+              <strong class="mono">{{ issue.productionOrderNumber }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Issued By</small>
+              <strong>{{ issue.issuedBy || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Issue Date</small>
+              <strong class="tnum">{{ dateFmt(issue.issueDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Total Issue Cost</small>
+              <strong class="tnum">{{ money(issue.totalIssueCost) }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Issued Materials ({{ issue.lines.length }})</div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Material</th>
+                  <th>Lot</th>
+                  <th class="num">Planned</th>
+                  <th class="num">Issued</th>
+                  <th class="num">Unit Cost</th>
+                  <th class="num">Line Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of issue.lines; track $index) {
+                  <tr>
+                    <td>
+                      <strong>{{ line.materialName }}</strong>
+                      <div class="muted mono">{{ line.materialCode }}</div>
+                    </td>
+                    <td class="mono">{{ line.batchLot || '—' }}</td>
+                    <td class="num tnum">{{ qtyFmt(line.plannedQty) }} {{ line.unit }}</td>
+                    <td class="num tnum">
+                      <strong>{{ qtyFmt(line.issuedQty) }} {{ line.unit }}</strong>
+                      <div class="muted">{{ varianceLabel(line.plannedQty, line.issuedQty) }}</div>
+                    </td>
+                    <td class="num tnum">{{ money(line.unitCost) }}</td>
+                    <td class="num tnum">
+                      <strong>{{ money(line.lineCost) }}</strong>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        @if (issue.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p>{{ issue.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (issue.status === 'draft') {
+          <button
+            *manufacturingScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="deleteTarget.set(issue)"
+          >
+            Delete
+          </button>
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn"
+            (click)="openEdit(issue)"
+          >
+            Edit Draft
+          </button>
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="dispatchTarget.set(issue)"
+          >
+            Dispatch Issue
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Material Issue ' + (deleteTarget()?.issueNumber || '')"
+  [message]="'Remove draft material issue ' + (deleteTarget()?.issueNumber || '') + '?'"
+  confirmLabel="Delete Issue"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>
+
+<app-confirm-dialog
+  [open]="!!dispatchTarget()"
+  tone="primary"
+  badgeLabel="Dispatch Materials"
+  [title]="'Dispatch ' + (dispatchTarget()?.issueNumber || '') + '?'"
+  [message]="
+    'Dispatching ' +
+    (dispatchTarget()?.issueNumber || '') +
+    ' posts ' +
+    money(dispatchTarget()?.totalIssueCost || 0) +
+    ' to Production Order ' +
+    (dispatchTarget()?.productionOrderNumber || '') +
+    '. Dispatched issues cannot be edited.'
+  "
+  confirmLabel="Dispatch Issue"
+  [busy]="saving()"
+  (confirmed)="confirmDispatch()"
+  (cancelled)="dispatchTarget.set(null)"
+/>

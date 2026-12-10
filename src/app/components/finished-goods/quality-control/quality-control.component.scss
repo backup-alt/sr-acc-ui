@@ -1,0 +1,137 @@
+.section-caption {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  margin-bottom: 10px;
+}
+
+.section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+
+  .section-caption {
+    margin-bottom: 0;
+  }
+}
+
+.full-span {
+  grid-column: 1 / -1;
+}
+
+.stacked-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.qty-approved {
+  color: var(--ok, #15803d);
+  font-weight: 600;
+}
+
+.qty-rejected {
+  color: var(--danger, #b91c1c);
+  font-weight: 600;
+}
+
+.checklist-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.qc-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.checklist-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.checklist-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 1.1fr auto;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg, var(--surface));
+  align-items: end;
+}
+
+.checklist-toggle-col {
+  display: grid;
+  gap: 5px;
+}
+
+.field-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.checklist-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pass-btn {
+  background: var(--ok-bg, #dcfce7);
+  color: var(--ok, #15803d);
+  border-color: #86efac;
+  min-width: 60px;
+}
+
+.fail-btn {
+  background: var(--danger-bg, #fee2e2);
+  color: var(--danger, #b91c1c);
+  border-color: #fca5a5;
+  min-width: 60px;
+}
+
+.release-summary-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #bce4cd;
+  background: var(--ok-bg, #f0fdf4);
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.release-qty-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.release-hint {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg, #fffbeb);
+  border: 1px solid #f6d58e;
+  color: var(--warn, #92400e);
+  font-size: 0.84rem;
+}
+
+@media (max-width: 780px) {
+  .checklist-row {
+    grid-template-columns: 1fr;
+  }
+}

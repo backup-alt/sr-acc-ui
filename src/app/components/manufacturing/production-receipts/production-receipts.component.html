@@ -1,0 +1,425 @@
+<section class="ds-list-page" aria-label="Production receipts">
+  <app-page-header
+    title="Production receipts"
+    description="Record finished batch output from production orders and automatically hand off lots to Finished Goods Pending QC."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *manufacturingScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Record production output
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Production receipts summary">
+    <app-stat-card
+      tone="primary"
+      icon="📦"
+      label="Total output received"
+      [value]="qtyFmt(kpis().totalQty)"
+      note="{{ kpis().total }} batch receipts recorded"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="◷"
+      label="Pending QC hold"
+      [value]="kpis().pendingCount"
+      note="{{ qtyFmt(kpis().pendingQty) }} units awaiting QC approval"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="QC released"
+      [value]="kpis().releasedCount"
+      note="{{ qtyFmt(kpis().releasedQty) }} units released to FG stock"
+    />
+    <app-stat-card
+      tone="default"
+      icon="!"
+      label="QC rejected"
+      [value]="kpis().rejectedCount"
+      note="Held for rework or scrap"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Production receipts list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search production receipts"
+          placeholder="Search receipt #, order #, batch, QC #…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No production receipts found"
+        description="Record finished output from an active Production Order to initiate Finished Goods Quality Control."
+      >
+        <button
+          *manufacturingScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + Record production output
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Production receipts table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Receipt #</th>
+              <th scope="col">Production Order</th>
+              <th scope="col">Finished Product</th>
+              <th scope="col">Batch #</th>
+              <th scope="col" class="ds-number">Produced Qty</th>
+              <th scope="col">Receipt Date</th>
+              <th scope="col">Linked QC</th>
+              <th scope="col">QC Handoff</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (receipt of listSort.sortedRows(); track receipt._id) {
+              <tr class="clickable-row" (click)="selected.set(receipt)">
+                <td class="ds-record-number ds-nowrap">{{ receipt.receiptNumber }}</td>
+                <td class="mono">
+                  <strong>{{ receipt.productionOrderNumber }}</strong>
+                </td>
+                <td>
+                  <strong>{{ receipt.productName }}</strong>
+                  <div class="muted mono">{{ receipt.productSku }}</div>
+                </td>
+                <td class="mono ds-nowrap">{{ receipt.batchNumber }}</td>
+                <td class="ds-number ds-nowrap">
+                  <strong>{{ qtyFmt(receipt.producedQty) }} {{ receipt.unit }}</strong>
+                </td>
+                <td class="ds-nowrap">{{ dateFmt(receipt.receiptDate) }}</td>
+                <td class="mono ds-nowrap">{{ receipt.qcNumber || '—' }}</td>
+                <td>
+                  <app-status-badge
+                    [status]="toneOf(receipt.handoffStatus)"
+                    [label]="statusLabel(receipt.handoffStatus)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="receipt.receiptNumber"
+                    [menuId]="'prod-receipt-actions-' + $index"
+                    [hasMenu]="receipt.handoffStatus === 'pending_qc'"
+                    (view)="selected.set(receipt)"
+                  >
+                    @if (receipt.handoffStatus === 'pending_qc') {
+                      <button
+                        *manufacturingScope="'update'"
+                        type="button"
+                        (click)="rowActions.closeMenu(); openEdit(receipt)"
+                      >
+                        Edit Notes / Meta
+                      </button>
+                      <button
+                        *manufacturingScope="'delete'"
+                        type="button"
+                        class="danger"
+                        (click)="rowActions.closeMenu(); deleteTarget.set(receipt)"
+                      >
+                        Delete
+                      </button>
+                    }
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit Production Receipt Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      aria-label="Production receipt editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'FG Pending QC Handoff' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Production Receipt' : 'Record Production Output' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        @if (!editingId()) {
+          <div class="mfg-qc-callout" role="note">
+            <strong>Quality Control Gate:</strong> Recorded output automatically enters Finished
+            Goods <em>Pending QC</em> stock and creates a held QC inspection. Output cannot be sold
+            or packaged until Quality Control approves and releases the batch.
+          </div>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="span-2">
+              Production Order *
+              <app-select
+                placeholder="Select active Production Order…"
+                searchPlaceholder="Search order # or product…"
+                [options]="orderOptions()"
+                [value]="formOrderId()"
+                [disabled]="!!editingId()"
+                (valueChange)="onOrderChange($event)"
+                ariaLabel="Production Order"
+              />
+            </label>
+            @if (selectedFormOrder(); as order) {
+              <div class="span-2 mfg-order-summary">
+                <span
+                  >Product: <strong>{{ order.productName }} ({{ order.productSku }})</strong></span
+                >
+                <span>
+                  Completed so far:
+                  <strong
+                    >{{ qtyFmt(order.completedQty) }} / {{ qtyFmt(order.targetQty) }}
+                    {{ order.unit }}</strong
+                  >
+                </span>
+              </div>
+            }
+            <label>
+              Batch Number *
+              <input
+                type="text"
+                [ngModel]="formBatchNumber()"
+                (ngModelChange)="formBatchNumber.set($event)"
+                [disabled]="!!editingId()"
+                placeholder="e.g. FG-EPOXY-2612-01"
+              />
+            </label>
+            <label>
+              Produced Quantity *
+              <input
+                type="number"
+                min="0.001"
+                step="any"
+                [ngModel]="formProducedQty()"
+                (ngModelChange)="formProducedQty.set(+$event)"
+                [disabled]="!!editingId()"
+              />
+            </label>
+            <label>
+              Unit
+              <app-select
+                [options]="unitOptions"
+                [value]="formUnit()"
+                [disabled]="!!editingId()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Output unit"
+              />
+            </label>
+            <label>
+              Receipt Date
+              <input
+                type="date"
+                [ngModel]="formReceiptDate()"
+                (ngModelChange)="formReceiptDate.set($event)"
+              />
+            </label>
+            <label class="span-2">
+              Received By
+              <input
+                type="text"
+                [ngModel]="formReceivedBy()"
+                (ngModelChange)="formReceivedBy.set($event)"
+                placeholder="Production / Floor supervisor name"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <label>
+            Receipt &amp; Batch Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Drum count, sampling notes, storage bay…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving() || (!editingId() && eligibleOrders().length === 0)"
+          (click)="saveReceipt()"
+        >
+          {{
+            saving() ? 'Submitting…' : editingId() ? 'Save Changes' : 'Submit Output & Trigger QC'
+          }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as receipt) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      aria-label="Production receipt details"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Production Receipt</span>
+            <h2 class="mono">{{ receipt.receiptNumber }}</h2>
+            <app-status-badge
+              [status]="toneOf(receipt.handoffStatus)"
+              [label]="statusLabel(receipt.handoffStatus)"
+            />
+          </div>
+          <p class="muted">
+            {{ receipt.productName }} ({{ receipt.productSku }}) · Batch {{ receipt.batchNumber }}
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Production Order</small>
+              <strong class="mono">{{ receipt.productionOrderNumber }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Batch Number</small>
+              <strong class="mono">{{ receipt.batchNumber }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Produced Qty</small>
+              <strong class="tnum">{{ qtyFmt(receipt.producedQty) }} {{ receipt.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Receipt Date</small>
+              <strong class="tnum">{{ dateFmt(receipt.receiptDate) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Received By</small>
+              <strong>{{ receipt.receivedBy || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked QC Inspection</small>
+              <strong class="mono">{{ receipt.qcNumber || 'Pending' }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Finished Goods QC Handoff</div>
+          <p class="muted">
+            This batch was transferred to Finished Goods Pending QC under inspection
+            <strong class="mono">{{ receipt.qcNumber || '—' }}</strong>. Current handoff status:
+            <strong>{{ statusLabel(receipt.handoffStatus) }}</strong>.
+          </p>
+          <button type="button" class="btn sm" (click)="openQualityControl()">
+            View in Quality Control →
+          </button>
+        </div>
+
+        @if (receipt.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p>{{ receipt.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (receipt.handoffStatus === 'pending_qc') {
+          <button
+            *manufacturingScope="'delete'"
+            type="button"
+            class="btn danger-ghost"
+            (click)="deleteTarget.set(receipt)"
+          >
+            Delete
+          </button>
+          <button
+            *manufacturingScope="'update'"
+            type="button"
+            class="btn"
+            (click)="openEdit(receipt)"
+          >
+            Edit
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Receipt ' + (deleteTarget()?.receiptNumber || '')"
+  [message]="
+    'Remove production receipt ' +
+    (deleteTarget()?.receiptNumber || '') +
+    '? Receipts already released by Quality Control cannot be deleted.'
+  "
+  confirmLabel="Delete Receipt"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

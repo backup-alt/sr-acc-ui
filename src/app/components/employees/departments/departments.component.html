@@ -1,0 +1,137 @@
+<section class="ds-list-page" aria-label="Departments">
+  <app-page-header title="Departments">
+    @if (session.can('employees:write')) {
+      <button class="btn primary" type="button" (click)="open()" [disabled]="loading() || saving()">
+        Add department
+      </button>
+    }
+  </app-page-header>
+
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  @if (editing(); as record) {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <app-employee-editor
+        [title]="record === 'new' ? 'Add department' : 'Edit department'"
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="closeEditor()"
+      >
+        <p class="editor-help muted">Required fields are marked *.</p>
+        <section class="modal-card-section">
+          <h3 class="editor-section-title">Department details</h3>
+
+          <div class="form-grid employee-editor-fields">
+            <label
+              >Department code *<input type="text" formControlName="code" maxlength="30" required
+            /></label>
+            <label
+              >Department name *<input type="text" formControlName="name" maxlength="120" required
+            /></label>
+            <label
+              >Parent department
+              <select formControlName="parentId">
+                <option [ngValue]="null">No parent</option>
+                @for (option of parentOptions(); track option._id) {
+                  <option [value]="option._id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+            <label
+              >Department head
+              <select formControlName="headId">
+                <option [ngValue]="null">No head assigned</option>
+                @for (option of employees(); track option._id) {
+                  <option [value]="option._id">{{ option.name }}</option>
+                }
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <button editorAction type="submit" class="btn primary" [disabled]="saving()">
+          {{ saving() ? 'Saving…' : 'Save department' }}
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+
+  <section class="ds-table-card" aria-label="Departments list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="list.rows()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Department level"
+          [options]="list.filters()"
+          [selected]="list.filter()"
+          (selectedChange)="list.filter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search departments"
+          placeholder="Search department name or code"
+          [ngModel]="list.search()"
+          (ngModelChange)="list.search.set($event)"
+        />
+      </div>
+    </div>
+    @if (loading()) {
+      <p class="employee-panel muted" role="status">Loading departments…</p>
+    } @else if (!list.rows().length) {
+      @if (list.narrowed()) {
+        <app-empty-state title="No matching departments">
+          <button class="btn" type="button" (click)="list.reset()">Clear search and filter</button>
+        </app-empty-state>
+      } @else {
+        <app-empty-state title="No departments yet" />
+      }
+    } @else {
+      <app-data-table label="Departments">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Code</th>
+              <th scope="col">Department</th>
+              <th scope="col">Parent department</th>
+              <th scope="col">Department head</th>
+              @if (session.can('employees:update')) {
+                <th scope="col">Actions</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of listSort.sortedRows(); track row._id) {
+              <tr>
+                <td>{{ row.code }}</td>
+                <td>
+                  <strong>{{ row.name }}</strong>
+                </td>
+                <td>{{ recordName(rows(), row.parentId) }}</td>
+                <td>{{ recordName(employees(), row.headId) }}</td>
+                @if (session.can('employees:update')) {
+                  <td>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      [attr.aria-label]="'Edit ' + row.name"
+                      (click)="open(row)"
+                      [disabled]="saving()"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>

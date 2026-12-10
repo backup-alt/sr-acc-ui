@@ -1,0 +1,598 @@
+<section class="ds-list-page" aria-label="Finished goods packaging">
+  <app-page-header
+    title="Packaging"
+    description="Allocate QC-released finished stock into drums, carboys, or jerrycans, track packaging overhead, and finalize dispatch-ready units."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *finishedGoodsScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New packaging run
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen() && !finalizeTarget()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Packaging summary">
+    <app-stat-card
+      tone="primary"
+      icon="▤"
+      label="Total packed qty"
+      [value]="qtyFmt(kpis().totalPackedQty)"
+      note="Across {{ kpis().totalRuns }} packaging runs"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Dispatch-ready units"
+      [value]="qtyFmt(kpis().totalDispatchUnits)"
+      note="{{ kpis().dispatchReadyCount }} finalized runs"
+    />
+    <app-stat-card
+      tone="default"
+      icon="₹"
+      label="Packaging overhead"
+      [value]="money(kpis().totalOverhead)"
+      note="Drums, liners, seals & labor"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="◈"
+      label="Released QC batches"
+      [value]="releasedQcRecords().length"
+      note="Eligible batches ready to pack"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Packaging runs list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter by packaging status"
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search packaging runs"
+          placeholder="Search PKG #, QC #, SKU, batch, container…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No packaging runs found"
+        description="Select a QC-released finished batch to allocate containers, calculate pack quantities, and mark units ready for dispatch."
+      >
+        <button
+          *finishedGoodsScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + New packaging run
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Packaging records table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Packaging #</th>
+              <th scope="col">Product &amp; QC batch</th>
+              <th scope="col">Container &amp; pack config</th>
+              <th scope="col" class="ds-number">Total packed</th>
+              <th scope="col" class="ds-number">Dispatch-ready</th>
+              <th scope="col" class="ds-number">Overhead</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (rec of listSort.sortedRows(); track rec._id) {
+              <tr class="clickable-row" (click)="selected.set(rec)">
+                <td>
+                  <div class="ds-record-number ds-nowrap mono">{{ rec.packagingNumber }}</div>
+                  <span class="ds-cell-subtitle">{{ dateFmt(rec.packedDate) }}</span>
+                </td>
+                <td>
+                  <strong>{{ rec.productName }}</strong>
+                  <span class="ds-cell-subtitle mono">
+                    {{ rec.sku }} · Batch {{ rec.batchNumber }}
+                    @if (rec.qcNumber) {
+                      · {{ rec.qcNumber }}
+                    }
+                  </span>
+                </td>
+                <td>
+                  <div>
+                    <strong>{{ rec.containerType }}</strong>
+                  </div>
+                  <span class="ds-cell-subtitle">
+                    {{ rec.packCount }} packs × {{ qtyFmt(rec.unitsPerPack) }} / pack
+                  </span>
+                </td>
+                <td class="ds-number">
+                  <strong>{{ qtyFmt(rec.totalPackedQty) }}</strong>
+                </td>
+                <td class="ds-number">
+                  <strong>{{ qtyFmt(rec.dispatchReadyUnits) }}</strong>
+                  <span class="ds-cell-subtitle">containers</span>
+                </td>
+                <td class="ds-number">
+                  {{ money(rec.totalPackagingOverhead) }}
+                  <span class="ds-cell-subtitle"
+                    >{{ money(rec.packagingOverheadPerUnit) }} / unit</span
+                  >
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="statusBadgeTone(rec.status)"
+                    [label]="statusLabel(rec.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <div class="pkg-inline-actions">
+                    @if (rec.status !== 'dispatch_ready') {
+                      <button
+                        *finishedGoodsScope="'update'"
+                        type="button"
+                        class="btn sm primary"
+                        (click)="openFinalizeModal(rec)"
+                      >
+                        Finalize
+                      </button>
+                    }
+                    <app-row-actions
+                      #rowActions
+                      [recordLabel]="rec.packagingNumber"
+                      [menuId]="'fg-packaging-actions-' + $index"
+                      (view)="selected.set(rec)"
+                    >
+                      @if (rec.status !== 'dispatch_ready') {
+                        <button
+                          *finishedGoodsScope="'update'"
+                          type="button"
+                          (click)="rowActions.closeMenu(); openFinalizeModal(rec)"
+                        >
+                          Finalize for dispatch
+                        </button>
+                        <button
+                          *finishedGoodsScope="'update'"
+                          type="button"
+                          (click)="rowActions.closeMenu(); openEdit(rec)"
+                        >
+                          Edit packaging
+                        </button>
+                        <button
+                          *finishedGoodsScope="'delete'"
+                          type="button"
+                          class="danger"
+                          (click)="rowActions.closeMenu(); deleteTarget.set(rec)"
+                        >
+                          Delete
+                        </button>
+                      }
+                    </app-row-actions>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit Packaging Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Packaging editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{
+              editingRecord() ? 'Editing ' + editingRecord()!.packagingNumber : 'New Packaging Run'
+            }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Packaging Specification' : 'Pack QC-Released Batch' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (releasedQcRecords().length === 0) {
+          <div class="qc-required-callout" role="note">
+            <strong>Released QC Batch Required</strong>
+            <p>
+              Only QC-released batches with available stock can be allocated for packaging. Complete
+              inspection and click <strong>Release to Stock</strong> in Quality Control first.
+            </p>
+          </div>
+        }
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="section-caption">Released QC Batch &amp; Container</div>
+          <div class="form-grid">
+            <label class="full-span">
+              Linked Released QC Batch *
+              <app-select
+                [options]="releasedQcOptions()"
+                [value]="formQcInspectionId()"
+                (valueChange)="formQcInspectionId.set($event)"
+                placeholder="Select a QC-released batch…"
+                searchPlaceholder="Search QC #, SKU, batch…"
+                ariaLabel="Linked Released QC Batch"
+              />
+            </label>
+
+            @if (selectedQcRecord(); as qc) {
+              <div class="full-span batch-preview-strip">
+                <div>
+                  <small>SKU &amp; Product</small>
+                  <strong>{{ qc.sku }} — {{ qc.productName }}</strong>
+                </div>
+                <div>
+                  <small>Batch #</small>
+                  <strong class="mono">{{ qc.batchNumber }}</strong>
+                </div>
+                <div>
+                  <small>Available to Pack</small>
+                  <strong class="qty-available">
+                    {{
+                      selectedBatchAvailableQty() !== null
+                        ? qtyFmt(selectedBatchAvailableQty()) + ' ' + qc.unit
+                        : qtyFmt(qc.approvedQty) + ' ' + qc.unit
+                    }}
+                  </strong>
+                </div>
+              </div>
+            }
+
+            <label>
+              Container Type *
+              <app-select
+                [options]="containerTypeOptions"
+                [value]="formContainerType()"
+                (valueChange)="onContainerTypeChange($event)"
+                ariaLabel="Container Type"
+              />
+            </label>
+            <label>
+              Packaging Spec
+              <input
+                type="text"
+                [ngModel]="formPackSpec()"
+                (ngModelChange)="formPackSpec.set($event)"
+                placeholder="e.g. UN-certified steel drum, tamper seal"
+              />
+            </label>
+            <label>
+              Pack Count (Integer) *
+              <input
+                type="number"
+                min="1"
+                step="1"
+                [ngModel]="formPackCount()"
+                (ngModelChange)="formPackCount.set(+$event); formDispatchReadyUnits.set(+$event)"
+              />
+            </label>
+            <label>
+              Units per Pack *
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                [ngModel]="formUnitsPerPack()"
+                (ngModelChange)="formUnitsPerPack.set(+$event)"
+              />
+            </label>
+            <label>
+              Dispatch-Ready Container Units
+              <input
+                type="number"
+                min="0"
+                step="1"
+                [ngModel]="formDispatchReadyUnits()"
+                (ngModelChange)="formDispatchReadyUnits.set(+$event)"
+              />
+            </label>
+            <label>
+              Overhead per Unit (INR)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formOverheadPerUnit()"
+                (ngModelChange)="formOverheadPerUnit.set(+$event)"
+              />
+            </label>
+            <label>
+              Packed By
+              <input
+                type="text"
+                [ngModel]="formPackedBy()"
+                (ngModelChange)="formPackedBy.set($event)"
+              />
+            </label>
+            <label>
+              Packed Date
+              <input
+                type="date"
+                [ngModel]="formPackedDate()"
+                (ngModelChange)="formPackedDate.set($event)"
+              />
+            </label>
+            <label class="full-span">
+              Status
+              <app-select
+                [options]="statusOptions"
+                [value]="formStatus()"
+                (valueChange)="formStatus.set($any($event))"
+                [searchable]="false"
+                ariaLabel="Packaging Status"
+              />
+            </label>
+          </div>
+
+          <div class="pack-summary-bar">
+            <div>
+              <small>Calculated Total Packed Qty</small>
+              <strong class="tnum">
+                {{ formPackCount() }} × {{ qtyFmt(formUnitsPerPack()) }} =
+                {{ qtyFmt(previewTotalPackedQty()) }}
+              </strong>
+            </div>
+            <div>
+              <small>Estimated Packaging Overhead</small>
+              <strong class="tnum">{{ money(previewTotalOverhead()) }}</strong>
+            </div>
+          </div>
+
+          <label class="stacked-field">
+            Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Palletization, labeling, or dispatch instructions"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving() || (!editingId() && releasedQcRecords().length === 0)"
+          (click)="savePackaging()"
+        >
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Packaging Run' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Finalize Packaging Modal -->
+@if (finalizeTarget(); as target) {
+  <div class="sales-modal-backdrop" (click)="!saving() && finalizeTarget.set(null)">
+    <div
+      class="sales-modal sm"
+      appRecordEditor
+      aria-label="Finalize packaging run"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge create">Finalize Packaging</span>
+          <h2 class="modal-heading">Mark {{ target.packagingNumber }} Dispatch Ready</h2>
+        </div>
+        <button
+          type="button"
+          class="btn sm"
+          [disabled]="saving()"
+          (click)="finalizeTarget.set(null)"
+        >
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="finalize-summary-box">
+          <div>
+            <strong>{{ target.sku }}</strong> — {{ target.productName }}
+          </div>
+          <div class="mono muted">
+            Batch {{ target.batchNumber }} · {{ target.containerType }} ({{ target.packCount }} ×
+            {{ qtyFmt(target.unitsPerPack) }} = {{ qtyFmt(target.totalPackedQty) }})
+          </div>
+        </div>
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="full-span">
+              Dispatch-Ready Container Count *
+              <input
+                type="number"
+                min="0"
+                step="1"
+                [ngModel]="finalizeDispatchUnits()"
+                (ngModelChange)="finalizeDispatchUnits.set(+$event)"
+              />
+            </label>
+            <label class="full-span">
+              Finalization Notes
+              <textarea
+                rows="2"
+                [ngModel]="finalizeNotes()"
+                (ngModelChange)="finalizeNotes.set($event)"
+                placeholder="Pallet tag #, weight verification, or QA seal confirmation"
+              ></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="finalizeTarget.set(null)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="confirmFinalize()">
+          {{ saving() ? 'Finalizing…' : 'Finalize Dispatch Ready' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Packaging Detail Drawer -->
+@if (selected(); as rec) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Packaging run details"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Packaging Run</span>
+            <h2 class="mono">{{ rec.packagingNumber }}</h2>
+            <app-status-badge
+              [status]="statusBadgeTone(rec.status)"
+              [label]="statusLabel(rec.status)"
+            />
+          </div>
+          <p class="muted">{{ rec.sku }} — {{ rec.productName }} · Batch {{ rec.batchNumber }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="drawer-section-title">Pack Configuration &amp; Allocation</div>
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Container Type</small>
+              <strong>{{ rec.containerType }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Pack Formula</small>
+              <strong class="tnum">
+                {{ rec.packCount }} × {{ qtyFmt(rec.unitsPerPack) }} =
+                {{ qtyFmt(rec.totalPackedQty) }}
+              </strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Dispatch-Ready Units</small>
+              <strong class="tnum">{{ qtyFmt(rec.dispatchReadyUnits) }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Linked QC Inspection</small>
+              <span class="mono">{{ rec.qcNumber || rec.qcInspectionId || '—' }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Packaging Overhead</small>
+              <strong class="tnum">
+                {{ money(rec.totalPackagingOverhead) }} ({{ money(rec.packagingOverheadPerUnit) }} /
+                unit)
+              </strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Packed By &amp; Date</small>
+              <span>{{ rec.packedBy || '—' }} · {{ dateFmt(rec.packedDate) }}</span>
+            </div>
+          </div>
+        </div>
+
+        @if (rec.packSpec) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Packaging Specification</div>
+            <p class="muted">{{ rec.packSpec }}</p>
+          </div>
+        }
+
+        @if (rec.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p class="muted">{{ rec.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (rec.status !== 'dispatch_ready') {
+          <button *finishedGoodsScope="'update'" type="button" class="btn" (click)="openEdit(rec)">
+            Edit packaging
+          </button>
+          <button
+            *finishedGoodsScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="openFinalizeModal(rec)"
+          >
+            Finalize for dispatch
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Packaging ' + (deleteTarget()?.packagingNumber || '')"
+  [message]="
+    'Delete packaging run ' +
+    (deleteTarget()?.packagingNumber || '') +
+    '? Allocated stock will be reversed back to Available Stock. Dispatch-ready runs cannot be deleted.'
+  "
+  confirmLabel="Delete Packaging"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

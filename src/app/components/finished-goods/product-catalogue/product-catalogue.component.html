@@ -1,0 +1,408 @@
+<section class="ds-list-page" aria-label="Product catalogue">
+  <app-page-header
+    title="Product catalogue"
+    description="Master directory of finished resin grades, SKUs, technical specifications, standard pricing, and default packaging specifications."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *finishedGoodsScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Add product
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Product catalogue summary">
+    <app-stat-card
+      tone="primary"
+      icon="▤"
+      label="Total products"
+      [value]="kpis().total"
+      note="{{ kpis().active }} active · {{ kpis().inactive }} inactive"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Active SKUs"
+      [value]="kpis().active"
+      note="Available for production & QC"
+    />
+    <app-stat-card
+      tone="default"
+      icon="◈"
+      label="Product categories"
+      [value]="kpis().categories"
+      note="Distinct resin & chemical lines"
+    />
+    <app-stat-card
+      tone="default"
+      icon="₹"
+      label="Avg. standard price"
+      [value]="money(kpis().avgPrice)"
+      note="Catalogue baseline unit rate"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Product catalogue list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter by status"
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search finished products"
+          placeholder="Search SKU, product, grade, category…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No finished products match the current filter"
+        description="Define finished product SKUs, grades, and packaging standards to link production receipts, QC inspections, and stock."
+      >
+        <button
+          *finishedGoodsScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + Add product
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Finished goods product catalogue table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">SKU</th>
+              <th scope="col">Product &amp; grade</th>
+              <th scope="col">Category</th>
+              <th scope="col">Packaging spec</th>
+              <th scope="col" class="ds-number">Standard price</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of listSort.sortedRows(); track item._id) {
+              <tr class="clickable-row" (click)="selected.set(item)">
+                <td class="ds-record-number ds-nowrap mono">{{ item.sku }}</td>
+                <td>
+                  <strong>{{ item.productName }}</strong>
+                  <span class="ds-cell-subtitle">
+                    {{ item.gradeCode ? 'Grade ' + item.gradeCode : 'Standard grade' }} · Unit:
+                    {{ item.unit }}
+                  </span>
+                </td>
+                <td>{{ item.category || '—' }}</td>
+                <td>{{ item.packagingSpec || '—' }}</td>
+                <td class="ds-number">
+                  <strong>{{ money(item.standardPrice) }}</strong>
+                  <span class="ds-cell-subtitle">per {{ item.unit }}</span>
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="statusBadgeTone(item.status)"
+                    [label]="statusLabel(item.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="item.productName"
+                    [menuId]="'fg-catalogue-actions-' + $index"
+                    (view)="selected.set(item)"
+                  >
+                    <button
+                      *finishedGoodsScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(item)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      *finishedGoodsScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); deleteTarget.set(item)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit Product Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Product catalogue editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing SKU ' + formSku() : 'New Finished Product' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit Product Specification' : 'Add Product to Catalogue' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="section-caption">Identity &amp; Classification</div>
+          <div class="form-grid">
+            <label>
+              SKU *
+              <input
+                type="text"
+                class="mono"
+                [ngModel]="formSku()"
+                (ngModelChange)="formSku.set($event.toUpperCase())"
+                placeholder="e.g. FG-UPR-GP100"
+              />
+            </label>
+            <label>
+              Product Name *
+              <input
+                type="text"
+                [ngModel]="formProductName()"
+                (ngModelChange)="formProductName.set($event)"
+                placeholder="e.g. General Purpose Orthophthalic Resin"
+              />
+            </label>
+            <label>
+              Category
+              <input
+                type="text"
+                [ngModel]="formCategory()"
+                (ngModelChange)="formCategory.set($event)"
+                placeholder="e.g. Unsaturated Polyester Resin"
+              />
+            </label>
+            <label>
+              Grade Code
+              <input
+                type="text"
+                class="mono"
+                [ngModel]="formGradeCode()"
+                (ngModelChange)="formGradeCode.set($event)"
+                placeholder="e.g. GP-100 / ISO-240"
+              />
+            </label>
+            <label>
+              Base Unit
+              <app-select
+                [options]="unitOptions"
+                [value]="formUnit()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Base Unit"
+              />
+            </label>
+            <label>
+              Standard Price (INR) *
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formStandardPrice()"
+                (ngModelChange)="formStandardPrice.set(+$event)"
+              />
+            </label>
+            <label>
+              Packaging Specification
+              <input
+                type="text"
+                [ngModel]="formPackagingSpec()"
+                (ngModelChange)="formPackagingSpec.set($event)"
+                placeholder="e.g. 200kg MS Drum / 50kg Carboy"
+              />
+            </label>
+            <label>
+              Status
+              <app-select
+                [options]="statusOptions"
+                [value]="formStatus()"
+                (valueChange)="formStatus.set($any($event))"
+                ariaLabel="Product Status"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="section-caption">Technical Specifications &amp; Notes</div>
+          <label class="stacked-field">
+            Technical Specifications (Viscosity, Acid Value, Gel Time, etc.)
+            <textarea
+              rows="3"
+              [ngModel]="formSpecifications()"
+              (ngModelChange)="formSpecifications.set($event)"
+              placeholder="e.g. Viscosity 350-450 cPs @ 25°C, Gel Time 14-18 min, Acid Value < 25 mg KOH/g"
+            ></textarea>
+          </label>
+          <label class="stacked-field">
+            Internal Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Handling or storage instructions"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveProduct()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create Product' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Product Detail Drawer -->
+@if (selected(); as item) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Finished product details"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">Product Spec</span>
+            <h2 class="mono">{{ item.sku }}</h2>
+            <app-status-badge
+              [status]="statusBadgeTone(item.status)"
+              [label]="statusLabel(item.status)"
+            />
+          </div>
+          <p class="muted">{{ item.productName }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="drawer-section-title">Master Details</div>
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Category</small>
+              <span>{{ item.category || '—' }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Grade Code</small>
+              <span class="mono">{{ item.gradeCode || '—' }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Standard Price</small>
+              <strong class="tnum">{{ money(item.standardPrice) }} / {{ item.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Packaging Spec</small>
+              <span>{{ item.packagingSpec || '—' }}</span>
+            </div>
+            <div class="detail-meta-item">
+              <small>Updated</small>
+              <span class="tnum">{{ dateFmt(item.updatedAt || item.createdAt) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Technical Specifications</div>
+          <p class="spec-block">
+            {{ item.specifications || 'No technical specifications recorded.' }}
+          </p>
+        </div>
+
+        @if (item.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes</div>
+            <p class="spec-block">{{ item.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button
+          *finishedGoodsScope="'delete'"
+          type="button"
+          class="btn danger-ghost"
+          (click)="deleteTarget.set(item)"
+        >
+          Delete
+        </button>
+        <button
+          *finishedGoodsScope="'update'"
+          type="button"
+          class="btn primary"
+          (click)="openEdit(item)"
+        >
+          Edit product
+        </button>
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete Product ' + (deleteTarget()?.sku || '')"
+  [message]="
+    'Remove ' +
+    (deleteTarget()?.productName || '') +
+    ' from the finished product catalogue? Products referenced by stock, QC, costing, or packaging cannot be deleted.'
+  "
+  confirmLabel="Delete Product"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

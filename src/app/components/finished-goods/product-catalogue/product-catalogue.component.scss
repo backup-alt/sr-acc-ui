@@ -1,0 +1,21 @@
+.section-caption {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  margin-bottom: 10px;
+}
+
+.stacked-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.spec-block {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  color: var(--ink-soft, inherit);
+}

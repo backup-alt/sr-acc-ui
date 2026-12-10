@@ -1,0 +1,711 @@
+<section class="ds-list-page" aria-label="Quality control">
+  <app-page-header
+    title="Quality control"
+    description="Inspect finished production batches against lab checklists, record approved vs rejected quantities, and release passed batches to Available Stock."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *finishedGoodsScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + New QC inspection
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen() && !releaseTarget()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="Quality control summary">
+    <app-stat-card
+      tone="primary"
+      icon="✓"
+      label="Ready to release"
+      [value]="kpis().readyToRelease"
+      note="Passed batches awaiting stock release"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="!"
+      label="Pending / on hold"
+      [value]="kpis().pendingOrHold"
+      note="Of {{ kpis().total }} total inspections"
+    />
+    <app-stat-card
+      tone="success"
+      icon="▤"
+      label="Released batches"
+      [value]="kpis().released"
+      note="{{ qtyFmt(kpis().approvedQty) }} units released to stock"
+    />
+    <app-stat-card
+      tone="default"
+      icon="✕"
+      label="Total rejected qty"
+      [value]="qtyFmt(kpis().rejectedQty)"
+      note="Quarantined off-spec output"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Quality control inspections list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          label="Filter by QC status"
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search quality control records"
+          placeholder="Search QC #, SKU, batch, PO #, inspector…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No quality control inspections found"
+        description="Production receipts automatically queue pending QC inspections, or log a manual batch inspection to test and release stock."
+      >
+        <button
+          *finishedGoodsScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + New QC inspection
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Quality control inspections table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">QC #</th>
+              <th scope="col">Product &amp; batch</th>
+              <th scope="col" class="ds-number">Inspected</th>
+              <th scope="col" class="ds-number">Approved / rejected</th>
+              <th scope="col">Checklist</th>
+              <th scope="col">QC status</th>
+              <th scope="col">Release</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (rec of listSort.sortedRows(); track rec._id) {
+              <tr class="clickable-row" (click)="selected.set(rec)">
+                <td>
+                  <div class="ds-record-number ds-nowrap mono">{{ rec.qcNumber }}</div>
+                  <span class="ds-cell-subtitle">{{ dateFmt(rec.inspectionDate) }}</span>
+                </td>
+                <td>
+                  <strong>{{ rec.productName }}</strong>
+                  <span class="ds-cell-subtitle mono">
+                    {{ rec.sku }} · Batch {{ rec.batchNumber }}
+                    @if (rec.productionReceiptNumber) {
+                      · {{ rec.productionReceiptNumber }}
+                    }
+                  </span>
+                </td>
+                <td class="ds-number">
+                  <strong>{{ qtyFmt(rec.inspectedQty) }} {{ rec.unit }}</strong>
+                  <span class="ds-cell-subtitle">{{ rec.inspectorName || 'Unassigned' }}</span>
+                </td>
+                <td class="ds-number">
+                  <span class="qty-approved">{{ qtyFmt(rec.approvedQty) }} ok</span>
+                  <span class="ds-cell-subtitle" [class.qty-rejected]="rec.rejectedQty > 0">
+                    {{ qtyFmt(rec.rejectedQty) }} rej
+                  </span>
+                </td>
+                <td class="ds-nowrap">
+                  @if (rec.checklist.length > 0) {
+                    <span class="checklist-pill">
+                      {{ checklistPassedCount(rec) }} / {{ rec.checklist.length }} passed
+                    </span>
+                  } @else {
+                    <span class="muted">No checks</span>
+                  }
+                </td>
+                <td>
+                  <app-status-badge [status]="qcStatusTone(rec.status)" [label]="rec.status" />
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="releaseStatusTone(rec.releaseStatus)"
+                    [label]="rec.releaseStatus"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <div class="qc-inline-actions">
+                    @if (canRelease(rec)) {
+                      <button
+                        *finishedGoodsScope="'approve'"
+                        type="button"
+                        class="btn sm primary"
+                        (click)="openReleaseModal(rec)"
+                      >
+                        Release to Stock
+                      </button>
+                    }
+                    <app-row-actions
+                      #rowActions
+                      [recordLabel]="rec.qcNumber"
+                      [menuId]="'fg-qc-actions-' + $index"
+                      (view)="selected.set(rec)"
+                    >
+                      @if (canRelease(rec)) {
+                        <button
+                          *finishedGoodsScope="'approve'"
+                          type="button"
+                          (click)="rowActions.closeMenu(); openReleaseModal(rec)"
+                        >
+                          Release to Stock
+                        </button>
+                      }
+                      @if (rec.releaseStatus !== 'released') {
+                        <button
+                          *finishedGoodsScope="'update'"
+                          type="button"
+                          (click)="rowActions.closeMenu(); openEdit(rec)"
+                        >
+                          Edit inspection
+                        </button>
+                      }
+                      @if (rec.releaseStatus !== 'released') {
+                        <button
+                          *finishedGoodsScope="'delete'"
+                          type="button"
+                          class="danger"
+                          (click)="rowActions.closeMenu(); deleteTarget.set(rec)"
+                        >
+                          Delete
+                        </button>
+                      }
+                    </app-row-actions>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit QC Inspection Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      appRecordEditor
+      aria-label="Quality control inspection editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingRecord() ? 'Editing ' + editingRecord()!.qcNumber : 'New QC Inspection' }}
+          </span>
+          <h2 class="modal-heading">
+            {{
+              editingId() ? 'Update Inspection & Lab Checklist' : 'Record Batch Quality Inspection'
+            }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="section-caption">Batch &amp; Product Details</div>
+          <div class="form-grid">
+            @if (!editingId()) {
+              <label class="full-span">
+                Select Product from Catalogue (optional)
+                <app-select
+                  [options]="catalogueOptions()"
+                  [value]="formProductId()"
+                  (valueChange)="onCatalogueProductChange($event)"
+                  searchPlaceholder="Search catalogue SKU…"
+                  ariaLabel="Catalogue Product"
+                />
+              </label>
+            }
+            <label>
+              SKU *
+              <input
+                type="text"
+                class="mono"
+                [disabled]="!!editingId()"
+                [ngModel]="formSku()"
+                (ngModelChange)="formSku.set($event.toUpperCase())"
+                placeholder="e.g. FG-UPR-GP100"
+              />
+            </label>
+            <label>
+              Product Name *
+              <input
+                type="text"
+                [disabled]="!!editingId()"
+                [ngModel]="formProductName()"
+                (ngModelChange)="formProductName.set($event)"
+              />
+            </label>
+            <label>
+              Batch Number *
+              <input
+                type="text"
+                class="mono"
+                [disabled]="!!editingId()"
+                [ngModel]="formBatchNumber()"
+                (ngModelChange)="formBatchNumber.set($event.toUpperCase())"
+                placeholder="e.g. B-2026-004"
+              />
+            </label>
+            <label>
+              Unit
+              <app-select
+                [options]="unitOptions"
+                [disabled]="!!editingId()"
+                [value]="formUnit()"
+                (valueChange)="formUnit.set($event)"
+                ariaLabel="Unit"
+              />
+            </label>
+            <label>
+              Inspector Name
+              <input
+                type="text"
+                [ngModel]="formInspectorName()"
+                (ngModelChange)="formInspectorName.set($event)"
+                placeholder="QC Lab Chemist"
+              />
+            </label>
+            <label>
+              Inspection Date
+              <input
+                type="date"
+                [ngModel]="formInspectionDate()"
+                (ngModelChange)="formInspectionDate.set($event)"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="section-row">
+            <div class="section-caption">Quantities &amp; Verdict</div>
+            <button type="button" class="btn sm" (click)="approveFullQuantity()">
+              Approve Full Qty &amp; Mark Passed
+            </button>
+          </div>
+          <div class="form-grid">
+            <label>
+              Inspected Qty ({{ formUnit() }}) *
+              <input
+                type="number"
+                min="0.001"
+                step="0.01"
+                [ngModel]="formInspectedQty()"
+                (ngModelChange)="formInspectedQty.set(+$event)"
+              />
+            </label>
+            <label>
+              Approved Qty ({{ formUnit() }})
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formApprovedQty()"
+                (ngModelChange)="formApprovedQty.set(+$event)"
+              />
+            </label>
+            <label>
+              Rejected Qty ({{ formUnit() }})
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [ngModel]="formRejectedQty()"
+                (ngModelChange)="formRejectedQty.set(+$event)"
+              />
+            </label>
+            <label>
+              Inspection Status
+              <app-select
+                [options]="qcStatusOptions"
+                [value]="formStatus()"
+                (valueChange)="formStatus.set($any($event))"
+                [searchable]="false"
+                ariaLabel="Inspection Status"
+              />
+            </label>
+          </div>
+
+          @if (formRejectedQty() > 0 || formStatus() === 'failed') {
+            <label class="stacked-field">
+              Rejection Reason
+              <input
+                type="text"
+                [ngModel]="formRejectionReason()"
+                (ngModelChange)="formRejectionReason.set($event)"
+                placeholder="e.g. Viscosity out of spec / Gel time drift"
+              />
+            </label>
+          }
+
+          <label class="stacked-field">
+            Lab Remarks
+            <textarea
+              rows="2"
+              [ngModel]="formRemarks()"
+              (ngModelChange)="formRemarks.set($event)"
+              placeholder="Observations, COA reference, or hold notes"
+            ></textarea>
+          </label>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="section-row">
+            <div class="section-caption">
+              Inspection Checklist ({{ formChecklist().length }} checks)
+            </div>
+            <button type="button" class="btn sm" (click)="addChecklistRow()">
+              + Add check row
+            </button>
+          </div>
+
+          <div class="checklist-rows">
+            @for (row of formChecklist(); track $index) {
+              <div class="checklist-row">
+                <label>
+                  Parameter
+                  <input
+                    type="text"
+                    [ngModel]="row.parameter"
+                    (ngModelChange)="updateChecklistField($index, 'parameter', $event)"
+                    placeholder="e.g. Viscosity"
+                  />
+                </label>
+                <label>
+                  Specification
+                  <input
+                    type="text"
+                    [ngModel]="row.specification"
+                    (ngModelChange)="updateChecklistField($index, 'specification', $event)"
+                    placeholder="e.g. 350-450 cPs"
+                  />
+                </label>
+                <label>
+                  Actual Result
+                  <input
+                    type="text"
+                    [ngModel]="row.actualResult"
+                    (ngModelChange)="updateChecklistField($index, 'actualResult', $event)"
+                    placeholder="e.g. 410 cPs"
+                  />
+                </label>
+                <div class="checklist-toggle-col">
+                  <span class="field-label">Result</span>
+                  <div class="checklist-actions">
+                    <button
+                      type="button"
+                      class="btn sm"
+                      [class.pass-btn]="row.passed"
+                      [class.fail-btn]="!row.passed"
+                      (click)="updateChecklistField($index, 'passed', !row.passed)"
+                    >
+                      {{ row.passed ? 'PASS' : 'FAIL' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn sm danger-ghost"
+                      aria-label="Remove checklist row"
+                      (click)="removeChecklistRow($index)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveInspection()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Inspection' : 'Create Inspection' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Release to Stock Confirmation Modal -->
+@if (releaseTarget(); as target) {
+  <div class="sales-modal-backdrop" (click)="!saving() && releaseTarget.set(null)">
+    <div
+      class="sales-modal sm"
+      appRecordEditor
+      aria-label="Release QC batch to finished goods stock"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge create">QC Stock Release</span>
+          <h2 class="modal-heading">Release {{ target.qcNumber }} to Stock</h2>
+        </div>
+        <button
+          type="button"
+          class="btn sm"
+          [disabled]="saving()"
+          (click)="releaseTarget.set(null)"
+        >
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        <div class="release-summary-box">
+          <div>
+            <strong>{{ target.sku }}</strong> — {{ target.productName }}
+          </div>
+          <div class="mono muted">Batch {{ target.batchNumber }}</div>
+          <div class="release-qty-row">
+            <span class="qty-approved">
+              +{{ qtyFmt(target.approvedQty) }} {{ target.unit }} → Available Stock
+            </span>
+            @if (target.rejectedQty > 0) {
+              <span class="qty-rejected">
+                {{ qtyFmt(target.rejectedQty) }} {{ target.unit }} → Rejected Stock
+              </span>
+            }
+          </div>
+        </div>
+
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="full-span">
+              Released By
+              <input
+                type="text"
+                [ngModel]="releaseBy()"
+                (ngModelChange)="releaseBy.set($event)"
+                placeholder="Approving QA Manager"
+              />
+            </label>
+            <label class="full-span">
+              Release Remarks
+              <textarea
+                rows="2"
+                [ngModel]="releaseRemarks()"
+                (ngModelChange)="releaseRemarks.set($event)"
+                placeholder="COA verified and approved for warehouse release"
+              ></textarea>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="releaseTarget.set(null)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="confirmRelease()">
+          {{ saving() ? 'Releasing…' : 'Confirm Release to Stock' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- QC Detail Drawer -->
+@if (selected(); as rec) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Quality control inspection details"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">QC Inspection</span>
+            <h2 class="mono">{{ rec.qcNumber }}</h2>
+            <app-status-badge [status]="qcStatusTone(rec.status)" [label]="rec.status" />
+            <app-status-badge
+              [status]="releaseStatusTone(rec.releaseStatus)"
+              [label]="rec.releaseStatus"
+            />
+          </div>
+          <p class="muted">{{ rec.sku }} — {{ rec.productName }} · Batch {{ rec.batchNumber }}</p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Inspected Qty</small>
+              <strong class="tnum">{{ qtyFmt(rec.inspectedQty) }} {{ rec.unit }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Approved Qty</small>
+              <strong class="tnum qty-approved"
+                >{{ qtyFmt(rec.approvedQty) }} {{ rec.unit }}</strong
+              >
+            </div>
+            <div class="detail-meta-item">
+              <small>Rejected Qty</small>
+              <strong class="tnum qty-rejected"
+                >{{ qtyFmt(rec.rejectedQty) }} {{ rec.unit }}</strong
+              >
+            </div>
+            <div class="detail-meta-item">
+              <small>Inspector &amp; Date</small>
+              <span>{{ rec.inspectorName || '—' }} · {{ dateFmt(rec.inspectionDate) }}</span>
+            </div>
+            @if (rec.productionOrderNumber || rec.productionReceiptNumber) {
+              <div class="detail-meta-item">
+                <small>Manufacturing Ref</small>
+                <span class="mono">
+                  {{ rec.productionOrderNumber || '—' }} / {{ rec.productionReceiptNumber || '—' }}
+                </span>
+              </div>
+            }
+            @if (rec.releasedAt) {
+              <div class="detail-meta-item">
+                <small>Released Audit</small>
+                <span>{{ rec.releasedBy || 'QA' }} · {{ dateTimeFmt(rec.releasedAt) }}</span>
+              </div>
+            }
+          </div>
+        </div>
+
+        @if (rec.releaseStatus !== 'released' && !canRelease(rec)) {
+          <div class="release-hint" role="note">
+            To enable <strong>Release to Stock</strong>, update this inspection to status
+            <strong>Passed</strong> with <strong>Approved Qty &gt; 0</strong>.
+          </div>
+        }
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">Lab Inspection Checklist</div>
+          @if (rec.checklist.length === 0) {
+            <p class="muted">No checklist parameters recorded.</p>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Parameter</th>
+                    <th>Specification</th>
+                    <th>Actual Result</th>
+                    <th>Outcome</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of rec.checklist; track $index) {
+                    <tr>
+                      <td>
+                        <strong>{{ row.parameter }}</strong>
+                      </td>
+                      <td>{{ row.specification || '—' }}</td>
+                      <td class="mono">{{ row.actualResult || '—' }}</td>
+                      <td>
+                        <app-status-badge
+                          [status]="row.passed ? 'converted' : 'expired'"
+                          [label]="row.passed ? 'Pass' : 'Fail'"
+                        />
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        @if (rec.rejectionReason || rec.remarks) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Notes &amp; Remarks</div>
+            @if (rec.rejectionReason) {
+              <p class="qty-rejected">
+                <strong>Rejection Reason:</strong> {{ rec.rejectionReason }}
+              </p>
+            }
+            @if (rec.remarks) {
+              <p class="muted">{{ rec.remarks }}</p>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        @if (rec.releaseStatus !== 'released') {
+          <button *finishedGoodsScope="'update'" type="button" class="btn" (click)="openEdit(rec)">
+            Edit inspection
+          </button>
+        }
+        @if (canRelease(rec)) {
+          <button
+            *finishedGoodsScope="'approve'"
+            type="button"
+            class="btn primary"
+            (click)="openReleaseModal(rec)"
+          >
+            Release to Stock
+          </button>
+        }
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete QC Record ' + (deleteTarget()?.qcNumber || '')"
+  [message]="
+    'Delete QC inspection ' +
+    (deleteTarget()?.qcNumber || '') +
+    '? Released QC records cannot be deleted.'
+  "
+  confirmLabel="Delete QC Record"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

@@ -1,0 +1,724 @@
+<section class="ds-list-page" aria-label="Work in progress">
+  <app-page-header
+    title="Work in progress"
+    description="Track reactor stage execution, completion percentages, shift hours, and raw material consumption against issued quantities."
+  >
+    <button type="button" class="btn" (click)="exportCsv()" [disabled]="filtered().length === 0">
+      Export CSV
+    </button>
+    <button *manufacturingScope="'write'" type="button" class="btn primary" (click)="openCreate()">
+      + Add WIP stage
+    </button>
+  </app-page-header>
+
+  @if (error() && !editorOpen()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="ds-stat-grid ds-stat-grid-four" aria-label="WIP summary">
+    <app-stat-card
+      tone="primary"
+      icon="⚙"
+      label="Active stages"
+      [value]="kpis().inProgressCount"
+      note="Currently running on floor"
+    />
+    <app-stat-card
+      tone="warning"
+      icon="⏸"
+      label="On hold"
+      [value]="kpis().onHoldCount"
+      note="Awaiting QC or utilities"
+    />
+    <app-stat-card
+      tone="success"
+      icon="✓"
+      label="Completed stages"
+      [value]="kpis().completedCount"
+      note="Out of {{ kpis().total }} stages"
+    />
+    <app-stat-card
+      tone="default"
+      icon="%"
+      label="Avg stage progress"
+      [value]="kpis().avgPct + '%'"
+      note="Across tracked stages"
+    />
+  </section>
+
+  <section class="ds-table-card" aria-label="Work in progress list">
+    <div class="ds-table-toolbar">
+      <div class="ds-table-controls">
+        <app-list-sort #listSort [rows]="filtered()" [options]="sortOptions" />
+        <app-filter-tabs
+          [options]="statusTabs()"
+          [selected]="statusFilter()"
+          (selectedChange)="statusFilter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search work in progress"
+          placeholder="Search WIP #, order #, stage, operator…"
+          [ngModel]="searchTerm()"
+          (ngModelChange)="searchTerm.set($event)"
+        />
+      </div>
+    </div>
+
+    @if (loading()) {
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    } @else if (filtered().length === 0) {
+      <app-empty-state
+        title="No WIP stage records found"
+        description="Log a reaction, blending, or filling stage for an active Production Order."
+      >
+        <button
+          *manufacturingScope="'write'"
+          type="button"
+          class="btn primary"
+          (click)="openCreate()"
+        >
+          + Add WIP stage
+        </button>
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Work in progress table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">WIP #</th>
+              <th scope="col">Production Order</th>
+              <th scope="col">Stage</th>
+              <th scope="col">Operator</th>
+              <th scope="col" class="ds-number">Progress</th>
+              <th scope="col" class="ds-number">Hours (Act / Plan)</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="ds-number">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of listSort.sortedRows(); track row._id) {
+              <tr class="clickable-row" (click)="selected.set(row)">
+                <td class="ds-record-number ds-nowrap">{{ row.wipNumber }}</td>
+                <td class="mono">
+                  <strong>{{ row.productionOrderNumber }}</strong>
+                </td>
+                <td>
+                  <strong>#{{ row.stageSequence }} {{ row.stageName }}</strong>
+                  @if (row.consumedMaterials.length > 0) {
+                    <div class="muted">{{ row.consumedMaterials.length }} material(s) tracked</div>
+                  }
+                </td>
+                <td>{{ row.operatorName || '—' }}</td>
+                <td class="ds-number ds-nowrap">
+                  <div class="mfg-inline-progress">
+                    <div class="mfg-progress-track">
+                      <div class="mfg-progress-fill" [style.width.%]="row.completionPct"></div>
+                    </div>
+                    <strong class="tnum">{{ row.completionPct }}%</strong>
+                  </div>
+                </td>
+                <td class="ds-number tnum ds-nowrap">
+                  {{ qtyFmt(row.actualHours) }} / {{ qtyFmt(row.plannedHours) }} h
+                </td>
+                <td>
+                  <app-status-badge
+                    [status]="toneOf(row.status)"
+                    [label]="statusLabel(row.status)"
+                  />
+                </td>
+                <td class="ds-number" (click)="$event.stopPropagation()">
+                  <app-row-actions
+                    #rowActions
+                    [recordLabel]="row.wipNumber"
+                    [menuId]="'wip-actions-' + $index"
+                    (view)="selected.set(row)"
+                  >
+                    <button
+                      *manufacturingScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openStageUpdate(row)"
+                    >
+                      Update Stage Progress
+                    </button>
+                    <button
+                      *manufacturingScope="'update'"
+                      type="button"
+                      (click)="rowActions.closeMenu(); openEdit(row)"
+                    >
+                      Edit Details
+                    </button>
+                    <button
+                      *manufacturingScope="'delete'"
+                      type="button"
+                      class="danger"
+                      (click)="rowActions.closeMenu(); deleteTarget.set(row)"
+                    >
+                      Delete
+                    </button>
+                  </app-row-actions>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>
+
+<!-- Create / Edit WIP Modal -->
+@if (editorOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
+    <div
+      class="sales-modal"
+      aria-label="Work in progress editor"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head" [class.edit]="!!editingId()">
+        <div>
+          <span class="mode-badge" [class.create]="!editingId()" [class.edit]="!!editingId()">
+            {{ editingId() ? 'Editing ' + editingNumber() : 'Process Stage Tracking' }}
+          </span>
+          <h2 class="modal-heading">
+            {{ editingId() ? 'Edit WIP Stage' : 'New WIP Stage' }}
+          </h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label class="span-2">
+              Production Order *
+              <app-select
+                placeholder="Select active Production Order…"
+                searchPlaceholder="Search order #…"
+                [options]="orderOptions()"
+                [value]="formOrderId()"
+                [disabled]="!!editingId()"
+                (valueChange)="onOrderChange($event)"
+                ariaLabel="Production Order"
+              />
+            </label>
+            <label>
+              Stage Name *
+              <input
+                type="text"
+                [ngModel]="formStageName()"
+                (ngModelChange)="formStageName.set($event)"
+                placeholder="e.g. Heating & Reaction"
+              />
+            </label>
+            <label>
+              Stage Sequence *
+              <input
+                type="number"
+                min="1"
+                step="1"
+                [ngModel]="formStageSequence()"
+                (ngModelChange)="formStageSequence.set(+$event)"
+              />
+            </label>
+            <div class="span-2 mfg-preset-row">
+              <span class="muted">Quick presets:</span>
+              @for (preset of stagePresets; track preset) {
+                <button type="button" class="btn sm" (click)="formStageName.set(preset)">
+                  {{ preset }}
+                </button>
+              }
+            </div>
+            <label>
+              Stage Status
+              <app-select
+                [options]="wipStatusOptions"
+                [value]="formStatus()"
+                (valueChange)="formStatus.set($any($event))"
+                ariaLabel="Stage status"
+              />
+            </label>
+            <label>
+              Completion % ({{ formCompletionPct() }}%)
+              <div class="mfg-range-pair">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  aria-label="Completion percentage slider"
+                  [ngModel]="formCompletionPct()"
+                  (ngModelChange)="formCompletionPct.set(+$event)"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  aria-label="Completion percentage"
+                  [ngModel]="formCompletionPct()"
+                  (ngModelChange)="formCompletionPct.set(+$event)"
+                />
+              </div>
+            </label>
+            <label>
+              Planned Hours
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                [ngModel]="formPlannedHours()"
+                (ngModelChange)="formPlannedHours.set(+$event)"
+              />
+            </label>
+            <label>
+              Actual Hours
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                [ngModel]="formActualHours()"
+                (ngModelChange)="formActualHours.set(+$event)"
+              />
+            </label>
+            <label class="span-2">
+              Operator Name
+              <input
+                type="text"
+                [ngModel]="formOperatorName()"
+                (ngModelChange)="formOperatorName.set($event)"
+                placeholder="Kettle operator / technician"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <div class="mfg-section-head">
+            <div>
+              <h3>Material Consumption (vs Issued Qty)</h3>
+              <p class="muted">
+                Consumed qty cannot exceed issued qty when issued qty is recorded.
+              </p>
+            </div>
+            <button type="button" class="btn sm" (click)="addConsumedLine('editor')">
+              + Add Material
+            </button>
+          </div>
+
+          @if (formConsumed().length === 0) {
+            <p class="muted">
+              No issued material lines preloaded yet. Add rows manually if needed.
+            </p>
+          } @else {
+            <div class="table-wrap">
+              <table class="mfg-lines-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Material</th>
+                    <th class="num">Issued Qty</th>
+                    <th class="num">Consumed Qty</th>
+                    <th>Unit</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of formConsumed(); track $index) {
+                    <tr>
+                      <td>
+                        <input
+                          type="text"
+                          aria-label="Material code"
+                          [ngModel]="m.materialCode"
+                          (ngModelChange)="
+                            updateConsumedField('editor', $index, 'materialCode', $event)
+                          "
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          aria-label="Material name"
+                          [ngModel]="m.materialName"
+                          (ngModelChange)="
+                            updateConsumedField('editor', $index, 'materialName', $event)
+                          "
+                        />
+                      </td>
+                      <td class="num">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label="Issued qty"
+                          [ngModel]="m.issuedQty"
+                          (ngModelChange)="
+                            updateConsumedField('editor', $index, 'issuedQty', +$event)
+                          "
+                        />
+                      </td>
+                      <td class="num">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label="Consumed qty"
+                          [ngModel]="m.consumedQty"
+                          (ngModelChange)="
+                            updateConsumedField('editor', $index, 'consumedQty', +$event)
+                          "
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="text"
+                          aria-label="Unit"
+                          [ngModel]="m.unit"
+                          (ngModelChange)="updateConsumedField('editor', $index, 'unit', $event)"
+                        />
+                      </td>
+                      <td class="num">
+                        <button
+                          type="button"
+                          class="btn sm danger-ghost"
+                          aria-label="Remove material row"
+                          (click)="removeConsumedLine('editor', $index)"
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        <div class="modal-card-section">
+          <label>
+            Stage Observations / Notes
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+              placeholder="Exotherm temperature, viscosity check, or hold reason…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveWip()">
+          {{ saving() ? 'Saving…' : editingId() ? 'Save Changes' : 'Create WIP Stage' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Quick Stage Progress Modal -->
+@if (stageTarget(); as wip) {
+  <div class="sales-modal-backdrop" (click)="!saving() && stageTarget.set(null)">
+    <div
+      class="sales-modal"
+      aria-label="Update WIP stage progress"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head edit">
+        <div>
+          <span class="mode-badge edit">{{ wip.wipNumber }} · {{ wip.productionOrderNumber }}</span>
+          <h2 class="modal-heading">Update Stage: {{ wip.stageName }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="stageTarget.set(null)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (stageError()) {
+          <p class="notice error" role="alert">{{ stageError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Stage Status
+              <app-select
+                [options]="wipStatusOptions"
+                [value]="stageStatus()"
+                (valueChange)="stageStatus.set($any($event))"
+                ariaLabel="Stage status"
+              />
+            </label>
+            <label>
+              Completion % ({{ stageCompletionPct() }}%)
+              <div class="mfg-range-pair">
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  aria-label="Stage completion slider"
+                  [ngModel]="stageCompletionPct()"
+                  (ngModelChange)="onStageCompletionChange(+$event)"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  aria-label="Stage completion input"
+                  [ngModel]="stageCompletionPct()"
+                  (ngModelChange)="onStageCompletionChange(+$event)"
+                />
+              </div>
+            </label>
+            <label>
+              Actual Hours
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                [ngModel]="stageActualHours()"
+                (ngModelChange)="stageActualHours.set(+$event)"
+              />
+            </label>
+            <label>
+              Operator Name
+              <input
+                type="text"
+                [ngModel]="stageOperator()"
+                (ngModelChange)="stageOperator.set($event)"
+              />
+            </label>
+          </div>
+        </div>
+
+        @if (stageConsumed().length > 0) {
+          <div class="modal-card-section">
+            <div class="mfg-section-head">
+              <h3>Consumed Materials</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="mfg-lines-table">
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th class="num">Issued Qty</th>
+                    <th class="num">Consumed Qty</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of stageConsumed(); track $index) {
+                    <tr>
+                      <td>
+                        <strong>{{ m.materialName }}</strong>
+                        <span class="muted mono"> ({{ m.materialCode }})</span>
+                      </td>
+                      <td class="num tnum">{{ qtyFmt(m.issuedQty) }} {{ m.unit }}</td>
+                      <td class="num">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          aria-label="Consumed quantity"
+                          [ngModel]="m.consumedQty"
+                          (ngModelChange)="
+                            updateConsumedField('stage', $index, 'consumedQty', +$event)
+                          "
+                        />
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+
+        <div class="modal-card-section">
+          <label>
+            Shift Log / Stage Notes
+            <textarea
+              rows="2"
+              [ngModel]="stageNotes()"
+              (ngModelChange)="stageNotes.set($event)"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="stageTarget.set(null)">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="saving()"
+          (click)="submitStageUpdate()"
+        >
+          {{ saving() ? 'Updating…' : 'Save Stage Progress' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Detail Drawer -->
+@if (selected(); as wip) {
+  <div class="pp-drawer-backdrop" (click)="selected.set(null)">
+    <aside
+      class="pp-drawer sales-drawer"
+      aria-label="Work in progress details"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="pp-drawer-head">
+        <div>
+          <div class="action-row">
+            <span class="mode-badge view">WIP Stage</span>
+            <h2 class="mono">{{ wip.wipNumber }}</h2>
+            <app-status-badge [status]="toneOf(wip.status)" [label]="statusLabel(wip.status)" />
+          </div>
+          <p class="muted">
+            {{ wip.productionOrderNumber }} · Stage #{{ wip.stageSequence }} {{ wip.stageName }}
+          </p>
+        </div>
+        <button type="button" class="btn sm" (click)="selected.set(null)">Close</button>
+      </div>
+
+      <div class="pp-drawer-body">
+        <div class="drawer-section">
+          <div class="mfg-progress-header">
+            <span>Stage Completion</span>
+            <strong class="tnum">{{ wip.completionPct }}%</strong>
+          </div>
+          <div class="mfg-progress-track">
+            <div class="mfg-progress-fill" [style.width.%]="wip.completionPct"></div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-item">
+              <small>Operator</small>
+              <strong>{{ wip.operatorName || '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Hours (Actual / Planned)</small>
+              <strong class="tnum"
+                >{{ qtyFmt(wip.actualHours) }} / {{ qtyFmt(wip.plannedHours) }} h</strong
+              >
+            </div>
+            <div class="detail-meta-item">
+              <small>Started At</small>
+              <strong class="tnum">{{ wip.startedAt ? dateTimeFmt(wip.startedAt) : '—' }}</strong>
+            </div>
+            <div class="detail-meta-item">
+              <small>Completed At</small>
+              <strong class="tnum">{{
+                wip.completedAt ? dateTimeFmt(wip.completedAt) : '—'
+              }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <div class="drawer-section-title">
+            Material Consumption ({{ wip.consumedMaterials.length }})
+          </div>
+          @if (wip.consumedMaterials.length === 0) {
+            <p class="muted">No consumed material rows recorded for this stage.</p>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th class="num">Issued</th>
+                    <th class="num">Consumed</th>
+                    <th class="num">Remaining</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of wip.consumedMaterials; track $index) {
+                    <tr>
+                      <td>
+                        <strong>{{ m.materialName }}</strong>
+                        <div class="muted mono">{{ m.materialCode }}</div>
+                      </td>
+                      <td class="num tnum">{{ qtyFmt(m.issuedQty) }} {{ m.unit }}</td>
+                      <td class="num tnum">
+                        <strong>{{ qtyFmt(m.consumedQty) }} {{ m.unit }}</strong>
+                      </td>
+                      <td class="num tnum">
+                        {{ qtyFmt(Math.max(0, m.issuedQty - m.consumedQty)) }} {{ m.unit }}
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </div>
+
+        @if (wip.notes) {
+          <div class="drawer-section">
+            <div class="drawer-section-title">Stage Notes</div>
+            <p>{{ wip.notes }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="pp-drawer-foot">
+        <button
+          *manufacturingScope="'delete'"
+          type="button"
+          class="btn danger-ghost"
+          (click)="deleteTarget.set(wip)"
+        >
+          Delete
+        </button>
+        <button *manufacturingScope="'update'" type="button" class="btn" (click)="openEdit(wip)">
+          Edit
+        </button>
+        <button
+          *manufacturingScope="'update'"
+          type="button"
+          class="btn primary"
+          (click)="openStageUpdate(wip)"
+        >
+          Update Stage Progress
+        </button>
+      </div>
+    </aside>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="!!deleteTarget()"
+  [title]="'Delete WIP Stage ' + (deleteTarget()?.wipNumber || '')"
+  [message]="'Remove WIP stage ' + (deleteTarget()?.wipNumber || '') + '?'"
+  confirmLabel="Delete Stage"
+  [busy]="saving()"
+  (confirmed)="confirmDelete()"
+  (cancelled)="deleteTarget.set(null)"
+/>

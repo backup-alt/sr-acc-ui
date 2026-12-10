@@ -1,0 +1,218 @@
+<section class="ds-list-page" aria-label="Attendance">
+  <app-page-header title="Attendance">
+    @if (session.can('employees:write')) {
+      <button
+        type="button"
+        class="btn primary"
+        (click)="open()"
+        [disabled]="!eligible().length || saving()"
+      >
+        Log attendance
+      </button>
+    }
+  </app-page-header>
+
+  @if (!loading() && !error() && !eligible().length && session.can('employees:write')) {
+    <div><a class="btn" routerLink="/employees/directory">Assign employee shifts</a></div>
+  }
+
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  @if (editing(); as record) {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <app-employee-editor
+        [title]="record === 'new' ? 'Log attendance' : 'Edit attendance'"
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="closeEditor()"
+      >
+        @if (record === 'new') {
+          <p class="editor-help muted">Required fields are marked *.</p>
+        }
+        <section class="modal-card-section">
+          <h3 class="editor-section-title">Attendance details</h3>
+
+          <div class="form-grid employee-editor-fields">
+            @if (record === 'new') {
+              <label
+                >Employee *<select formControlName="employeeId" required>
+                  <option value="">Select employee</option>
+                  @for (employee of eligible(); track employee._id) {
+                    <option [value]="employee._id">
+                      {{ employee.code }} · {{ employee.name }}
+                    </option>
+                  }
+                </select></label
+              >
+              <label>Date *<input type="date" formControlName="date" required /></label>
+            } @else {
+              <p class="editor-full-width">
+                {{ recordName(employees(), record.employeeId) }} · {{ record.date }}
+              </p>
+            }
+            <label
+              >Check-in<input
+                type="time"
+                formControlName="checkIn"
+                aria-describedby="attendance-punch-help"
+            /></label>
+            <label>Check-out<input type="time" formControlName="checkOut" /></label>
+            <label
+              >Notes<textarea formControlName="notes" maxlength="500" rows="2"></textarea>
+            </label>
+            <p class="editor-full-width muted" id="attendance-punch-help">
+              Leave both times empty to record an absence.
+            </p>
+          </div>
+        </section>
+
+        <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+          Save attendance
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+
+  <section class="ds-table-card employee-panel" aria-label="Attendance filters">
+    <div class="employee-form">
+      <label
+        >Month<input type="month" [ngModel]="month()" (ngModelChange)="changeMonth($event)"
+      /></label>
+      <label
+        >Employee<select [ngModel]="employeeFilter()" (ngModelChange)="changeEmployee($event)">
+          <option value="">All employees</option>
+          @for (employee of employees(); track employee._id) {
+            <option [value]="employee._id">{{ employee.code }} · {{ employee.name }}</option>
+          }
+        </select></label
+      >
+    </div>
+  </section>
+
+  <section class="ds-table-card" aria-labelledby="attendance-summary-title">
+    <div class="ds-table-toolbar">
+      <h2 class="employee-subhead" id="attendance-summary-title">Monthly summary</h2>
+    </div>
+    @if (loading()) {
+      <p class="employee-panel muted" role="status">Loading attendance…</p>
+    } @else if (!records().summary.length) {
+      <app-empty-state title="No attendance recorded for this selection" />
+    } @else {
+      <app-data-table label="Monthly attendance summary">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Employee</th>
+              <th scope="col">Present on time</th>
+              <th scope="col">Late</th>
+              <th scope="col">Absent</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of records().summary; track row.employeeId) {
+              <tr>
+                <td>{{ recordName(employees(), row.employeeId) }}</td>
+                <td>{{ row.present }}</td>
+                <td>{{ row.late }}</td>
+                <td>{{ row.absent }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+
+  <section class="ds-table-card" aria-labelledby="attendance-log-title">
+    <div class="ds-table-toolbar">
+      <h2 class="employee-subhead" id="attendance-log-title">Daily log</h2>
+      <div class="ds-table-controls">
+        <app-list-sort #dailySort [rows]="dailyList.rows()" [options]="dailySorts" />
+        <app-filter-tabs
+          label="Attendance status"
+          [options]="dailyList.filters()"
+          [selected]="dailyList.filter()"
+          (selectedChange)="dailyList.filter.set($event)"
+        />
+        <input
+          type="search"
+          class="ds-search"
+          aria-label="Search employee, shift, or date"
+          placeholder="Search employee, shift, or date"
+          [ngModel]="dailyList.search()"
+          (ngModelChange)="dailyList.search.set($event)"
+        />
+      </div>
+    </div>
+    @if (loading()) {
+      <p class="employee-panel muted" role="status">Loading daily log…</p>
+    } @else if (!dailyList.rows().length) {
+      <app-empty-state
+        [title]="
+          dailyList.narrowed() ? 'No matching attendance entries' : 'No daily attendance entries'
+        "
+      >
+        @if (dailyList.narrowed()) {
+          <button type="button" class="btn" (click)="dailyList.reset()">
+            Clear search and filter
+          </button>
+        }
+      </app-empty-state>
+    } @else {
+      <app-data-table label="Daily attendance log">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Employee</th>
+              <th scope="col">Shift</th>
+              <th scope="col">Check-in</th>
+              <th scope="col">Check-out</th>
+              <th scope="col">Status</th>
+              <th scope="col">Notes</th>
+              @if (session.can('employees:update')) {
+                <th scope="col">Actions</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of dailySort.sortedRows(); track row._id) {
+              <tr>
+                <td>{{ row.date }}</td>
+                <td>{{ recordName(employees(), row.employeeId) }}</td>
+                <td>{{ row.shift.name }}</td>
+                <td>{{ row.checkIn || '—' }}</td>
+                <td>{{ row.checkOut || '—' }}</td>
+                <td><app-status-badge [status]="row.status" /></td>
+                <td>{{ row.notes || '—' }}</td>
+                @if (session.can('employees:update')) {
+                  <td>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      (click)="open(row)"
+                      [disabled]="saving()"
+                      [attr.aria-label]="
+                        'Edit attendance on ' +
+                        row.date +
+                        ' for ' +
+                        recordName(employees(), row.employeeId)
+                      "
+                    >
+                      Edit
+                    </button>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    }
+  </section>
+</section>

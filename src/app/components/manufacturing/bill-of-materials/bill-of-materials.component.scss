@@ -1,0 +1,28 @@
+.modal-heading {
+  margin-top: 6px;
+}
+
+.mfg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 12px;
+  }
+}
+
+.mfg-lines-table {
+  input {
+    width: 100%;
+    min-width: 72px;
+  }
+}

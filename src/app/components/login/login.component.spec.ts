@@ -56,7 +56,9 @@ function createFixtureApi(catalogUnavailable: boolean) {
       const identifier = body && typeof body === 'object' && 'identifier' in body ? body.identifier : undefined;
       purchaseOnly = identifier === 'purchase@example.invalid';
       const scopes = identifier === 'denied@example.invalid' ? []
-        : purchaseOnly ? ['purchase:read'] : ['sales:read', 'sales:write', 'purchase:read'];
+        : purchaseOnly ? ['purchase:read']
+        : identifier === 'employees@example.invalid' ? ['employees:read']
+        : ['sales:read', 'sales:write', 'purchase:read'];
       return of(new HttpResponse({ body: { user: { name: 'Synthetic staff', role: { scopes } } } }));
     }
     return of(new HttpResponse({ body: req.url === '/api/sales/orders' ? [order] : [] }));
@@ -135,14 +137,22 @@ describe('workspace links through sign-in', () => {
     expect(harness.routeNativeElement?.textContent).toContain('Access denied');
   });
 
+  it.each(['/login', '/employees/directory'])('opens the directory for Employees-only staff through %s', async (start) => {
+    const { harness, urlAfterRedirects } = await signIn(start, 'employees@example.invalid');
+    expect(urlAfterRedirects).toBe('/employees/directory');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Employee directory');
+  });
+
   it('lands Purchase-only staff in Purchase after a fresh sign-in', async () => {
     const { urlAfterRedirects } = await signIn('/login', 'purchase@example.invalid');
     expect(urlAfterRedirects).toBe('/purchase/orders');
   });
 
-  it('permits resuming live QR and Payments URLs after sign-in', () => {
+  it('permits resuming live QR, Payments, Manufacturing, and Finished Goods URLs after sign-in', () => {
     expect(postLoginDestination('/qr/507f1f77bcf86cd799439022')).toBe('/qr/507f1f77bcf86cd799439022');
     expect(postLoginDestination('/payments')).toBe('/payments');
+    expect(postLoginDestination('/manufacturing/production-orders')).toBe('/manufacturing/production-orders');
+    expect(postLoginDestination('/finished-goods/quality-control')).toBe('/finished-goods/quality-control');
   });
 
   it.each([
