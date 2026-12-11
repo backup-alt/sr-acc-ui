@@ -53,7 +53,7 @@ const routes: Routes = [
   {
     path: 'others',
     canActivate: [requireSession],
-    data: { scope: 'sales:read' },
+    data: { anyScope: ['sales:read', 'manufacturing:read'] },
     loadChildren: () => import('./components/others/others.module').then((m) => m.OthersModule),
   },
   {

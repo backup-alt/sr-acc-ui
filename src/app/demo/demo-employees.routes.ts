@@ -14,102 +14,154 @@ import type {
 import type { DemoRouteHelpers } from './demo-purchase-stocks.routes';
 
 const departments: Department[] = [
-  { _id: 'dept-1', code: 'PROD', name: 'Production & Kettles', parentId: null, headId: null },
+  { _id: 'dept-1', code: 'PROD', name: 'Production & Reactors', parentId: null, headId: null },
   { _id: 'dept-2', code: 'QC', name: 'Quality Control Lab', parentId: null, headId: null },
-  { _id: 'dept-3', code: 'STORES', name: 'Raw Material & FG Stores', parentId: null, headId: null },
+  { _id: 'dept-3', code: 'STORES', name: 'Stores & Warehouse', parentId: null, headId: null },
+  { _id: 'dept-4', code: 'MAINT', name: 'Plant Maintenance', parentId: null, headId: null },
+  { _id: 'dept-5', code: 'SALES', name: 'Sales & Dispatch', parentId: null, headId: null },
+  { _id: 'dept-6', code: 'ACCTS', name: 'Accounts & HR', parentId: null, headId: null },
 ];
 
 const designations: Designation[] = [
-  { _id: 'desig-1', name: 'Plant Supervisor', departmentId: 'dept-1', level: 3 },
-  { _id: 'desig-2', name: 'QC Chemist', departmentId: 'dept-2', level: 2 },
-  { _id: 'desig-3', name: 'Stores Executive', departmentId: 'dept-3', level: 2 },
+  { _id: 'desig-1', name: 'Plant Shift Supervisor', departmentId: 'dept-1', level: 2 },
+  { _id: 'desig-2', name: 'Reactor Kettle Operator', departmentId: 'dept-1', level: 1 },
+  { _id: 'desig-3', name: 'Diluter & Filling Technician', departmentId: 'dept-1', level: 1 },
+  { _id: 'desig-4', name: 'Senior QC Chemist', departmentId: 'dept-2', level: 2 },
+  { _id: 'desig-5', name: 'Lab Analyst', departmentId: 'dept-2', level: 1 },
+  { _id: 'desig-6', name: 'Storekeeper', departmentId: 'dept-3', level: 2 },
+  { _id: 'desig-7', name: 'Material Handler', departmentId: 'dept-3', level: 1 },
+  { _id: 'desig-8', name: 'Boiler & Maintenance Engineer', departmentId: 'dept-4', level: 2 },
+  { _id: 'desig-9', name: 'Sales & Dispatch Executive', departmentId: 'dept-5', level: 2 },
+  { _id: 'desig-10', name: 'Accounts Officer', departmentId: 'dept-6', level: 2 },
 ];
 
 const shifts: Shift[] = [
-  { _id: 'shift-1', code: 'GEN', name: 'General Shift', startTime: '09:00', endTime: '18:00', graceMinutes: 15, workdays: [1, 2, 3, 4, 5, 6] },
-  { _id: 'shift-2', code: 'NIGHT', name: 'Night Kettle Shift', startTime: '21:00', endTime: '06:00', graceMinutes: 10, workdays: [1, 2, 3, 4, 5, 6] },
+  { _id: 'shift-1', code: 'SHIFT-A', name: 'Shift A (Morning)', startTime: '06:00', endTime: '14:00', graceMinutes: 10, workdays: [1, 2, 3, 4, 5, 6] },
+  { _id: 'shift-2', code: 'SHIFT-B', name: 'Shift B (Afternoon)', startTime: '14:00', endTime: '22:00', graceMinutes: 10, workdays: [1, 2, 3, 4, 5, 6] },
+  { _id: 'shift-3', code: 'SHIFT-C', name: 'Shift C (Night)', startTime: '22:00', endTime: '06:00', graceMinutes: 15, workdays: [1, 2, 3, 4, 5, 6] },
 ];
 
-const employees: Employee[] = [
-  {
-    _id: 'emp-1',
-    code: 'EMP-001',
-    name: 'Arun Kumar',
-    email: 'arun.kumar@srresins.in',
-    mobile: '9840011001',
-    dateOfBirth: '1992-05-14',
-    address: 'Ambattur Industrial Estate, Chennai',
-    joinedOn: '2024-03-01',
-    departmentId: 'dept-1',
-    designationId: 'desig-1',
-    shiftId: 'shift-1',
-    status: 'active',
-  },
-  {
-    _id: 'emp-2',
-    code: 'EMP-002',
-    name: 'Priya Nair',
-    email: 'priya.nair@srresins.in',
-    mobile: '9840011002',
-    dateOfBirth: '1995-09-22',
-    address: 'Korattur, Chennai',
-    joinedOn: '2024-08-12',
-    departmentId: 'dept-2',
-    designationId: 'desig-2',
-    shiftId: 'shift-1',
-    status: 'active',
-  },
+const STAFF_NAMES = [
+  'J. Arun Pandi',
+  'V. Navin',
+  'A. Vikram',
+  'R. Karthikeyan',
+  'M. Senthil Kumar',
+  'S. Pradeep Raj',
+  'K. Vigneshwaran',
+  'P. Muruganandam',
+  'T. Balasubramanian',
+  'D. Rajesh Khanna',
+  'N. Meenakshi',
+  'L. Divya Bharathi',
+  'G. Harishankar',
+  'C. Saravanan',
+  'B. Thirumalai',
+  'E. Gokulnath',
+  'R. Pavithra',
+  'S. Deepika',
+  'K. Manikandan',
+  'M. Sivakumar',
+  'P. Anitha',
+  'V. Jayakumar',
+  'A. Suresh Babu',
+  'T. Nithyanandam',
+  'J. Raghuraman',
 ];
+
+const employees: Employee[] = STAFF_NAMES.map((name, idx) => {
+  const num = idx + 1;
+  const desig = designations[idx % designations.length];
+  const shift = shifts[idx % shifts.length];
+  return {
+    _id: `emp-${num}`,
+    code: `EMP-${String(num).padStart(4, '0')}`,
+    name,
+    email: `emp${num}@srresins-demo.example`,
+    mobile: `9894${String(100000 + num * 211).slice(0, 6)}`,
+    dateOfBirth: `199${num % 8}-0${(num % 9) + 1}-1${num % 9}`,
+    address: `No ${12 + num}, Ambattur Industrial Estate, Chennai`,
+    joinedOn: `202${(num % 4) + 1}-0${(num % 8) + 1}-05`,
+    departmentId: desig.departmentId,
+    designationId: desig._id,
+    shiftId: shift._id,
+    status: num === 25 ? 'inactive' : 'active',
+  };
+});
 
 const leaveTypes: LeaveType[] = [
   { _id: 'lt-1', code: 'CL', name: 'Casual Leave', paid: true },
   { _id: 'lt-2', code: 'SL', name: 'Sick Leave', paid: true },
+  { _id: 'lt-3', code: 'EL', name: 'Earned Leave', paid: true },
+  { _id: 'lt-4', code: 'LWP', name: 'Leave Without Pay', paid: false },
 ];
 
-const attendanceRows: AttendanceRow[] = [
-  {
-    _id: 'att-1',
-    employeeId: 'emp-1',
-    date: '2026-12-10',
-    checkIn: '08:56',
-    checkOut: '18:05',
-    notes: 'Kettle K1 morning batch',
-    status: 'present',
-    shift: { name: 'General Shift', startTime: '09:00', endTime: '18:00', graceMinutes: 15 },
-  },
-  {
-    _id: 'att-2',
-    employeeId: 'emp-2',
-    date: '2026-12-10',
-    checkIn: '09:20',
-    checkOut: '18:10',
-    notes: 'Lab titration run',
-    status: 'late',
-    shift: { name: 'General Shift', startTime: '09:00', endTime: '18:00', graceMinutes: 15 },
-  },
-];
+function empIsoDay(daysOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  return d.toISOString().slice(0, 10);
+}
 
-const leaveBalances: LeaveBalance[] = [
-  { _id: 'lb-1', employeeId: 'emp-1', leaveTypeId: 'lt-1', allocatedDays: 12, usedDays: 2, remainingDays: 10 },
-  { _id: 'lb-2', employeeId: 'emp-2', leaveTypeId: 'lt-1', allocatedDays: 12, usedDays: 1, remainingDays: 11 },
-];
+const attendanceRows: AttendanceRow[] = (() => {
+  const rows: AttendanceRow[] = [];
+  let seq = 1;
+  for (let dayOffset = -3; dayOffset <= -1; dayOffset++) {
+    const dateStr = empIsoDay(dayOffset);
+    employees.forEach((emp, i) => {
+      const sh = shifts[i % shifts.length];
+      const isAbsent = (i + Math.abs(dayOffset)) % 12 === 0;
+      const isLate = !isAbsent && (i + Math.abs(dayOffset)) % 7 === 0;
+      rows.push({
+        _id: `att-${seq++}`,
+        employeeId: emp._id,
+        date: dateStr,
+        checkIn: isAbsent ? null : isLate ? '06:22' : sh.startTime,
+        checkOut: isAbsent ? null : sh.endTime,
+        notes: isAbsent ? 'On approved leave' : isLate ? 'Traffic delay' : '',
+        status: isAbsent ? 'absent' : isLate ? 'late' : 'present',
+        shift: { name: sh.name, startTime: sh.startTime, endTime: sh.endTime, graceMinutes: sh.graceMinutes },
+      });
+    });
+  }
+  return rows;
+})();
 
-const leaveRequests: LeaveRequest[] = [
-  {
-    _id: 'lr-1',
-    employeeId: 'emp-2',
-    leaveTypeId: 'lt-1',
-    firstDay: '2026-12-18',
-    lastDay: '2026-12-19',
-    reason: 'Family function',
-    workDates: ['2026-12-18', '2026-12-19'],
-    paid: true,
-    status: 'pending',
-    reviewNote: '',
-    reviewedAt: null,
-    reviewedBy: null,
-  },
-];
+const leaveBalances: LeaveBalance[] = employees.flatMap((emp, idx) =>
+  leaveTypes.slice(0, 2).map((lt) => {
+    const allocatedDays = lt.code === 'CL' ? 12 : 8;
+    const usedDays = (idx + (lt.code === 'CL' ? 1 : 0)) % 4;
+    return {
+      _id: `lb-${emp._id}-${lt.code.toLowerCase()}`,
+      employeeId: emp._id,
+      leaveTypeId: lt._id,
+      allocatedDays,
+      usedDays,
+      remainingDays: allocatedDays - usedDays,
+    };
+  }),
+);
+
+const leaveRequests: LeaveRequest[] = Array.from({ length: 16 }, (_, idx) => {
+  const i = idx + 1;
+  const emp = employees[(i - 1) % employees.length];
+  const lt = leaveTypes[(i - 1) % leaveTypes.length];
+  const day = empIsoDay(i);
+  const status: LeaveRequest['status'] = i % 3 === 0 ? 'approved' : i % 5 === 0 ? 'rejected' : 'pending';
+  return {
+    _id: `lr-${i}`,
+    employeeId: emp._id,
+    leaveTypeId: lt._id,
+    firstDay: day,
+    lastDay: day,
+    reason: ['Family function', 'Medical checkup', 'Personal errand', 'Outstation travel'][i % 4],
+    workDates: [day],
+    paid: lt.paid,
+    status,
+    reviewNote: status === 'pending' ? '' : `Reviewed by HR (${status})`,
+    reviewedAt: status === 'pending' ? null : new Date().toISOString(),
+    reviewedBy: status === 'pending' ? null : 'HR Admin',
+  };
+});
 
 export function handleEmployeesDemoRoute(
   path: string,

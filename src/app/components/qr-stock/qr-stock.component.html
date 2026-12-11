@@ -18,7 +18,7 @@
         <a
           class="btn sm primary"
           [routerLink]="['/login']"
-          [queryParams]="{ next: '/qr/' + activeId() }"
+          [queryParams]="{ next: (isItemView() ? '/qr/item/' : '/qr/') + activeId() }"
         >
           Sign in to update
         </a>
@@ -34,7 +34,226 @@
     <div class="qr-card">
       <p class="notice error" role="alert">{{ error() }}</p>
     </div>
-  } @else if (detail(); as d) {
+  } @else if (itemDetail(); as d) {
+    @if (notice()) {
+      <p class="notice success" role="status">{{ notice() }}</p>
+    }
+
+    <!-- Individual Drum / Unit QR Hero -->
+    <article class="qr-card qr-hero">
+      <div class="qr-hero-head">
+        <div class="qr-badges">
+          <span class="mode-badge view">{{ d.item.unitLabel || 'One drum' }} QR</span>
+          <span [class]="d.item.status === 'taken' ? 'pill neutral' : 'pill green'">
+            <span>{{ d.item.status === 'taken' ? 'Taken' : 'Stored' }}</span>
+          </span>
+          <span [class]="expiryPillClass(d.item.expiryStatus)">
+            <span>{{ expiryLabel(d.item.expiryStatus, d.item.daysToExpiry, d.item.expiryDate) }}</span>
+          </span>
+        </div>
+        <button type="button" class="btn sm primary" (click)="openUsageModal()">
+          Record Usage Scan
+        </button>
+      </div>
+
+      <div class="qr-hero-grid">
+        <div class="qr-identity">
+          <h1>{{ d.item.drumId }} — {{ d.item.materialName }}</h1>
+          <div class="qr-submeta">
+            <span class="mono">{{ d.item.productSku }}</span>
+            <span>· {{ typeLabel(d.product.itemType) }}</span>
+            @if (d.batch) {
+              <span>· Batch <strong class="mono">{{ d.batch.sku }}</strong></span>
+            }
+          </div>
+          <p class="muted qr-object-id mono">QR Code: {{ d.item.qrCode }} · ID: {{ d.item._id }}</p>
+        </div>
+
+        <div class="qr-qty-box">
+          <small class="muted">Live Batch Available</small>
+          <div class="qr-qty-value tnum">
+            {{ liveQty() }} <span class="qr-unit">{{ d.product.unit }}</span>
+          </div>
+          <small class="muted">
+            Drum Status:
+            <strong>{{ d.item.status === 'taken' ? 'Taken' : 'Stored' }}</strong>
+          </small>
+        </div>
+      </div>
+
+      <div class="qr-meta-grid">
+        <div class="qr-meta-item">
+          <small>Drum ID</small>
+          <strong class="mono">{{ d.item.drumId }}</strong>
+        </div>
+        <div class="qr-meta-item">
+          <small>Material Name</small>
+          <strong>{{ d.item.materialName }}</strong>
+        </div>
+        <div class="qr-meta-item">
+          <small>Product SKU</small>
+          <span class="mono">{{ d.item.productSku }}</span>
+        </div>
+        <div class="qr-meta-item">
+          <small>Unit</small>
+          <span>{{ d.item.unitLabel || 'One drum' }}</span>
+        </div>
+        <div class="qr-meta-item">
+          <small>Location</small>
+          <strong>{{ d.item.location || '—' }}</strong>
+        </div>
+        <div class="qr-meta-item">
+          <small>Date</small>
+          <span class="tnum">{{ dateFmt(d.item.recordedDate) }}</span>
+        </div>
+        <div class="qr-meta-item">
+          <small>Expiry Date</small>
+          <span class="tnum">{{ d.item.expiryDate ? dateFmt(d.item.expiryDate) : 'No expiry' }}</span>
+        </div>
+        <div class="qr-meta-item">
+          <small>Taken Info</small>
+          <span>
+            @if (d.item.status === 'taken') {
+              {{ d.item.takenBy || 'Staff' }} · {{ d.item.takenAt ? formatDateTime(d.item.takenAt) : 'Taken' }}
+            } @else {
+              Not taken yet
+            }
+          </span>
+        </div>
+      </div>
+    </article>
+
+    <!-- Taken / Not Taken Scan Log -->
+    <section class="qr-card" aria-label="Taken and Not Taken scan log">
+      <div class="qr-section-head">
+        <h2>Scan Log (Taken / Not Taken)</h2>
+        <small class="muted">{{ d.item.scanLogs.length }} scan event(s)</small>
+      </div>
+
+      @if (d.item.scanLogs.length === 0) {
+        <p class="muted">No scans have been logged for this drum yet.</p>
+      } @else {
+        <div class="qr-movement-list">
+          @for (log of d.item.scanLogs; track log._id) {
+            <div class="qr-movement-row">
+              <div class="qr-movement-delta">
+                <span [class]="log.action === 'used' ? 'delta-chip delta-down' : 'delta-chip delta-up'">
+                  {{ log.action === 'used' ? 'Used (Taken)' : 'Not Used' }}
+                </span>
+              </div>
+              <div class="qr-movement-info">
+                <div class="qr-movement-title">
+                  <strong>{{ log.resultingStatus === 'taken' ? 'Marked Taken' : 'Kept Stored' }}</strong>
+                </div>
+                <div class="qr-movement-meta muted">
+                  <span>{{ log.scannedBy }}</span>
+                  <span>· {{ formatDateTime(log.scannedAt) }}</span>
+                </div>
+                @if (log.notes) {
+                  <div class="qr-movement-note">{{ log.notes }}</div>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <!-- Immediate Popup Modal: Has this item been used? -->
+    @if (usageModalOpen()) {
+      <div class="sales-modal-backdrop qr-usage-backdrop" (click)="!saving() && usageModalOpen.set(false)">
+        <div
+          class="sales-modal qr-usage-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Has this item been used?"
+          (click)="$event.stopPropagation()"
+        >
+          <div class="sales-modal-head">
+            <div>
+              <span class="mode-badge view">{{ d.item.drumId }} · {{ d.item.unitLabel || 'One drum' }}</span>
+              <h2 class="modal-heading">Has this item been used?</h2>
+            </div>
+            <button type="button" class="btn sm" [disabled]="saving()" (click)="usageModalOpen.set(false)">
+              Close
+            </button>
+          </div>
+
+          <div class="sales-modal-body">
+            @if (actionError()) {
+              <p class="notice error" role="alert">{{ actionError() }}</p>
+            }
+
+            @if (scanAuthPrompt() && !d.authenticated) {
+              <div class="qr-auth-cta">
+                <a
+                  class="btn primary"
+                  [routerLink]="['/login']"
+                  [queryParams]="{ next: '/qr/item/' + d.item._id }"
+                >
+                  Sign in to continue
+                </a>
+              </div>
+            }
+
+            <div class="qr-modal-summary">
+              <div><strong>{{ d.item.materialName }}</strong></div>
+              <div class="muted mono">{{ d.item.productSku }} · Loc: {{ d.item.location || '—' }}</div>
+              <div class="qr-modal-badges">
+                <span [class]="d.item.status === 'taken' ? 'pill neutral' : 'pill green'">
+                  <span>Current status: {{ d.item.status === 'taken' ? 'Taken' : 'Stored' }}</span>
+                </span>
+                <span [class]="expiryPillClass(d.item.expiryStatus)">
+                  <span>{{ expiryLabel(d.item.expiryStatus, d.item.daysToExpiry, d.item.expiryDate) }}</span>
+                </span>
+              </div>
+            </div>
+
+            @if (d.item.status === 'taken') {
+              <p class="notice warning" role="status">
+                This drum is already marked as <strong>Taken</strong>
+                @if (d.item.takenBy) {
+                  by {{ d.item.takenBy }}
+                }
+                @if (d.item.takenAt) {
+                  on {{ formatDateTime(d.item.takenAt) }}
+                }.
+              </p>
+            }
+
+            <label class="qr-scan-notes-field">
+              Notes (optional)
+              <input
+                type="text"
+                placeholder="e.g. Charged to Reactor R12MT, checked seal…"
+                [ngModel]="scanNotes()"
+                (ngModelChange)="scanNotes.set($event)"
+              />
+            </label>
+
+            <div class="qr-usage-actions">
+              <button
+                type="button"
+                class="btn primary qr-used-btn"
+                [disabled]="saving() || d.item.status === 'taken'"
+                (click)="submitItemScan('used')"
+              >
+                {{ saving() ? 'Saving…' : 'Used' }}
+              </button>
+              <button
+                type="button"
+                class="btn qr-not-used-btn"
+                [disabled]="saving()"
+                (click)="submitItemScan('not_used')"
+              >
+                {{ saving() ? 'Saving…' : 'Not Used' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+  } @else if (batchOrStockDetail(); as d) {
     @if (notice()) {
       <p class="notice success" role="status">{{ notice() }}</p>
     }

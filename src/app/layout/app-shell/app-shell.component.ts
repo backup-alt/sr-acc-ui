@@ -23,7 +23,10 @@ export type SalesNavIcon =
   | 'debit-note'
   | 'vendors'
   | 'stocks'
-  | 'payments';
+  | 'payments'
+  | 'operations'
+  | 'manufacturing'
+  | 'employees';
 
 const SIDEBAR_WIDTH_KEY = 'sr-resins.sidebar-width';
 
@@ -45,11 +48,11 @@ const NAV_SECTION_ICONS: Record<NavSection, SalesNavIcon> = {
   Vendor: 'vendors',
   Sales: 'sales-order',
   Purchase: 'purchase-order',
-  Operations: 'work-order',
-  Manufacturing: 'work-order',
+  Operations: 'operations',
+  Manufacturing: 'manufacturing',
   'Finished Goods': 'stocks',
   Payments: 'payments',
-  Employees: 'customers',
+  Employees: 'employees',
 };
 
 interface NavItem {
@@ -58,6 +61,30 @@ interface NavItem {
   label: string;
   icon: SalesNavIcon;
 }
+
+interface ExpiringQrItemAlertView {
+  _id?: string;
+  itemId?: string;
+  itemQrId?: string;
+  productId?: string;
+  productName?: string;
+  materialName?: string;
+  itemName?: string;
+  batchId?: string;
+  batchSku?: string;
+  productSku?: string;
+  drumId?: string;
+  unitLabel?: string;
+  location?: string;
+  expiryDate?: string | null;
+  daysToExpiry?: number | null;
+  expiryStatus?: string;
+  status?: string;
+}
+
+type StockAlertsPayload = StockAlertsResponse & {
+  expiringQrItems?: ExpiringQrItemAlertView[];
+};
 
 const NAV_ITEMS: readonly NavItem[] = [
   { section: 'Customer', route: '/customers/list', label: 'List customers', icon: 'customers' },
@@ -97,6 +124,13 @@ const NAV_ITEMS: readonly NavItem[] = [
   },
   { section: 'Operations', route: '/others/stocks', label: 'Stocks', icon: 'stocks' },
   {
+    section: 'Operations',
+    route: '/others/wastage-scrap',
+    label: 'Wastage & scrap',
+    icon: 'sales-return',
+  },
+  { section: 'Operations', route: '/others/workflow', label: 'Workflow', icon: 'sales-order' },
+  {
     section: 'Manufacturing',
     route: '/manufacturing/bill-of-materials',
     label: 'Bill of materials',
@@ -125,12 +159,6 @@ const NAV_ITEMS: readonly NavItem[] = [
     route: '/manufacturing/production-receipts',
     label: 'Production receipt',
     icon: 'delivery-challan',
-  },
-  {
-    section: 'Manufacturing',
-    route: '/manufacturing/wastage-scrap',
-    label: 'Wastage & scrap',
-    icon: 'sales-return',
   },
   {
     section: 'Finished Goods',
@@ -163,7 +191,7 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: 'delivery-challan',
   },
   { section: 'Payments', route: '/payments', label: 'Payment ledger', icon: 'payments' },
-  { section: 'Employees', route: '/employees/directory', label: 'Employee directory', icon: 'customers' },
+  { section: 'Employees', route: '/employees/directory', label: 'Employee directory', icon: 'employees' },
   { section: 'Employees', route: '/employees/departments', label: 'Departments', icon: 'customers' },
   { section: 'Employees', route: '/employees/designations', label: 'Designations', icon: 'customers' },
   { section: 'Employees', route: '/employees/shifts', label: 'Shifts', icon: 'work-order' },
@@ -199,7 +227,21 @@ export class AppShellComponent implements OnInit {
   protected readonly mobileOpen = signal(false);
   protected readonly accountMenuOpen = signal(false);
   protected readonly stockAlertsOpen = signal(false);
-  protected readonly stockAlerts = signal<StockAlertsResponse | null>(null);
+  protected readonly stockAlerts = signal<StockAlertsPayload | null>(null);
+  protected readonly expiringQrItems = computed<ExpiringQrItemAlertView[]>(() => {
+    const items = this.stockAlerts()?.expiringQrItems;
+    return Array.isArray(items) ? items : [];
+  });
+  protected readonly totalAlertCount = computed(() => {
+    const alerts = this.stockAlerts();
+    if (!alerts) return 0;
+    const summaryCount = alerts.summary?.totalAlerts ?? 0;
+    const fallbackCount =
+      (alerts.lowStockProducts?.length ?? 0) +
+      (alerts.expiringBatches?.length ?? 0) +
+      this.expiringQrItems().length;
+    return Math.max(summaryCount, fallbackCount);
+  });
   protected readonly switchMode = signal(false);
   protected readonly signingOut = signal(false);
   protected readonly switching = signal(false);
@@ -262,6 +304,14 @@ export class AppShellComponent implements OnInit {
       .subscribe((alerts) => {
         if (alerts) this.stockAlerts.set(alerts);
       });
+  }
+
+  protected expiryBadgeLabel(expiryStatus?: string, daysToExpiry?: number | null): string {
+    if (expiryStatus === 'expired') return 'Expired';
+    if (typeof daysToExpiry === 'number') {
+      return daysToExpiry <= 0 ? 'Expired' : `Expires in ${daysToExpiry}d`;
+    }
+    return 'Expiring soon';
   }
 
   protected toggleStockAlerts(): void {

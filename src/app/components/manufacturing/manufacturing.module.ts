@@ -9,7 +9,6 @@ import { ManufacturingRoutingModule } from './manufacturing-routing.module';
 import { MaterialIssuesComponent } from './material-issues/material-issues.component';
 import { ProductionOrdersComponent } from './production-orders/production-orders.component';
 import { ProductionReceiptsComponent } from './production-receipts/production-receipts.component';
-import { WastageScrapComponent } from './wastage-scrap/wastage-scrap.component';
 import { WorkInProgressComponent } from './work-in-progress/work-in-progress.component';
 
 @NgModule({
@@ -19,7 +18,6 @@ import { WorkInProgressComponent } from './work-in-progress/work-in-progress.com
     MaterialIssuesComponent,
     WorkInProgressComponent,
     ProductionReceiptsComponent,
-    WastageScrapComponent,
   ],
   imports: [
     CommonModule,

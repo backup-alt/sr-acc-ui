@@ -23,8 +23,13 @@ import {
   buildCustomerCreditSummary,
   handleSalesMomDemoRoute,
 } from './demo-sales-mom.routes';
-import { handlePublicQrDemoRoute, handleStockBatchDemoRoute } from './demo-stock-batches.routes';
+import {
+  handlePublicQrDemoRoute,
+  handlePublicQrItemDemoRoute,
+  handleStockBatchDemoRoute,
+} from './demo-stock-batches.routes';
 import { buildCustomerSnapshot, createDemoDatabase } from './demo-seed';
+import { handleWorkflowDemoRoute } from './demo-workflow.routes';
 
 const db = createDemoDatabase();
 
@@ -182,6 +187,17 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
   if (publicQrMatch && method === 'GET') {
     const active = Boolean(readSession());
     return handlePublicQrDemoRoute(publicQrMatch[1], db, { ok, fail }, { authenticated: active, canUpdate: active });
+  }
+
+  const publicQrItemMatch = /^\/api\/others\/stocks\/qr-item\/([^/]+)$/.exec(path);
+  if (publicQrItemMatch && method === 'GET') {
+    const active = Boolean(readSession());
+    return handlePublicQrItemDemoRoute(
+      publicQrItemMatch[1],
+      db,
+      { ok, fail },
+      { authenticated: active, canUpdate: active },
+    );
   }
 
   if (!readSession()) {
@@ -962,6 +978,9 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
     nextCode,
     actorName: () => readSession()?.name ?? 'Administrator',
   };
+
+  const workflowRoutes = handleWorkflowDemoRoute(path, method, req.urlWithParams, body, helpers);
+  if (workflowRoutes) return workflowRoutes;
 
   const manufacturingRoutes = handleManufacturingDemoRoute(path, method, req.urlWithParams, body, helpers);
   if (manufacturingRoutes) return manufacturingRoutes;

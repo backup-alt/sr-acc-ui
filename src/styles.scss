@@ -206,7 +206,8 @@ input[type='checkbox'] {
 }
 .status-filter {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .status-filter [aria-pressed='true'] {
   background: var(--accent-tint);
@@ -1391,7 +1392,7 @@ select:disabled {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   padding: 13px 20px;
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -1433,7 +1434,7 @@ select:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 8px;
   white-space: nowrap;
 }
 .btn.danger-ghost {
@@ -1647,65 +1648,74 @@ select:disabled {
     margin: 8mm;
   }
 
-  body.printing-sales-invoice {
-    background: #ffffff !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
-
-  body.printing-sales-invoice * {
-    visibility: hidden;
-  }
-
-  body.printing-sales-invoice .print-hide {
-    display: none !important;
-  }
-
-  body.printing-sales-invoice .tax-invoice-print-root,
-  body.printing-sales-invoice .tax-invoice-print-root * {
-    visibility: visible;
-  }
-
-  body.printing-sales-invoice .tax-invoice-print-root {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100% !important;
-    max-width: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    background: #ffffff !important;
-    box-shadow: none !important;
-  }
-
+  body.printing-sales-invoice,
   body.printing-batch-qr {
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  body.printing-batch-qr * {
-    visibility: hidden;
-  }
-
-  body.printing-batch-qr .print-hide {
+  body.printing-sales-invoice .print-hide,
+  body.printing-sales-invoice .sidebar,
+  body.printing-sales-invoice .topbar,
+  body.printing-sales-invoice .shell-error,
+  body.printing-sales-invoice .ds-list-page,
+  body.printing-sales-invoice .pp-drawer-backdrop,
+  body.printing-sales-invoice .sales-modal-backdrop,
+  body.printing-sales-invoice app-confirm-dialog,
+  body.printing-batch-qr .print-hide,
+  body.printing-batch-qr .sidebar,
+  body.printing-batch-qr .topbar,
+  body.printing-batch-qr .shell-error,
+  body.printing-batch-qr .ds-list-page,
+  body.printing-batch-qr .pp-drawer-backdrop,
+  body.printing-batch-qr .sales-modal-backdrop:not(.qr-modal-backdrop),
+  body.printing-batch-qr app-confirm-dialog {
     display: none !important;
   }
 
-  body.printing-batch-qr .batch-qr-print-root,
-  body.printing-batch-qr .batch-qr-print-root * {
-    visibility: visible;
-  }
-
+  body.printing-sales-invoice html,
+  body.printing-sales-invoice app-root,
+  body.printing-sales-invoice app-shell,
+  body.printing-sales-invoice .shell,
+  body.printing-sales-invoice .workarea,
+  body.printing-sales-invoice .workspace-main,
+  body.printing-sales-invoice app-sales-invoices,
+  body.printing-sales-invoice app-sales-invoice-print,
+  body.printing-sales-invoice .ti-modal-backdrop,
+  body.printing-sales-invoice .ti-modal-shell,
+  body.printing-sales-invoice .ti-scroll-stage,
+  body.printing-sales-invoice .tax-invoice-print-root,
+  body.printing-batch-qr html,
+  body.printing-batch-qr app-root,
+  body.printing-batch-qr app-shell,
+  body.printing-batch-qr .shell,
+  body.printing-batch-qr .workarea,
+  body.printing-batch-qr .workspace-main,
+  body.printing-batch-qr app-stocks,
+  body.printing-batch-qr app-batch-qr-modal,
+  body.printing-batch-qr .sales-modal-backdrop.qr-modal-backdrop,
+  body.printing-batch-qr .sales-modal.qr-print-modal,
+  body.printing-batch-qr .sales-modal-body,
   body.printing-batch-qr .batch-qr-print-root {
-    position: absolute !important;
-    top: 0 !important;
-    left: 0 !important;
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
     width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
     background: #ffffff !important;
+    transform: none !important;
   }
 }

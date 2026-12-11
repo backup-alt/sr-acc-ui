@@ -1,9 +1,14 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import type {
+  BatchItemScanAction,
+  CreateBatchQrItemsPayload,
+  CreateBatchQrItemsResponse,
+  PrintBatchQrItemsResponse,
   PurchaseOrderOption,
   StockAdjustPayload,
   StockAlertsResponse,
+  StockBatchItemsResponse,
   StockBatchPayload,
   StockBatchUpdatePayload,
   StockItemPayload,
@@ -12,7 +17,9 @@ import type {
   StockOptionProduct,
   StockProductConfigPayload,
   StockQrAdjustPayload,
+  StockQrAnyDetailResponse,
   StockQrDetailResponse,
+  StockQrItemDetailResponse,
 } from '../interface/others';
 import type { DeliveryChallanRecord, WorkOrderRecord } from '../interface/sales';
 
@@ -168,11 +175,49 @@ export class OthersApiService {
   }
 
   getStockQrDetail(qrId: string) {
-    return this.http.get<StockQrDetailResponse>(`${this.base}/stocks/qr/${qrId}`);
+    return this.http.get<StockQrAnyDetailResponse>(`${this.base}/stocks/qr/${qrId}`);
   }
 
   adjustStockByQr(qrId: string, payload: StockQrAdjustPayload) {
     return this.http.patch<StockQrDetailResponse>(`${this.base}/stocks/qr/${qrId}/adjust`, payload);
+  }
+
+  listBatchQrItems(productId: string, batchId: string) {
+    return this.http.get<StockBatchItemsResponse>(
+      `${this.base}/stocks/${productId}/batches/${batchId}/qr-items`,
+    );
+  }
+
+  createBatchQrItems(productId: string, batchId: string, payload: CreateBatchQrItemsPayload) {
+    return this.http.post<CreateBatchQrItemsResponse>(
+      `${this.base}/stocks/${productId}/batches/${batchId}/qr-items`,
+      payload,
+    );
+  }
+
+  printBatchQrItems(productId: string, batchId: string, itemIds: string[]) {
+    return this.http.post<PrintBatchQrItemsResponse>(
+      `${this.base}/stocks/${productId}/batches/${batchId}/qr-items/print`,
+      { itemIds },
+    );
+  }
+
+  seedDemo185QrItems(productId: string, batchId: string) {
+    return this.http.post<StockBatchItemsResponse>(
+      `${this.base}/stocks/${productId}/batches/${batchId}/qr-items/demo-185`,
+      {},
+    );
+  }
+
+  getQrItemDetail(itemId: string) {
+    return this.http.get<StockQrItemDetailResponse>(`${this.base}/stocks/qr-item/${itemId}`);
+  }
+
+  scanQrItem(itemId: string, payload: { action: BatchItemScanAction; notes?: string }) {
+    return this.http.post<StockQrItemDetailResponse>(
+      `${this.base}/stocks/qr-item/${itemId}/scan`,
+      payload,
+    );
   }
 
   adjustStock(id: string, payload: StockAdjustPayload) {

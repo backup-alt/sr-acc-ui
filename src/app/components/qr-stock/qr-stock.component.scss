@@ -275,3 +275,50 @@
     min-height: 40px;
   }
 }
+
+.qr-usage-modal {
+  max-width: 480px;
+  width: min(480px, 94vw);
+}
+
+.qr-modal-summary {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.qr-modal-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.qr-scan-notes-field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.qr-usage-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+
+  .btn {
+    min-height: 44px;
+    font-weight: 700;
+    justify-content: center;
+  }
+}
+
+.qr-auth-cta {
+  margin-bottom: 12px;
+
+  a.btn {
+    text-decoration: none;
+  }
+}

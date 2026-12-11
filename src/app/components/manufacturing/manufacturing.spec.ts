@@ -15,7 +15,6 @@ import { ManufacturingModule } from './manufacturing.module';
 import { MaterialIssuesComponent } from './material-issues/material-issues.component';
 import { ProductionOrdersComponent } from './production-orders/production-orders.component';
 import { ProductionReceiptsComponent } from './production-receipts/production-receipts.component';
-import { WastageScrapComponent } from './wastage-scrap/wastage-scrap.component';
 import { WorkInProgressComponent } from './work-in-progress/work-in-progress.component';
 
 @Component({
@@ -195,14 +194,13 @@ describe('ManufacturingModule components', () => {
     }).compileComponents();
   });
 
-  it('creates and renders all 6 manufacturing page components', () => {
+  it('creates and renders all 5 manufacturing page components', () => {
     const components: Type<unknown>[] = [
       BillOfMaterialsComponent,
       ProductionOrdersComponent,
       MaterialIssuesComponent,
       WorkInProgressComponent,
       ProductionReceiptsComponent,
-      WastageScrapComponent,
     ];
     for (const cmp of components) {
       const fixture = TestBed.createComponent(cmp);

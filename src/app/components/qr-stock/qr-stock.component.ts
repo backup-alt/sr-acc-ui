@@ -1,13 +1,14 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { catchError, finalize, of, switchMap } from 'rxjs';
 import type {
   BatchExpiryStatus,
+  BatchItemScanAction,
   StockAdjustMode,
   StockItemType,
   StockMovementType,
-  StockQrDetailResponse,
+  StockQrAnyDetailResponse,
 } from '../../interface/others';
 import { OthersApiService } from '../../services/others-api.service';
 import { salesError } from '../../services/sales-api.service';
@@ -35,15 +36,34 @@ export class QrStockComponent implements OnInit {
   protected readonly error = signal('');
   protected readonly actionError = signal('');
   protected readonly notice = signal('');
-  protected readonly detail = signal<StockQrDetailResponse | null>(null);
+  protected readonly detail = signal<StockQrAnyDetailResponse | null>(null);
   protected readonly activeId = signal('');
+  protected readonly isItemRoute = signal(false);
 
+  // Batch / product direct adjustment state
   protected readonly adjustMode = signal<StockAdjustMode>('in');
   protected readonly adjustQty = signal(0);
   protected readonly adjustNotes = signal('');
 
-  protected readonly canAdjustCurrent = computed(() => {
+  // Individual item scan modal state ("Has this item been used?")
+  protected readonly usageModalOpen = signal(false);
+  protected readonly scanNotes = signal('');
+  protected readonly scanAuthPrompt = signal(false);
+
+  protected readonly itemDetail = computed(() => {
     const d = this.detail();
+    return d && d.kind === 'batch_item' ? d : null;
+  });
+
+  protected readonly batchOrStockDetail = computed(() => {
+    const d = this.detail();
+    return d && d.kind !== 'batch_item' ? d : null;
+  });
+
+  protected readonly isItemView = computed(() => !!this.itemDetail() || this.isItemRoute());
+
+  protected readonly canAdjustCurrent = computed(() => {
+    const d = this.batchOrStockDetail();
     if (!d || !d.canUpdate) return false;
     return d.kind === 'batch' || d.batchesSummary.length === 0;
   });
@@ -51,8 +71,18 @@ export class QrStockComponent implements OnInit {
   protected readonly liveQty = computed(() => {
     const d = this.detail();
     if (!d) return 0;
+    if (d.kind === 'batch_item') {
+      return d.batch ? d.batch.quantity : d.product.currentQty;
+    }
     return d.kind === 'batch' && d.batch ? d.batch.quantity : d.product.currentQty;
   });
+
+  @HostListener('document:keydown.escape')
+  protected onEscape(): void {
+    if (this.usageModalOpen() && !this.saving()) {
+      this.usageModalOpen.set(false);
+    }
+  }
 
   ngOnInit(): void {
     this.route.paramMap
@@ -60,18 +90,24 @@ export class QrStockComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
         switchMap((params) => {
           const id = params.get('id') ?? '';
+          const routePath = this.route.snapshot?.routeConfig?.path ?? '';
+          const isItem = routePath === 'item/:id';
+          this.isItemRoute.set(isItem);
           this.activeId.set(id);
           this.loading.set(true);
           this.error.set('');
           this.actionError.set('');
           this.notice.set('');
+          this.usageModalOpen.set(false);
+          this.scanAuthPrompt.set(false);
+          this.scanNotes.set('');
 
           const ensureSession$ = this.session.user()
             ? of(this.session.user())
             : this.session.load().pipe(catchError(() => of(null)));
 
           return ensureSession$.pipe(
-            switchMap(() => this.api.getStockQrDetail(id)),
+            switchMap(() => (isItem ? this.api.getQrItemDetail(id) : this.api.getStockQrDetail(id))),
             catchError((err: unknown) => {
               this.error.set(salesError(err));
               return of(null);
@@ -82,6 +118,9 @@ export class QrStockComponent implements OnInit {
       .subscribe((res) => {
         this.loading.set(false);
         this.detail.set(res);
+        if (res && res.kind === 'batch_item') {
+          this.usageModalOpen.set(true);
+        }
       });
   }
 
@@ -90,8 +129,8 @@ export class QrStockComponent implements OnInit {
     if (!id || this.refreshing()) return;
     this.refreshing.set(true);
     this.error.set('');
-    this.api
-      .getStockQrDetail(id)
+    const req$ = this.isItemView() ? this.api.getQrItemDetail(id) : this.api.getStockQrDetail(id);
+    req$
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.refreshing.set(false)),
@@ -105,8 +144,62 @@ export class QrStockComponent implements OnInit {
       });
   }
 
+  protected openUsageModal(): void {
+    this.actionError.set('');
+    this.scanAuthPrompt.set(false);
+    this.usageModalOpen.set(true);
+  }
+
+  protected submitItemScan(action: BatchItemScanAction): void {
+    const d = this.itemDetail();
+    if (!d || this.saving()) return;
+
+    if (!d.authenticated || !d.canUpdate) {
+      this.scanAuthPrompt.set(true);
+      this.actionError.set(
+        d.authenticated
+          ? 'Your account does not have stock update permission to record this scan.'
+          : 'Please sign in to record whether this item was used or not used.',
+      );
+      return;
+    }
+
+    if (action === 'used' && d.item.status === 'taken') {
+      this.actionError.set('This item has already been marked as Taken.');
+      return;
+    }
+
+    this.saving.set(true);
+    this.actionError.set('');
+    this.scanAuthPrompt.set(false);
+    this.notice.set('');
+
+    this.api
+      .scanQrItem(d.item._id, {
+        action,
+        notes: this.scanNotes().trim() || undefined,
+      })
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.saving.set(false)),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.detail.set(updated);
+          this.usageModalOpen.set(false);
+          this.scanNotes.set('');
+          this.notice.set(
+            action === 'used'
+              ? `Marked ${updated.item.drumId} as Taken (Used). Batch quantity updated.`
+              : `Recorded Not Used scan for ${updated.item.drumId}. Status remains Stored.`,
+          );
+        },
+        error: (err: unknown) => this.actionError.set(salesError(err)),
+      });
+  }
+
   protected submitAdjustment(): void {
-    const d = this.detail();
+    const d = this.batchOrStockDetail();
     if (!d || !this.canAdjustCurrent() || this.saving()) return;
     const mode = this.adjustMode();
     const quantity = Number(this.adjustQty());

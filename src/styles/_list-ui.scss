@@ -31,7 +31,7 @@
 .ds-row-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -113,9 +113,9 @@ app-stat-card {
 .ds-stat-value {
   display: block;
   margin-top: var(--space-2);
-  font-size: var(--font-stat);
+  font-size: clamp(1.1rem, 1.7vw, 1.5rem);
   line-height: var(--line-tight);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .ds-stat-note {
@@ -190,16 +190,12 @@ app-stat-card {
   position: relative;
   display: flex;
   align-items: stretch;
+  gap: var(--space-2);
   width: min(100%, var(--list-search-width));
   min-width: 0;
   margin-inline-start: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
-  background: var(--input-bg);
-
-  &:focus-within {
-    border-color: var(--accent);
-  }
+  border: 0;
+  background: transparent;
 
   &::after {
     content: '';
@@ -218,14 +214,12 @@ app-stat-card {
   app-list-sort {
     flex: 0 0 var(--list-search-height);
     min-width: 0;
-    border-inline-end: 1px solid var(--border-strong);
   }
 
   app-filter-tabs {
     flex: 0 0 auto;
     display: flex;
     align-items: stretch;
-    border-inline-end: 1px solid var(--border-strong);
   }
 
   .ds-filter-anchor {
@@ -240,8 +234,8 @@ app-stat-card {
     gap: var(--space-2);
     height: var(--list-search-height);
     padding-inline: var(--space-3);
-    border: 0;
-    border-radius: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
     background: var(--surface);
     color: var(--muted);
     font-size: var(--font-sm);
@@ -250,6 +244,7 @@ app-stat-card {
 
     &:hover,
     &.active {
+      border-color: var(--accent);
       background: var(--accent-tint);
       color: var(--accent);
     }
@@ -366,8 +361,8 @@ app-stat-card {
     height: var(--list-search-height);
     min-height: var(--list-search-height);
     padding: 0;
-    border: 0;
-    border-radius: var(--radius-control) 0 0 var(--radius-control);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
     background: var(--surface);
     color: var(--muted);
     box-shadow: none;
@@ -388,6 +383,7 @@ app-stat-card {
   .ui-select-trigger:hover,
   .ui-select-trigger.open,
   .has-custom-sort .ui-select-trigger {
+    border-color: var(--accent);
     background: var(--accent-tint);
     color: var(--accent);
   }
@@ -406,12 +402,19 @@ app-stat-card {
 
   .ds-search {
     flex: 1 1 auto;
+    width: auto;
     min-width: 0;
+    height: var(--list-search-height);
     min-height: var(--list-search-height);
     padding-inline: var(--space-3) var(--space-8);
-    border: 0;
-    border-radius: 0 var(--radius-control) var(--radius-control) 0;
-    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    background: var(--input-bg);
+
+    &:focus {
+      border-color: var(--accent);
+      outline: none;
+    }
   }
 }
 
@@ -445,23 +448,23 @@ app-stat-card {
 
   th,
   td {
-    padding: var(--space-4);
+    padding: 8px 4px;
     border: 0;
     border-bottom: 1px solid var(--border);
     background: var(--surface);
     vertical-align: middle;
     line-height: var(--line-table);
-    font-size: var(--font-body);
+    font-size: 12.5px;
   }
 
   th {
     position: sticky;
     inset-block-start: 0;
-    z-index: 1;
-    padding-block: calc(var(--space-2) + var(--space-half));
+    z-index: 2;
+    padding-block: 9px;
     color: var(--muted);
     background: var(--table-head);
-    font-size: var(--font-sm);
+    font-size: 11.5px;
     font-weight: var(--weight-semibold);
     text-transform: none;
     letter-spacing: normal;
@@ -488,6 +491,11 @@ app-stat-card {
     margin-top: var(--space-half);
     color: var(--muted);
     font-size: var(--font-sm);
+  }
+  .ds-record-number,
+  td.mono,
+  td .mono {
+    white-space: nowrap;
   }
   .ds-record-number {
     color: var(--accent);
@@ -555,7 +563,7 @@ app-stat-card {
 
   .btn.sm {
     min-height: var(--small-control-height);
-    padding-inline: var(--space-3);
+    padding-inline: 8px;
   }
 }
 
@@ -667,10 +675,12 @@ app-stat-card {
   --badge-ink: var(--ink-soft);
   --badge-bg: var(--surface-2);
   gap: var(--space-1);
+  padding: 2px 7px;
   border: 0;
   border-radius: var(--radius-pill);
   color: var(--badge-ink);
   background: var(--badge-bg);
+  font-size: 11px;
   white-space: nowrap;
 
   &::before {

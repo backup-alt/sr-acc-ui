@@ -1,4 +1,12 @@
-import { hydrateDemoStocks, type RawDemoStock } from './demo-stock-model';
+import {
+  addDemoBatchItems,
+  buildDemo60BarrelItems,
+  hydrateDemoStocks,
+  refreshStockView,
+  type RawDemoStock,
+} from './demo-stock-model';
+import { SR_RESINS_PRODUCT_MASTER, SR_RESINS_STOCK_SHEET_DATE } from './demo-sr-resins-products.data';
+import type { StockBatchRecord, StockItemRecord } from '../interface/others';
 import type {
   DebitNoteRecord,
   PurchaseInvoiceRecord,
@@ -736,12 +744,344 @@ export function createPurchaseAndStocksSeed() {
     },
   ];
 
+  const baseStocks: StockItemRecord[] = hydrateDemoStocks(rawStocks);
+  const existingSkus = new Set(baseStocks.map((s) => s.sku));
+  const extraStocks: StockItemRecord[] = [];
+  let extraIdx = 9;
+  for (const seed of SR_RESINS_PRODUCT_MASTER) {
+    if (existingSkus.has(seed.productCode)) continue;
+    existingSkus.add(seed.productCode);
+    const prodId = `stk${String(extraIdx).padStart(3, '0')}`;
+    extraIdx += 1;
+    const batches: StockBatchRecord[] = seed.batches.map((sb, bIdx) => {
+      const batchId = `batch-${prodId}-${bIdx + 1}`;
+      return {
+        _id: batchId,
+        sku: sb.sku.toUpperCase(),
+        expiryDate: isoDaysOffset(sb.expiryDaysOffset),
+        purchasePrice: round2(sb.purchasePrice),
+        quantity: round2(sb.quantity),
+        packSize: sb.packSize,
+        supplierName: 'SR Resins Daily Stock',
+        receivedDate: SR_RESINS_STOCK_SHEET_DATE.toISOString(),
+        sourceType: 'initial_master',
+        sourceId: 'DAILY-STOCK-26-08-2026',
+        sourceNumber: '26.08.2026',
+        qrCode: `SRB:${batchId}`,
+        qrPath: `/qr/${batchId}`,
+        qrPrintCount: 0,
+        notes: sb.notes,
+        expiryStatus: 'no_expiry',
+        daysToExpiry: null,
+        batchValue: 0,
+      };
+    });
+    const currentQty = round2(batches.reduce((s, b) => s + b.quantity, 0));
+    const totalVal = batches.reduce((s, b) => s + b.quantity * b.purchasePrice, 0);
+    const unitCost = currentQty > 0 ? round2(totalVal / currentQty) : 0;
+    const prod = refreshStockView({
+      _id: prodId,
+      sku: seed.productCode,
+      itemName: seed.itemName,
+      itemType: seed.itemType,
+      category: seed.category,
+      hsnCode: seed.hsnCode,
+      unit: seed.unit,
+      currentQty,
+      reorderLevel: seed.reorderLevel,
+      expiryAlertDays: seed.expiryAlertDays,
+      unitCost,
+      location: seed.location,
+      batchNumber: batches[batches.length - 1]?.sku ?? '',
+      supplierName: 'SR Resins Daily Stock',
+      lastPurchaseDate: SR_RESINS_STOCK_SHEET_DATE.toISOString(),
+      notes: seed.notes,
+      batches,
+      batchCount: batches.length,
+      status: 'out_of_stock',
+      stockValue: 0,
+      lowStockAlert: false,
+      expiredBatchCount: 0,
+      expiringSoonBatchCount: 0,
+    });
+    extraStocks.push(prod);
+
+    if (prod.sku === 'PKG-BARREL-210' && prod.batches.length > 0) {
+      addDemoBatchItems(
+        buildDemo60BarrelItems({
+          productId: prod._id,
+          batchId: prod.batches[0]._id,
+          materialName: prod.itemName,
+          productSku: prod.batches[0].sku,
+          recordedDate: SR_RESINS_STOCK_SHEET_DATE.toISOString(),
+        }),
+      );
+    }
+  }
+  const allStocks = [...baseStocks, ...extraStocks];
+
+  // Expand vendors to 22
+  const extraVendorNames = [
+    'Chennai Petrochem Supply Corp',
+    'GIDC Glycols & Monomers',
+    'Bharuch Anhydrides Pvt Ltd',
+    'Hazira Solvents & Aromatics',
+    'Dahej Specialty Intermediates',
+    'Navsari Catalyst & Peroxides',
+    'Vadodara Pigments & Fillers',
+    'Panoli Packaging Containers',
+    'Thane Epoxy Feedstocks',
+    'Vizag Polymer Traders',
+    'Haldia Petro Organics',
+    'Mangalore Industrial Solvents',
+    'Tiruppur Blow Moulded Cans',
+    'Hosur Industrial Filaments',
+    'Ranipet Chemical Logistics',
+    'Gummidipoondi Drum Reconditioners',
+    'Cuddalore Fine Additives',
+    'Mettur Chlor-Alkali Chemicals',
+    'Kochi Aromatic Chemicals',
+  ];
+  const cities = [
+    { city: 'Chennai', state: 'Tamil Nadu', code: '33', pin: '600058' },
+    { city: 'Coimbatore', state: 'Tamil Nadu', code: '33', pin: '641021' },
+    { city: 'Ankleshwar', state: 'Gujarat', code: '24', pin: '393002' },
+    { city: 'Pune', state: 'Maharashtra', code: '27', pin: '411026' },
+    { city: 'Bengaluru', state: 'Karnataka', code: '29', pin: '560099' },
+    { city: 'Hyderabad', state: 'Telangana', code: '36', pin: '500072' },
+  ];
+  const contactNames = ['R. Karthikeyan', 'M. Senthil Kumar', 'S. Pradeep Raj', 'K. Vigneshwaran', 'P. Muruganandam'];
+
+  extraVendorNames.forEach((name, idx) => {
+    const num = idx + 4;
+    const loc = cities[num % cities.length];
+    vendors.push({
+      _id: `vend${String(num).padStart(3, '0')}`,
+      vendorCode: `VEND-${String(num).padStart(4, '0')}`,
+      name,
+      companyName: name,
+      vendorType: num % 4 === 0 ? 'packaging' : 'raw_material',
+      contactPerson: contactNames[num % contactNames.length],
+      phone: `9841${String(200000 + num * 173).slice(0, 6)}`,
+      altPhone: '',
+      email: `sales${num}@sr-vendor-demo.example`,
+      gstin: `${loc.code}AADCV${String(2000 + num)}K1Z${num % 9}`,
+      pan: `AADCV${String(2000 + num)}K`,
+      gstTreatment: 'registered',
+      billingAddress: {
+        line1: `Unit ${20 + num}, Chemical Zone`,
+        line2: '',
+        city: loc.city,
+        state: loc.state,
+        stateCode: loc.code,
+        pincode: loc.pin,
+      },
+      warehouseAddress: {
+        line1: `Dispatch Gate ${num}, Chemical Zone`,
+        line2: '',
+        city: loc.city,
+        state: loc.state,
+        stateCode: loc.code,
+        pincode: loc.pin,
+      },
+      creditLimit: 750_000 + (num % 4) * 250_000,
+      paymentTermsDays: 30,
+      openingBalance: (num % 3) * 12_000,
+      bankName: 'HDFC Bank Industrial Branch',
+      bankAccountNumber: `502000${String(100000 + num)}`,
+      bankIfsc: 'HDFC0001204',
+      notes: 'Approved raw material / packaging vendor',
+      status: 'active',
+      totalBilled: 0,
+      totalPaid: 0,
+      totalDebited: 0,
+      outstandingPayable: 0,
+      creditUtilizationPercent: 0,
+      openOrdersCount: 0,
+    });
+  });
+
+  // Expand Purchase Orders (4..26), Purchase Invoices (4..26), Purchase Returns (3..16), Debit Notes (3..16)
+  const rmStocks = allStocks.filter((s) => s.itemType === 'raw_material' || s.itemType === 'packaging');
+  const poStatuses: PurchaseOrderRecord['status'][] = ['ordered', 'partially_received', 'received', 'invoiced', 'closed'];
+  for (let i = 4; i <= 26; i++) {
+    const v = vendors[(i - 1) % vendors.length];
+    const rm = rmStocks[(i - 1) % rmStocks.length];
+    const vsnap = buildVendorSnapshot(v);
+    const posCode = v.billingAddress.stateCode || '33';
+    const qty = rm.unit === 'Drums' ? 80 + i * 5 : 1000 + i * 100;
+    const calc = computeGstPreview(
+      [
+        {
+          sku: rm.sku,
+          itemName: rm.itemName,
+          description: rm.category,
+          hsnCode: rm.hsnCode || '29103000',
+          unit: rm.unit || 'kg',
+          quantity: qty,
+          unitPrice: rm.unitCost > 0 ? rm.unitCost : 140,
+          discountPercent: 0,
+          gstRate: 18,
+        },
+      ],
+      posCode,
+      1200,
+      0,
+    );
+    const status = poStatuses[i % poStatuses.length];
+    const poId = `po${String(i).padStart(3, '0')}`;
+    const poNum = `PO-2026-${String(i).padStart(4, '0')}`;
+    const po: PurchaseOrderRecord = {
+      _id: poId,
+      orderNumber: poNum,
+      vendorId: v._id,
+      vendorSnapshot: vsnap,
+      vendorQuoteRef: `VQ-2026-${100 + i}`,
+      orderDate: isoDaysOffset(-40 + i),
+      expectedDeliveryDate: isoDaysOffset(-25 + i),
+      placeOfSupply: resolveStateName(posCode),
+      placeOfSupplyCode: posCode,
+      priority: i % 6 === 0 ? 'urgent' : 'normal',
+      status,
+      items: calc.items.map((it) => ({
+        ...it,
+        receivedQty: status === 'ordered' ? 0 : qty,
+        invoicedQty: status === 'invoiced' || status === 'closed' ? qty : 0,
+        stockedQty: status === 'ordered' ? 0 : qty,
+      })),
+      totals: calc.totals,
+      paymentTermsDays: 30,
+      deliveryTerms: 'FOR Factory Stores, Chennai',
+      notes: 'Seeded purchase order',
+    };
+    purchaseOrders.push(po);
+
+    const modeCycle = i % 4;
+    const piStatus: PurchaseInvoiceRecord['status'] =
+      modeCycle === 0 ? 'paid' : modeCycle === 1 ? 'partially_paid' : modeCycle === 2 ? 'unpaid' : 'overdue';
+    const grandTotal = po.totals.grandTotal;
+    const amountPaid = piStatus === 'paid' ? grandTotal : piStatus === 'partially_paid' ? Math.round(grandTotal * 0.4) : 0;
+    const balanceDue = round2(grandTotal - amountPaid);
+    const piId = `pinv${String(i).padStart(3, '0')}`;
+    const piNum = `PI-2026-${String(i).padStart(4, '0')}`;
+    const pi: PurchaseInvoiceRecord = {
+      _id: piId,
+      invoiceNumber: piNum,
+      vendorInvoiceNumber: `SUP/2026/${String(i).padStart(4, '0')}`,
+      purchaseOrderId: po._id,
+      purchaseOrderNumber: po.orderNumber,
+      vendorId: po.vendorId,
+      vendorSnapshot: po.vendorSnapshot,
+      invoiceDate: piStatus === 'overdue' ? isoDaysOffset(-50 + i) : isoDaysOffset(-22 + i),
+      dueDate: piStatus === 'overdue' ? isoDaysOffset(-20 + i) : isoDaysOffset(8 + i),
+      paymentTermsDays: 30,
+      placeOfSupply: po.placeOfSupply,
+      placeOfSupplyCode: po.placeOfSupplyCode,
+      ewayBillNumber: '',
+      items: po.items.map((it) => ({ ...it, stockedQty: it.quantity })),
+      totals: po.totals,
+      amountPaid,
+      debitedAmount: 0,
+      balanceDue,
+      payments:
+        amountPaid > 0
+          ? [
+              {
+                paymentDate: isoDaysOffset(-14 + i),
+                amount: amountPaid,
+                mode: 'neft',
+                referenceNumber: `NEFT-OUT-2026-${i}`,
+                notes: 'Vendor settlement',
+                recordedBy: 'Accounts Payable',
+              },
+            ]
+          : [],
+      status: piStatus,
+      notes: 'Seeded supplier purchase invoice',
+    };
+    purchaseInvoices.push(pi);
+  }
+
+  const prStatuses: PurchaseReturnRecord['status'][] = ['initiated', 'dispatched', 'debited', 'closed'];
+  for (let i = 3; i <= 16; i++) {
+    const pi = purchaseInvoices[(i - 1) % purchaseInvoices.length];
+    const baseLine = pi.items[0];
+    const retQty = Math.max(10, Math.round(baseLine.quantity * 0.08));
+    const calc = computeGstPreview(
+      [
+        {
+          sku: baseLine.sku,
+          itemName: baseLine.itemName,
+          description: baseLine.description || '',
+          hsnCode: baseLine.hsnCode,
+          unit: baseLine.unit,
+          quantity: retQty,
+          unitPrice: baseLine.unitPrice,
+          discountPercent: 0,
+          gstRate: baseLine.gstRate,
+        },
+      ],
+      pi.placeOfSupplyCode,
+      0,
+      0,
+    );
+    const prId = `pr${String(i).padStart(3, '0')}`;
+    const prNum = `PR-2026-${String(i).padStart(4, '0')}`;
+    const dnId = `dn${String(i).padStart(3, '0')}`;
+    const dnNum = `DN-2026-${String(i).padStart(4, '0')}`;
+    purchaseReturns.push({
+      _id: prId,
+      returnNumber: prNum,
+      purchaseInvoiceId: pi._id,
+      purchaseInvoiceNumber: pi.invoiceNumber,
+      vendorId: pi.vendorId,
+      vendorSnapshot: pi.vendorSnapshot,
+      returnDate: isoDaysOffset(-17 + i),
+      placeOfSupply: pi.placeOfSupply,
+      placeOfSupplyCode: pi.placeOfSupplyCode,
+      reason: i % 2 === 0 ? 'quality_off_spec' : 'damaged_on_arrival',
+      reasonDetails: 'Moisture / drum leakage on receiving inspection',
+      qcStatus: 'approved_return',
+      settlementType: 'debit_note',
+      status: prStatuses[i % prStatuses.length],
+      items: calc.items.map((it) => ({
+        ...it,
+        batchNumber: `${it.sku}-B1`,
+        condition: 'off_spec',
+      })),
+      totals: calc.totals,
+      debitNoteId: dnId,
+      debitNoteNumber: dnNum,
+      notes: 'Seeded purchase return',
+    });
+    debitNotes.push({
+      _id: dnId,
+      debitNoteNumber: dnNum,
+      purchaseInvoiceId: pi._id,
+      purchaseInvoiceNumber: pi.invoiceNumber,
+      purchaseReturnId: prId,
+      purchaseReturnNumber: prNum,
+      vendorId: pi.vendorId,
+      vendorSnapshot: pi.vendorSnapshot,
+      debitNoteDate: isoDaysOffset(-15 + i),
+      placeOfSupply: pi.placeOfSupply,
+      placeOfSupplyCode: pi.placeOfSupplyCode,
+      reason: 'purchase_return',
+      reasonDetails: `Debit against ${prNum}`,
+      items: calc.items,
+      totals: calc.totals,
+      status: i % 2 === 0 ? 'applied' : 'issued',
+      appliedAmount: i % 2 === 0 ? calc.totals.grandTotal : 0,
+      notes: 'Seeded debit note',
+    });
+  }
+
   return {
     vendors,
     purchaseOrders,
     purchaseInvoices,
     purchaseReturns,
     debitNotes,
-    stocks: hydrateDemoStocks(rawStocks),
+    stocks: allStocks,
   };
 }

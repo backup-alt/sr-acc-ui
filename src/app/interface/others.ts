@@ -182,14 +182,34 @@ export interface ExpiringBatchAlertItem {
   expiryAlertDays: number;
 }
 
+export interface ExpiringQrItemAlert {
+  productId: string;
+  productName: string;
+  unit?: string;
+  unitLabel?: string;
+  batchId: string;
+  batchSku: string;
+  itemId: string;
+  drumId: string;
+  materialName?: string;
+  location?: string;
+  expiryDate: string | null;
+  daysToExpiry: number | null;
+  expiryStatus: BatchExpiryStatus;
+  status?: BatchItemStatus;
+}
+
 export interface StockAlertsResponse {
   lowStockProducts: LowStockAlertItem[];
   expiringBatches: ExpiringBatchAlertItem[];
+  expiringQrItems?: ExpiringQrItemAlert[];
   summary: {
     lowStockCount: number;
     outOfStockCount: number;
     expiredBatchCount: number;
     expiringSoonBatchCount: number;
+    expiredQrItemCount?: number;
+    expiringSoonQrItemCount?: number;
     totalAlerts: number;
   };
 }
@@ -279,3 +299,105 @@ export interface StockQrDetailResponse {
   batchesSummary: StockQrBatchSummary[];
   movements: StockMovementRecord[];
 }
+
+export type BatchItemStatus = 'stored' | 'taken';
+export type BatchItemScanAction = 'used' | 'not_used';
+
+export interface StockBatchItemScanLog {
+  _id: string;
+  action: BatchItemScanAction;
+  resultingStatus: BatchItemStatus;
+  scannedBy: string;
+  scannedAt: string;
+  notes: string;
+}
+
+export interface StockBatchItemRecord {
+  _id: string;
+  productId: string;
+  batchId: string;
+  itemQrId: string;
+  qrCode: string;
+  qrPath: string;
+  qrBaseUrl?: string;
+  drumId: string;
+  materialName: string;
+  productSku: string;
+  unitLabel: string;
+  recordedDate: string;
+  expiryDate: string;
+  location: string;
+  status: BatchItemStatus;
+  expiryStatus: BatchExpiryStatus;
+  daysToExpiry: number | null;
+  qrPrintCount: number;
+  lastQrPrintedAt?: string | null;
+  lastQrPrintedBy?: string;
+  takenAt?: string | null;
+  takenBy?: string;
+  scanLogs: StockBatchItemScanLog[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface StockBatchItemsSummary {
+  total: number;
+  stored: number;
+  taken: number;
+  expiringSoon: number;
+  expired: number;
+}
+
+export interface StockBatchItemsResponse {
+  productId: string;
+  batchId: string;
+  batchSku: string;
+  itemName: string;
+  items: StockBatchItemRecord[];
+  summary: StockBatchItemsSummary;
+}
+
+export interface CreateBatchQrItemInput {
+  materialName?: string;
+  productSku?: string;
+  drumId?: string;
+  unitLabel?: string;
+  recordedDate?: string;
+  expiryDate: string;
+  location?: string;
+}
+
+export interface CreateBatchQrItemsPayload {
+  items: CreateBatchQrItemInput[];
+}
+
+export interface CreateBatchQrItemsResponse {
+  created: StockBatchItemRecord[];
+  summary: StockBatchItemsSummary;
+}
+
+export interface PrintBatchQrItemsResponse {
+  printedCount?: number;
+  items?: StockBatchItemRecord[];
+  summary?: StockBatchItemsSummary;
+  batch?: StockBatchRecord;
+  product?: StockItemRecord;
+}
+
+export interface StockQrItemDetailResponse {
+  qrId: string;
+  qrCode: string;
+  qrPath: string;
+  qrBaseUrl: string;
+  kind: 'batch_item';
+  fetchedAt?: string;
+  authenticated: boolean;
+  canUpdate: boolean;
+  product: StockQrDetailResponse['product'];
+  batch: StockQrDetailResponse['batch'];
+  item: StockBatchItemRecord;
+  batchesSummary?: StockQrBatchSummary[];
+  movements?: StockMovementRecord[];
+}
+
+export type StockQrAnyDetailResponse = StockQrDetailResponse | StockQrItemDetailResponse;

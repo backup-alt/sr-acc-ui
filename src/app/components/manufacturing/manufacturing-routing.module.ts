@@ -4,7 +4,6 @@ import { BillOfMaterialsComponent } from './bill-of-materials/bill-of-materials.
 import { MaterialIssuesComponent } from './material-issues/material-issues.component';
 import { ProductionOrdersComponent } from './production-orders/production-orders.component';
 import { ProductionReceiptsComponent } from './production-receipts/production-receipts.component';
-import { WastageScrapComponent } from './wastage-scrap/wastage-scrap.component';
 import { WorkInProgressComponent } from './work-in-progress/work-in-progress.component';
 
 const routes: Routes = [
@@ -35,8 +34,8 @@ const routes: Routes = [
   },
   {
     path: 'wastage-scrap',
-    title: 'Wastage & Scrap | Manufacturing | SR Resins',
-    component: WastageScrapComponent,
+    redirectTo: '/others/wastage-scrap',
+    pathMatch: 'full',
   },
   { path: '', redirectTo: 'production-orders', pathMatch: 'full' },
   { path: '**', redirectTo: 'production-orders' },

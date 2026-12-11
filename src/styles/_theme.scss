@@ -3,7 +3,7 @@
 $sidebar-breakpoint: 1024px;
 $compact-breakpoint: 680px;
 
-$document-column-widths: 12.1%, 13.2%, 20.8%, 10.3%, 10.3%, 11.4%, 10.7%, 11.2%;
+$document-column-widths: 13.5%, 13%, 18.5%, 10%, 10%, 11.5%, 11.5%, 12%;
 
 @function document-column-width($index) {
   @return list.nth($document-column-widths, $index);
@@ -77,12 +77,12 @@ $document-column-widths: 12.1%, 13.2%, 20.8%, 10.3%, 10.3%, 11.4%, 10.7%, 11.2%;
     --radius-pill: 999px;
     --focus-width: 2px;
     --sidebar-width: 248px;
-    --sidebar-collapsed: 80px;
+    --sidebar-collapsed: 88px;
     --sidebar-breakpoint: #{$sidebar-breakpoint};
     --topbar-height: 60px;
     --workspace-padding: clamp(16px, 2vw, var(--space-7));
     --search-width: 280px;
-    --list-search-width: 432px;
+    --list-search-width: 470px;
     --list-search-height: 40px;
     --description-width: 620px;
     --menu-width: 128px;
@@ -93,7 +93,7 @@ $document-column-widths: 12.1%, 13.2%, 20.8%, 10.3%, 10.3%, 11.4%, 10.7%, 11.2%;
     --avatar-size: 32px;
     --icon-size: 16px;
     --dot-size: 6px;
-    --table-min-width: 1080px;
+    --table-min-width: 780px;
     --stat-grid: 1.5fr 1fr 1fr;
     --table-max-height: max(360px, 65dvh);
     --z-topbar: 25;

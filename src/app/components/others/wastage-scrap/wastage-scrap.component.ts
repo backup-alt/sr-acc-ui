@@ -38,7 +38,7 @@ import {
   UNIT_OPTIONS,
   formatStatusLabel,
   statusTone,
-} from '../manufacturing-ui';
+} from '../../manufacturing/manufacturing-ui';
 
 @Component({
   selector: 'app-wastage-scrap',

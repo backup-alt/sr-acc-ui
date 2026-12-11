@@ -18,7 +18,7 @@ import type {
   SalesReturnRecord,
   WorkOrderRecord,
 } from '../interface/sales';
-import { computeGstPreview, resolveStateName } from '../utils/gst';
+import { computeGstPreview, resolveStateName, round2 } from '../utils/gst';
 import { createPurchaseAndStocksSeed } from './demo-purchase-stocks-seed';
 
 function isoDaysOffset(days: number): string {
@@ -160,6 +160,35 @@ export function createDemoDatabase(): DemoDatabase {
       description: 'Heavy-gauge tight-head steel drum',
       isActive: true,
     },
+    ...(
+      [
+        ['SR-PR-001', 'Polyester Resin 001 (General Purpose)', 'Polyester Resin', 'GP-001', '39079120', 178],
+        ['SR-PR-002', 'Polyester Resin 002 (High Reactivity)', 'Polyester Resin', 'HR-002', '39079120', 184],
+        ['SR-PR-PC', 'Polyester Resin PC (Pultrusion Grade)', 'Polyester Resin', 'PC-100', '39079120', 192],
+        ['SR-ISO-200', 'Isophthalic Resin ISO-200', 'Isophthalic Resin', 'ISO-200', '39079120', 228],
+        ['SR-MHC-4041', 'Manhole Cover Resin 004/4041', 'Specialty Resin', 'MHC-4041', '39079120', 196],
+        ['SR-ECO-002', 'Polyester Resin ECO-002', 'Polyester Resin', 'ECO-002', '39079120', 172],
+        ['SR-CR-2021', 'Colourless Casting Resin 2021', 'Colourless Resin', 'CR-2021', '39079120', 235],
+        ['SR-GC-GP', 'GP Gelcoat Resin (Brush / Spray)', 'Gelcoat Resin', 'GC-GP', '39079120', 240],
+        ['SR-GC-CLR', 'Colourless Clear Gelcoat Resin', 'Gelcoat Resin', 'GC-CLR', '39079120', 248],
+        ['SR-THIXO-50', 'Pre-Accelerated Thixotropic Resin', 'Specialty Resin', 'THX-50', '39079120', 214],
+        ['SR-VE-811', 'Epoxy Vinyl Ester Resin VE-811', 'Vinyl Ester Resin', 'VE-811', '39079120', 310],
+        ['SR-FR-600', 'Fire Retardant Brominated Resin FR-600', 'Specialty Resin', 'FR-600', '39079120', 295],
+        ['SR-LPA-30', 'Low Profile Additive LPA-30', 'Additives', 'LPA-30', '39069090', 265],
+      ] as const
+    ).map(([sku, name, category, gradeCode, hsnCode, defaultPrice], idx) => ({
+      _id: `cat${String(idx + 8).padStart(3, '0')}`,
+      sku,
+      name,
+      category,
+      gradeCode,
+      hsnCode,
+      unit: 'kg',
+      defaultPrice,
+      gstRate: 18,
+      description: `${name} — industrial composite resin grade`,
+      isActive: true,
+    })),
   ];
 
   const customers: CustomerRecord[] = [
@@ -307,6 +336,85 @@ export function createDemoDatabase(): DemoDatabase {
       notes: 'New account onboarded Q4',
       status: 'active',
     },
+    ...(
+      [
+        'Coromandel Wind Blades India',
+        'Madras Fibreglass Products',
+        'Vindhya Pipe & Tank Systems',
+        'Bharath Pultrusion Works',
+        'Nilgiri Bathware Composites',
+        'Sahyadri Auto Panels',
+        'Surya Sanitaryware & Composites',
+        'Godavari Boatbuilders & Marine',
+        'Cauvery Cooling Towers',
+        'Narmada Chemical Vessels',
+        'Palar Composite Manholes',
+        'Trichy Sheet Moulding Co',
+        'Salem Polymer Castings',
+        'Vellore Marble & Onyx Resins',
+        'Erode FRP Grating Systems',
+        'Ambattur Industrial Finishes',
+        'Sriperumbudur Mobility Components',
+        'Peenya Electrical Insulators',
+        'Chakan Composite Moulders',
+        'Vapi Corrosion Control Ltd',
+        'Ennore Harbour Fabrication',
+        'Tuticorin Aquaculture Tanks',
+      ] as const
+    ).map((name, idx) => {
+      const num = idx + 5;
+      const cities = [
+        { city: 'Chennai', state: 'Tamil Nadu', code: '33', pin: '600058' },
+        { city: 'Coimbatore', state: 'Tamil Nadu', code: '33', pin: '641021' },
+        { city: 'Hosur', state: 'Tamil Nadu', code: '33', pin: '635126' },
+        { city: 'Bengaluru', state: 'Karnataka', code: '29', pin: '560099' },
+        { city: 'Pune', state: 'Maharashtra', code: '27', pin: '411026' },
+        { city: 'Ankleshwar', state: 'Gujarat', code: '24', pin: '393002' },
+        { city: 'Hyderabad', state: 'Telangana', code: '36', pin: '500072' },
+        { city: 'Kochi', state: 'Kerala', code: '32', pin: '682030' },
+      ];
+      const loc = cities[num % cities.length];
+      const contacts = ['J. Arun Pandi', 'V. Navin', 'A. Vikram', 'R. Karthikeyan', 'M. Senthil Kumar'];
+      return {
+        _id: `cust${String(num).padStart(3, '0')}`,
+        customerCode: `CUST-${String(num).padStart(4, '0')}`,
+        name,
+        companyName: name,
+        customerType: (num % 5 === 0 ? 'distributor' : 'existing') as CustomerRecord['customerType'],
+        contactPerson: contacts[num % contacts.length],
+        phone: `9840${String(100000 + num * 137).slice(0, 6)}`,
+        altPhone: '',
+        email: `procurement${num}@sr-client-demo.example`,
+        gstin: `${loc.code}AABCS${String(1000 + num)}F1Z${num % 9}`,
+        pan: `AABCS${String(1000 + num)}F`,
+        gstTreatment: 'registered' as const,
+        billingAddress: {
+          line1: `Plot ${10 + num}, SIPCOT Industrial Park`,
+          line2: '',
+          city: loc.city,
+          state: loc.state,
+          stateCode: loc.code,
+          pincode: loc.pin,
+        },
+        shippingAddress: {
+          line1: `Plot ${10 + num}, SIPCOT Industrial Park`,
+          line2: '',
+          city: loc.city,
+          state: loc.state,
+          stateCode: loc.code,
+          pincode: loc.pin,
+        },
+        creditLimit: 500_000 + (num % 5) * 250_000,
+        paymentTermsDays: num % 2 === 0 ? 30 : 45,
+        openingBalance: (num % 4) * 15_000,
+        salesOwner: contacts[num % contacts.length],
+        notes: 'Seeded dev customer account',
+        status: (num % 13 === 0 ? 'on_hold' : 'active') as CustomerRecord['status'],
+        creditClearanceStatus: (num % 13 === 0 ? 'pending' : 'cleared') as CustomerRecord['creditClearanceStatus'],
+        creditClearedBy: num % 13 === 0 ? '' : 'Thakshiny (MD)',
+        creditClearedAt: num % 13 === 0 ? undefined : isoDaysOffset(-30),
+      };
+    }),
   ];
 
   const snapPrecision = buildCustomerSnapshot(customers[0]);
@@ -1236,6 +1344,368 @@ export function createDemoDatabase(): DemoDatabase {
 
   const purchaseAndStocks = createPurchaseAndStocksSeed();
 
+  // Expand Quotations (4..26), Sales Orders (4..26), Work Orders (4..26), Challans (4..26), Invoices (4..28), Returns (2..16), Credit Notes (3..16)
+  const resinCatalog = catalog.filter((c) => c.unit === 'kg');
+  const qtStatuses: QuotationRecord['status'][] = ['sent', 'revised', 'approved', 'converted', 'lost', 'expired'];
+  for (let i = 4; i <= 26; i++) {
+    const c = customers[(i - 1) % customers.length];
+    const csnap = buildCustomerSnapshot(c);
+    const cat1 = resinCatalog[(i - 1) % resinCatalog.length];
+    const cat2 = resinCatalog[i % resinCatalog.length];
+    const posCode = c.billingAddress.stateCode || '33';
+    const calc = computeGstPreview(
+      [
+        {
+          catalogItemId: cat1._id,
+          sku: cat1.sku,
+          itemName: cat1.name,
+          description: cat1.description,
+          hsnCode: cat1.hsnCode,
+          unit: cat1.unit,
+          quantity: 400 + i * 25,
+          unitPrice: cat1.defaultPrice,
+          discountPercent: i % 4 === 0 ? 5 : 0,
+          gstRate: cat1.gstRate,
+        },
+        {
+          catalogItemId: cat2._id,
+          sku: cat2.sku,
+          itemName: cat2.name,
+          description: cat2.description,
+          hsnCode: cat2.hsnCode,
+          unit: cat2.unit,
+          quantity: 200 + i * 10,
+          unitPrice: cat2.defaultPrice,
+          discountPercent: 0,
+          gstRate: cat2.gstRate,
+        },
+      ],
+      posCode,
+      1500,
+      500,
+    );
+    const qStatus = qtStatuses[i % qtStatuses.length];
+    quotations.push({
+      _id: `qt${String(i).padStart(3, '0')}`,
+      quotationNumber: `QT-2026-${String(i).padStart(4, '0')}`,
+      customerId: c._id,
+      customerSnapshot: csnap,
+      subject: `Supply of ${cat1.name} & ${cat2.name}`,
+      enquiryRef: `ENQ-2026-${100 + i}`,
+      quotationDate: isoDaysOffset(-45 + i),
+      validUntil: isoDaysOffset(-15 + i),
+      placeOfSupply: resolveStateName(posCode),
+      placeOfSupplyCode: posCode,
+      currentVersion: qStatus === 'revised' ? 2 : 1,
+      isRevised: qStatus === 'revised',
+      status: qStatus,
+      lostReason: qStatus === 'lost' ? 'Price variance against spot tender' : '',
+      convertedSalesOrderNumber: '',
+      items: calc.items,
+      totals: calc.totals,
+      termsAndConditions: 'Ex-works Chennai. Payment 30 days from invoice.',
+      notes: 'Seeded quotation record',
+      versions: [
+        {
+          version: 1,
+          savedAt: isoDaysOffset(-45 + i),
+          savedBy: 'Sales Team',
+          subject: `Supply of ${cat1.name}`,
+          validUntil: isoDaysOffset(-15 + i),
+          placeOfSupply: resolveStateName(posCode),
+          placeOfSupplyCode: posCode,
+          items: calc.items,
+          totals: calc.totals,
+          freightCharges: 1500,
+          packingCharges: 500,
+          termsAndConditions: 'Ex-works Chennai.',
+          notes: '',
+        },
+      ],
+      creditClearanceStatus: 'cleared',
+      creditClearedBy: 'Thakshiny (MD)',
+      creditClearedAt: isoDaysOffset(-44 + i),
+    });
+  }
+
+  const soStatuses: SalesOrderRecord['status'][] = ['in_production', 'dispatched', 'invoiced', 'closed'];
+  const woStatuses: WorkOrderRecord['status'][] = ['planned', 'released', 'in_progress', 'qc_pending', 'completed'];
+  const dcStatuses: DeliveryChallanRecord['status'][] = ['draft', 'dispatched', 'in_transit', 'delivered', 'invoiced'];
+  const payModes = ['neft', 'rtgs', 'imps', 'upi', 'bank_transfer'] as const;
+  const staffNames = ['J. Arun Pandi', 'V. Navin', 'A. Vikram', 'R. Karthikeyan', 'M. Senthil Kumar', 'S. Pradeep Raj'];
+
+  for (let i = 4; i <= 26; i++) {
+    const c = customers[(i - 1) % customers.length];
+    const csnap = buildCustomerSnapshot(c);
+    const cat1 = resinCatalog[(i - 1) % resinCatalog.length];
+    const posCode = c.billingAddress.stateCode || '33';
+    const qty = 600 + i * 35;
+    const calc = computeGstPreview(
+      [
+        {
+          catalogItemId: cat1._id,
+          sku: cat1.sku,
+          itemName: cat1.name,
+          description: cat1.description,
+          hsnCode: cat1.hsnCode,
+          unit: cat1.unit,
+          quantity: qty,
+          unitPrice: cat1.defaultPrice,
+          discountPercent: i % 3 === 0 ? 2 : 0,
+          gstRate: cat1.gstRate,
+        },
+      ],
+      posCode,
+      1800,
+      400,
+    );
+    const soStatus = soStatuses[i % soStatuses.length];
+    const soId = `so${String(i).padStart(3, '0')}`;
+    const soNum = `SO-2026-${String(i).padStart(4, '0')}`;
+    const so: SalesOrderRecord = {
+      _id: soId,
+      orderNumber: soNum,
+      quotationNumber: '',
+      customerId: c._id,
+      customerSnapshot: csnap,
+      customerPoNumber: `CPO-2026-${300 + i}`,
+      customerPoDate: isoDaysOffset(-35 + i),
+      orderDate: isoDaysOffset(-34 + i),
+      expectedDeliveryDate: isoDaysOffset(-20 + i),
+      placeOfSupply: resolveStateName(posCode),
+      placeOfSupplyCode: posCode,
+      priority: i % 5 === 0 ? 'urgent' : i % 3 === 0 ? 'high' : 'normal',
+      status: soStatus,
+      items: calc.items.map((it) => ({
+        ...it,
+        producedQty: soStatus === 'in_production' ? Math.round(qty * 0.5) : qty,
+        dispatchedQty: soStatus === 'in_production' ? 0 : qty,
+        invoicedQty: soStatus === 'invoiced' || soStatus === 'closed' ? qty : 0,
+      })),
+      totals: calc.totals,
+      paymentTermsDays: 30,
+      deliveryTerms: 'Road freight — covered drums/cans',
+      notes: 'Seeded customer sales order',
+    };
+    orders.push(so);
+
+    const woStatus = woStatuses[i % woStatuses.length];
+    const line = so.items[0];
+    workOrders.push({
+      _id: `wo${String(i).padStart(3, '0')}`,
+      workOrderNumber: `WO-2026-${String(i).padStart(4, '0')}`,
+      salesOrderId: so._id,
+      salesOrderNumber: so.orderNumber,
+      customerId: so.customerId,
+      customerName: so.customerSnapshot.name,
+      orderType: i % 4 === 0 ? 'make_to_stock' : 'make_to_order',
+      kettleOrLine: ['12 MT Kettle - K1', '8 MT Kettle - K2', '5 MT Kettle - K3'][i % 3],
+      batchNumber: `B-${725 + (i % 13)}`,
+      supervisorName: staffNames[i % staffNames.length],
+      plannedStartDate: isoDaysOffset(-28 + i),
+      plannedEndDate: isoDaysOffset(-25 + i),
+      actualStartDate: woStatus === 'planned' ? undefined : isoDaysOffset(-28 + i),
+      actualEndDate: woStatus === 'completed' ? isoDaysOffset(-25 + i) : undefined,
+      priority: i % 4 === 0 ? 'high' : 'normal',
+      status: woStatus,
+      delayReason: '',
+      qcStatus: woStatus === 'completed' ? 'passed' : woStatus === 'qc_pending' ? 'pending' : 'hold',
+      items: [
+        {
+          catalogItemId: line.catalogItemId,
+          sku: line.sku,
+          itemName: line.itemName,
+          gradeCode: line.sku,
+          unit: line.unit || 'kg',
+          plannedQty: line.quantity,
+          completedQty: woStatus === 'completed' ? line.quantity : Math.round(line.quantity * 0.6),
+          rejectedQty: i % 7 === 0 ? 12 : 0,
+          targetSpecs: 'AV 22-26 mg KOH/g, Visc 180-200 sec',
+        },
+      ],
+      instructions: 'Maintain nitrogen blanket during esterification',
+      notes: 'Seeded work order',
+    });
+
+    const dcStatus = dcStatuses[i % dcStatuses.length];
+    const dcId = `dc${String(i).padStart(3, '0')}`;
+    const dcNum = `DC-2026-${String(i).padStart(4, '0')}`;
+    challans.push({
+      _id: dcId,
+      challanNumber: dcNum,
+      salesOrderId: so._id,
+      salesOrderNumber: so.orderNumber,
+      customerId: so.customerId,
+      customerSnapshot: so.customerSnapshot,
+      challanType: i % 8 === 0 ? 'sample' : 'supply',
+      challanDate: isoDaysOffset(-24 + i),
+      expectedDeliveryDate: isoDaysOffset(-22 + i),
+      deliveredDate: dcStatus === 'delivered' || dcStatus === 'invoiced' ? isoDaysOffset(-21 + i) : undefined,
+      transporterName: ['Southern Roadways', 'ABT Parcel Service', 'KPN Freight', 'VRL Logistics'][i % 4],
+      vehicleNumber: `TN09CX${1100 + i * 17}`,
+      driverName: staffNames[(i + 2) % staffNames.length],
+      driverPhone: `9444${String(100000 + i * 89).slice(0, 6)}`,
+      lrNumber: `LR-2026-${500 + i}`,
+      ewayBillNumber: `33100${4000000 + i * 19}`,
+      ewayBillDate: isoDaysOffset(-24 + i),
+      totalPackages: Math.max(4, Math.round(line.quantity / 210)),
+      grossWeightKg: round2(line.quantity * 1.08),
+      tareWeightKg: round2(line.quantity * 0.08),
+      netWeightKg: line.quantity,
+      status: dcStatus,
+      linkedInvoiceNumber: '',
+      items: [
+        {
+          catalogItemId: line.catalogItemId,
+          sku: line.sku,
+          itemName: line.itemName,
+          hsnCode: line.hsnCode || '39079120',
+          unit: line.unit || 'kg',
+          batchNumber: `B-${725 + (i % 13)}`,
+          packingDetails: '210 kg HDPE Barrels / 35 kg Cans',
+          dispatchedQty: line.quantity,
+          unitPrice: line.unitPrice,
+          discountPercent: line.discountPercent,
+          gstRate: line.gstRate,
+          lineTotal: line.lineTotal,
+        },
+      ],
+      deliveryAddress: so.customerSnapshot.shippingAddressText,
+      receiverName: so.customerSnapshot.name,
+      remarks: 'Material dispatched with COA',
+    });
+  }
+
+  for (let i = 4; i <= 28; i++) {
+    const so = orders[(i - 1) % orders.length];
+    const dc = challans[(i - 1) % challans.length];
+    const total = so.totals.grandTotal;
+    const modeCycle = i % 4;
+    const status: SalesInvoiceRecord['status'] =
+      modeCycle === 0 ? 'paid' : modeCycle === 1 ? 'partially_paid' : modeCycle === 2 ? 'unpaid' : 'overdue';
+    const amountPaid = status === 'paid' ? total : status === 'partially_paid' ? Math.round(total * 0.5) : 0;
+    const balanceDue = round2(total - amountPaid);
+    const invDate = status === 'overdue' ? isoDaysOffset(-55 + i) : isoDaysOffset(-20 + i);
+    const dueDate = status === 'overdue' ? isoDaysOffset(-25 + i) : isoDaysOffset(10 + i);
+    invoices.push({
+      _id: `inv${String(i).padStart(3, '0')}`,
+      invoiceNumber: `INV-2026-${String(i).padStart(4, '0')}`,
+      salesOrderId: so._id,
+      salesOrderNumber: so.orderNumber,
+      deliveryChallanIds: [dc._id],
+      deliveryChallanNumbers: [dc.challanNumber],
+      customerId: so.customerId,
+      customerSnapshot: so.customerSnapshot,
+      invoiceDate: invDate,
+      dueDate,
+      paymentTermsDays: 30,
+      placeOfSupply: so.placeOfSupply,
+      placeOfSupplyCode: so.placeOfSupplyCode,
+      customerPoNumber: so.customerPoNumber,
+      items: so.items,
+      totals: so.totals,
+      irn: `IRN-2026-${90000 + i}`,
+      ackNumber: `ACK${1000000 + i}`,
+      ackDate: invDate,
+      ewayBillNumber: dc.ewayBillNumber,
+      amountPaid,
+      creditedAmount: 0,
+      balanceDue,
+      payments:
+        amountPaid > 0
+          ? [
+              {
+                paymentDate: isoDaysOffset(-15 + i),
+                amount: amountPaid,
+                mode: payModes[i % payModes.length],
+                referenceNumber: `UTR-2026-${7000 + i}`,
+                notes: 'Customer remittance',
+                recordedBy: 'Accounts Desk',
+              },
+            ]
+          : [],
+      status,
+      notes: 'Seeded GST tax invoice',
+    });
+  }
+
+  const srStatuses: SalesReturnRecord['status'][] = ['received', 'inspected', 'credited', 'closed'];
+  for (let i = 2; i <= 16; i++) {
+    const inv = invoices[(i - 1) % invoices.length];
+    const baseLine = inv.items[0];
+    const retQty = Math.min(70, Math.max(20, Math.round(baseLine.quantity * 0.1)));
+    const calc = computeGstPreview(
+      [
+        {
+          catalogItemId: baseLine.catalogItemId,
+          sku: baseLine.sku,
+          itemName: baseLine.itemName,
+          description: baseLine.description || '',
+          hsnCode: baseLine.hsnCode,
+          unit: baseLine.unit,
+          quantity: retQty,
+          unitPrice: baseLine.unitPrice,
+          discountPercent: baseLine.discountPercent,
+          gstRate: baseLine.gstRate,
+        },
+      ],
+      inv.placeOfSupplyCode,
+      0,
+      0,
+    );
+    const srId = `sr${String(i).padStart(3, '0')}`;
+    const srNum = `SR-2026-${String(i).padStart(4, '0')}`;
+    const cnId = `cn${String(i + 1).padStart(3, '0')}`;
+    const cnNum = `CN-2026-${String(i + 1).padStart(4, '0')}`;
+    returns.push({
+      _id: srId,
+      returnNumber: srNum,
+      salesInvoiceId: inv._id,
+      salesInvoiceNumber: inv.invoiceNumber,
+      deliveryChallanId: inv.deliveryChallanIds[0],
+      deliveryChallanNumber: inv.deliveryChallanNumbers[0] ?? '',
+      customerId: inv.customerId,
+      customerSnapshot: inv.customerSnapshot,
+      returnDate: isoDaysOffset(-18 + i),
+      placeOfSupply: inv.placeOfSupply,
+      placeOfSupplyCode: inv.placeOfSupplyCode,
+      reason: i % 2 === 0 ? 'damaged_in_transit' : 'quality_off_spec',
+      reasonDetails: 'Drum seal dent / viscosity check requested',
+      qcInspectionStatus: i % 3 === 0 ? 'rework_required' : 'approved_restock',
+      status: srStatuses[i % srStatuses.length],
+      items: calc.items.map((it) => ({
+        ...it,
+        batchNumber: `B-${725 + (i % 8)}`,
+        condition: i % 2 === 0 ? 'damaged' : 'off_spec',
+      })),
+      totals: calc.totals,
+      creditNoteId: cnId,
+      creditNoteNumber: cnNum,
+      notes: 'Seeded sales return',
+    });
+    creditNotes.push({
+      _id: cnId,
+      creditNoteNumber: cnNum,
+      salesInvoiceId: inv._id,
+      salesInvoiceNumber: inv.invoiceNumber,
+      salesReturnId: srId,
+      salesReturnNumber: srNum,
+      customerId: inv.customerId,
+      customerSnapshot: inv.customerSnapshot,
+      creditNoteDate: isoDaysOffset(-16 + i),
+      placeOfSupply: inv.placeOfSupply,
+      placeOfSupplyCode: inv.placeOfSupplyCode,
+      reason: 'sales_return',
+      reasonDetails: `Credit against ${srNum}`,
+      items: calc.items,
+      totals: calc.totals,
+      status: i % 3 === 0 ? 'applied' : 'issued',
+      appliedAmount: i % 3 === 0 ? calc.totals.grandTotal : 0,
+      irn: '',
+      notes: 'Seeded credit note',
+    });
+  }
+
   return {
     catalog,
     customers,
@@ -1248,20 +1718,31 @@ export function createDemoDatabase(): DemoDatabase {
     creditNotes,
     ...purchaseAndStocks,
     counters: {
-      CUST: 4,
-      QT: 3,
-      SO: 3,
-      WO: 3,
-      BATCH: 10,
-      DC: 3,
-      INV: 3,
-      SR: 1,
-      CN: 2,
-      VEND: 3,
-      PO: 3,
-      PI: 3,
-      PR: 2,
-      DN: 2,
+      CUST: 26,
+      QT: 26,
+      SO: 26,
+      WO: 26,
+      BATCH: 50,
+      DC: 26,
+      INV: 28,
+      SR: 16,
+      CN: 17,
+      VEND: 22,
+      PO: 26,
+      PI: 26,
+      PR: 16,
+      DN: 16,
+      BOM: 16,
+      'MFG-PO': 26,
+      ISS: 26,
+      WIP: 22,
+      RCP: 22,
+      SCR: 26,
+      QC: 26,
+      PKG: 26,
+      'FG-CST': 26,
+      'PAY-IN': 32,
+      'PAY-OUT': 32,
     },
   };
 }

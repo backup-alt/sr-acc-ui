@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { convertToParamMap, ActivatedRoute, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
-import type { StockQrDetailResponse } from '../../interface/others';
+import type { StockQrDetailResponse, StockQrItemDetailResponse } from '../../interface/others';
 import { QrStockComponent } from './qr-stock.component';
 import { QrStockModule } from './qr-stock.module';
 
@@ -180,5 +180,196 @@ describe('QR > Live Stock & Batch Tracker (/qr/:id)', () => {
     expect(root.textContent).toContain('215 kg');
     expect(root.textContent).toContain('-25 kg');
     expect(root.textContent).toContain('Live stock updated.');
+  });
+
+  it('opens "Has this item been used?" modal on batch_item QR scan and records Used / Not Used', async () => {
+    const itemId = '6818ba00561b2933f651fc01';
+    const itemDetailRes: StockQrItemDetailResponse = {
+      qrId: itemId,
+      qrCode: `SRU:${itemId}`,
+      qrPath: `/qr/item/${itemId}`,
+      qrBaseUrl: '',
+      kind: 'batch_item',
+      fetchedAt: '2026-12-11T10:00:00.000Z',
+      authenticated: true,
+      canUpdate: true,
+      product: {
+        ...publicDetail.product,
+        sku: 'PKG-ELSD200',
+        itemName: '200 L Epoxy-Lined Steel Drum',
+        unit: 'Drums',
+        currentQty: 195,
+      },
+      batch: {
+        ...publicDetail.batch!,
+        sku: 'ELSD-200L-B1',
+        quantity: 195,
+      },
+      item: {
+        _id: itemId,
+        productId: publicDetail.product._id,
+        batchId: batchQrId,
+        itemQrId: itemId,
+        qrCode: `SRU:${itemId}`,
+        qrPath: `/qr/item/${itemId}`,
+        drumId: 'DRM-001',
+        materialName: '200 L Epoxy-Lined Steel Drum',
+        productSku: 'ELSD-200L-B1',
+        unitLabel: 'One drum',
+        recordedDate: '2026-12-10T00:00:00.000Z',
+        expiryDate: '2027-06-30T00:00:00.000Z',
+        location: 'Rack C-2',
+        status: 'stored',
+        expiryStatus: 'ok',
+        daysToExpiry: 201,
+        qrPrintCount: 1,
+        scanLogs: [],
+      },
+    };
+
+    paramMap$.next(convertToParamMap({ id: itemId }));
+    const fixture = TestBed.createComponent(QrStockComponent);
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+
+    http.expectOne('/api/user/profile').flush({
+      _id: 'u1',
+      name: 'Warehouse Lead',
+      mobile: '9999999999',
+      role: { _id: 'r1', name: 'admin', label: 'Admin', scopes: ['sales:read', 'sales:update'], s: 'A' },
+    });
+    http.expectOne(`/api/others/stocks/qr/${itemId}`).flush(itemDetailRes);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(root.textContent).toContain('Has this item been used?');
+    expect(root.textContent).toContain('DRM-001');
+    expect(root.textContent).toContain('Rack C-2');
+
+    const notesInput = root.querySelector<HTMLInputElement>('.qr-scan-notes-field input');
+    if (notesInput) {
+      notesInput.value = 'Checked intact';
+      notesInput.dispatchEvent(new Event('input'));
+    }
+    fixture.detectChanges();
+
+    const notUsedBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Not Used');
+    expect(notUsedBtn).toBeDefined();
+    notUsedBtn?.click();
+
+    const notUsedReq = http.expectOne(`/api/others/stocks/qr-item/${itemId}/scan`);
+    expect(notUsedReq.request.method).toBe('POST');
+    expect(notUsedReq.request.body).toEqual({ action: 'not_used', notes: 'Checked intact' });
+    notUsedReq.flush({
+      ...itemDetailRes,
+      item: {
+        ...itemDetailRes.item,
+        scanLogs: [
+          {
+            _id: 'sl-1',
+            action: 'not_used',
+            resultingStatus: 'stored',
+            scannedBy: 'Warehouse Lead',
+            scannedAt: '2026-12-11T10:05:00.000Z',
+            notes: 'Checked intact',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(root.textContent).toContain('Status remains Stored');
+    expect(root.textContent).toContain('Checked intact');
+
+    // Reopen popup and mark as Used -> Taken
+    const reopenBtn = [...root.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Record Usage Scan'),
+    );
+    reopenBtn?.click();
+    fixture.detectChanges();
+
+    const usedBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Used');
+    usedBtn?.click();
+
+    const usedReq = http.expectOne(`/api/others/stocks/qr-item/${itemId}/scan`);
+    expect(usedReq.request.method).toBe('POST');
+    expect(usedReq.request.body).toEqual({ action: 'used', notes: undefined });
+    usedReq.flush({
+      ...itemDetailRes,
+      batch: { ...itemDetailRes.batch!, quantity: 194 },
+      item: {
+        ...itemDetailRes.item,
+        status: 'taken',
+        takenBy: 'Warehouse Lead',
+        takenAt: '2026-12-11T10:10:00.000Z',
+        scanLogs: [
+          {
+            _id: 'sl-2',
+            action: 'used',
+            resultingStatus: 'taken',
+            scannedBy: 'Warehouse Lead',
+            scannedAt: '2026-12-11T10:10:00.000Z',
+            notes: '',
+          },
+        ],
+      },
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(root.textContent).toContain('Marked DRM-001 as Taken (Used)');
+    expect(root.textContent).toContain('194 Drums');
+  });
+
+  it('prompts unauthenticated users to sign in when clicking Used / Not Used on batch_item QR', async () => {
+    const itemId = '6818ba00561b2933f651fc02';
+    paramMap$.next(convertToParamMap({ id: itemId }));
+    const fixture = TestBed.createComponent(QrStockComponent);
+    const root = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+
+    http.expectOne('/api/user/profile').flush({ message: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne(`/api/others/stocks/qr/${itemId}`).flush({
+      qrId: itemId,
+      qrCode: `SRU:${itemId}`,
+      qrPath: `/qr/item/${itemId}`,
+      qrBaseUrl: '',
+      kind: 'batch_item',
+      fetchedAt: '2026-12-11T10:00:00.000Z',
+      authenticated: false,
+      canUpdate: false,
+      product: publicDetail.product,
+      batch: publicDetail.batch,
+      item: {
+        _id: itemId,
+        productId: publicDetail.product._id,
+        batchId: batchQrId,
+        itemQrId: itemId,
+        qrCode: `SRU:${itemId}`,
+        qrPath: `/qr/item/${itemId}`,
+        drumId: 'DRM-002',
+        materialName: 'Epoxy Base 500',
+        productSku: 'B-EP-42A',
+        unitLabel: 'One drum',
+        recordedDate: '2026-12-10T00:00:00.000Z',
+        expiryDate: '2027-06-30T00:00:00.000Z',
+        location: '',
+        status: 'stored',
+        expiryStatus: 'ok',
+        daysToExpiry: 201,
+        qrPrintCount: 0,
+        scanLogs: [],
+      },
+    } satisfies StockQrItemDetailResponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const usedBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Used');
+    usedBtn?.click();
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('Please sign in to record whether this item was used or not used.');
+    expect(root.textContent).toContain('Sign in to continue');
   });
 });

@@ -1,0 +1,1666 @@
+<section class="ds-list-page wf-page" aria-label="Operations workflow digital batch sheet">
+  <app-page-header
+    title="Workflow · Digital Batch Sheet"
+    description="Digital batch sheet for resin manufacturing: live step checkoffs, deviation logging, raw material tolerances, reactor parameters, dual-supervisor QC, and yield reconciliation."
+  >
+    @if (batches().length > 0) {
+      <div class="wf-batch-picker">
+        <app-select
+          ariaLabel="Select batch"
+          placeholder="Select batch…"
+          searchPlaceholder="Search batch # or product…"
+          [options]="batchOptions()"
+          [value]="activeBatch()?.batchNumber ?? ''"
+          (valueChange)="onBatchSwitch($event)"
+        />
+      </div>
+    }
+    <button type="button" class="btn" (click)="loadAllBatches()" [disabled]="loading()">
+      Refresh
+    </button>
+    <button *salesScope="'write'" type="button" class="btn primary" (click)="openNewBatchModal()">
+      + New Batch
+    </button>
+  </app-page-header>
+
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  @if (loading() && !activeBatch()) {
+    <div class="panel wf-loading">
+      <div class="skeleton-list">
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+        <div class="pp-skeleton"></div>
+      </div>
+    </div>
+  } @else if (!activeBatch()) {
+    <app-empty-state
+      title="No workflow batch loaded"
+      description="Create a new digital batch sheet or refresh to load the B-0725 worked example."
+    >
+      <button *salesScope="'write'" type="button" class="btn primary" (click)="openNewBatchModal()">
+        + New Batch
+      </button>
+    </app-empty-state>
+  } @else if (activeBatch(); as batch) {
+    @if (batch.isWorkedExample) {
+      <div class="wf-example-banner" role="note">
+        <span class="pp-pill info">Worked Example</span>
+        <span>
+          Digitised paper record — live worked example batch <strong>{{ batch.batchNumber }}</strong> showing
+          step stamps, tolerance deviations, reactor parameters, dual-supervisor QC, and yield totals.
+        </span>
+      </div>
+    }
+
+    <!-- Batch Header Card -->
+    <section class="panel wf-header-card" aria-label="Batch header details">
+      <div class="wf-header-top">
+        <div class="wf-header-title">
+          <div class="wf-title-row">
+            <h2 class="mono">{{ batch.batchNumber }}</h2>
+            <app-status-badge [status]="batchStatusTone(batch.status)" [label]="batch.status" />
+            @if (batch.breakdowns.length > 0) {
+              <span class="pp-pill danger">{{ batch.breakdowns.length }} Breakdown(s)</span>
+            }
+          </div>
+          <p class="muted">{{ batch.productName }} · Grade {{ batch.grade || '—' }}</p>
+        </div>
+
+        <div class="wf-header-actions">
+          <button type="button" class="btn sm" (click)="batchHistoryOpen.set(true)">History</button>
+          <button
+            *salesScope="'update'"
+            type="button"
+            class="btn sm wf-btn-warn"
+            (click)="openBreakdownModal()"
+          >
+            Raise breakdown
+          </button>
+          <button *salesScope="'update'" type="button" class="btn sm" (click)="openHeaderEdit()">
+            Edit Header
+          </button>
+          @if (!batch.isWorkedExample) {
+            <button
+              *salesScope="'delete'"
+              type="button"
+              class="btn sm danger-ghost"
+              (click)="deleteConfirmOpen.set(true)"
+            >
+              Delete
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="wf-meta-grid">
+        <div class="wf-meta-cell">
+          <small>Batch number</small>
+          <strong class="mono">{{ batch.batchNumber }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Product</small>
+          <strong>{{ batch.productName }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Grade</small>
+          <strong class="mono">{{ batch.grade || '—' }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Kettle</small>
+          <strong class="mono">{{ batch.kettle || '—' }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Shift</small>
+          <strong>Shift {{ batch.shift }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Supervisor</small>
+          <strong>{{ batch.supervisor || '—' }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Planned qty</small>
+          <strong class="tnum">{{ qtyFmt(batch.plannedQty) }} {{ batch.unit }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Actual qty</small>
+          <strong class="tnum">{{ qtyFmt(batch.actualQty) }} {{ batch.unit }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Started</small>
+          <strong>{{ batch.startedAt || '—' }}</strong>
+        </div>
+        <div class="wf-meta-cell">
+          <small>Status</small>
+          <strong>{{ batch.status }}</strong>
+        </div>
+      </div>
+
+      @if (batch.breakdowns.length > 0) {
+        <div class="wf-breakdowns-strip" aria-label="Logged breakdowns">
+          <strong>Logged Breakdowns</strong>
+          <div class="wf-breakdown-list">
+            @for (bd of batch.breakdowns; track bd._id || $index) {
+              <div class="wf-breakdown-item">
+                <span class="pp-pill danger">
+                  {{ bd.stepNumber ? 'Step #' + bd.stepNumber : 'General' }} · {{ bd.kettle || batch.kettle }}
+                </span>
+                <span>{{ bd.reason }}</span>
+                <small class="muted">{{ bd.reportedBy }} · {{ bd.reportedAt }}</small>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Batch Steps Section -->
+    <section class="panel wf-steps-panel" aria-label="Batch steps">
+      <div class="wf-section-head">
+        <div>
+          <h3>Batch Steps</h3>
+          <p class="muted">
+            Click a toggle to mark standard steps instantly, or select any step to enter details and deviation notes.
+          </p>
+        </div>
+
+        <div class="wf-progress-box">
+          <div class="wf-progress-text">
+            <strong>{{ progressStats().marked }} of {{ progressStats().total }} items marked</strong>
+            @if (progressStats().deviations > 0) {
+              <span class="pp-pill danger">{{ progressStats().deviations }} deviation(s)</span>
+            }
+          </div>
+          <div class="wf-progress-track" aria-hidden="true">
+            <div class="wf-progress-fill" [style.width.%]="progressStats().pct"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Marking toolbar -->
+      <div class="wf-marking-bar">
+        <div class="wf-marker-select">
+          <span class="wf-field-label">Marking as</span>
+          <div class="wf-marker-picker">
+            <app-select
+              size="sm"
+              [searchable]="false"
+              ariaLabel="Marking as"
+              [options]="markerSelectOptions()"
+              [value]="markingAs()"
+              (valueChange)="markingAs.set($event)"
+            />
+          </div>
+        </div>
+
+        <div class="wf-shift-group">
+          <span class="wf-shift-label">Shift</span>
+          <div class="status-filter" role="group" aria-label="Shift selection">
+            @for (sh of shiftChoices; track sh) {
+              <button
+                type="button"
+                class="button sm"
+                [attr.aria-pressed]="selectedShift() === sh"
+                (click)="selectedShift.set(sh)"
+              >
+                {{ sh }}
+              </button>
+            }
+          </div>
+          @if (selectedShift() === 'Auto') {
+            <small class="muted">(Using Shift {{ resolveShift() }})</small>
+          }
+        </div>
+
+        <div class="wf-marking-spacer"></div>
+
+        <button
+          *salesScope="'write'"
+          type="button"
+          class="btn sm"
+          [attr.aria-expanded]="defineOpen()"
+          (click)="defineOpen.set(!defineOpen())"
+        >
+          {{ defineOpen() ? 'Hide' : 'Define process steps (owner / R&D)' }}
+        </button>
+      </div>
+
+      <!-- Define process steps (owner / R&D) sub-panel -->
+      @if (defineOpen()) {
+        <div class="wf-define-panel" aria-label="Define process steps">
+          <div class="wf-define-head">
+            <h4>Define process steps (owner / R&amp;D)</h4>
+            <p class="muted">Add custom categories, individual checks, or bulk-add comma/slash/newline steps.</p>
+          </div>
+
+          <div class="wf-define-grid">
+            <!-- 1. Add Category -->
+            <div class="wf-define-card">
+              <strong>1. Add new category</strong>
+              <div class="wf-inline-row">
+                <input
+                  type="text"
+                  [ngModel]="newCategoryName()"
+                  (ngModelChange)="newCategoryName.set($event)"
+                  placeholder="e.g. Post-dilution QA"
+                  aria-label="New category name"
+                />
+                <button
+                  type="button"
+                  class="btn sm primary"
+                  [disabled]="saving() || !newCategoryName().trim()"
+                  (click)="addCategory()"
+                >
+                  Add category
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. Add Single Step -->
+            <div class="wf-define-card">
+              <strong>2. Add single step</strong>
+              <div class="wf-define-fields">
+                <label>
+                  Step name *
+                  <input
+                    type="text"
+                    [ngModel]="singleStepName()"
+                    (ngModelChange)="singleStepName.set($event)"
+                    placeholder="e.g. Jacket cooling valve"
+                  />
+                </label>
+                <label>
+                  Category *
+                  <select [ngModel]="singleStepCategory()" (ngModelChange)="singleStepCategory.set($event)">
+                    @for (cat of categoryList(); track cat) {
+                      <option [value]="cat">{{ cat }}</option>
+                    }
+                  </select>
+                </label>
+                <label>
+                  Item type
+                  <select [ngModel]="singleStepType()" (ngModelChange)="singleStepType.set($any($event))">
+                    <option value="toggle">Toggle</option>
+                    <option value="number">Number</option>
+                    <option value="text">Text</option>
+                  </select>
+                </label>
+                @if (singleStepType() === 'toggle') {
+                  <label>
+                    Toggle preset
+                    <select [ngModel]="singleStepPreset()" (ngModelChange)="onSinglePresetChange($event)">
+                      @for (preset of togglePresets; track preset.label) {
+                        <option [value]="preset.label">{{ preset.label }}</option>
+                      }
+                    </select>
+                  </label>
+                  <label>
+                    Toggle options (comma separated)
+                    <input
+                      type="text"
+                      [ngModel]="singleStepCustomOptions()"
+                      (ngModelChange)="singleStepCustomOptions.set($event)"
+                      placeholder="OK, Not OK"
+                    />
+                  </label>
+                } @else if (singleStepType() === 'number') {
+                  <label>
+                    Unit label
+                    <input
+                      type="text"
+                      [ngModel]="singleStepUnit()"
+                      (ngModelChange)="singleStepUnit.set($event)"
+                      placeholder="e.g. °C, L, kWh"
+                    />
+                  </label>
+                }
+                <label>
+                  Expected setting (Standard)
+                  <input
+                    type="text"
+                    [ngModel]="singleStepExpected()"
+                    (ngModelChange)="singleStepExpected.set($event)"
+                    placeholder="e.g. OK, Closed, 245"
+                  />
+                </label>
+                <label>
+                  Operator
+                  <input
+                    type="text"
+                    [ngModel]="singleStepOperator()"
+                    (ngModelChange)="singleStepOperator.set($event)"
+                    placeholder="Optional"
+                  />
+                </label>
+                <label>
+                  Kettle
+                  <input
+                    type="text"
+                    [ngModel]="singleStepKettle()"
+                    (ngModelChange)="singleStepKettle.set($event)"
+                    placeholder="e.g. R12MT"
+                  />
+                </label>
+              </div>
+              <div class="wf-define-actions">
+                <button
+                  type="button"
+                  class="btn sm primary"
+                  [disabled]="saving() || !singleStepName().trim()"
+                  (click)="addSingleStep()"
+                >
+                  Add step
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. Bulk-add Steps -->
+            <div class="wf-define-card">
+              <strong>3. Bulk-add steps</strong>
+              <div class="wf-define-fields">
+                <label>
+                  Category *
+                  <select [ngModel]="bulkStepCategory()" (ngModelChange)="bulkStepCategory.set($event)">
+                    @for (cat of categoryList(); track cat) {
+                      <option [value]="cat">{{ cat }}</option>
+                    }
+                  </select>
+                </label>
+                <label>
+                  Item type
+                  <select [ngModel]="bulkStepType()" (ngModelChange)="bulkStepType.set($any($event))">
+                    <option value="toggle">Toggle</option>
+                    <option value="number">Number</option>
+                    <option value="text">Text</option>
+                  </select>
+                </label>
+                @if (bulkStepType() === 'toggle') {
+                  <label>
+                    Toggle preset
+                    <select [ngModel]="bulkStepPreset()" (ngModelChange)="onBulkPresetChange($event)">
+                      @for (preset of togglePresets; track preset.label) {
+                        <option [value]="preset.label">{{ preset.label }}</option>
+                      }
+                    </select>
+                  </label>
+                  <label>
+                    Toggle options
+                    <input
+                      type="text"
+                      [ngModel]="bulkStepCustomOptions()"
+                      (ngModelChange)="bulkStepCustomOptions.set($event)"
+                    />
+                  </label>
+                }
+                <label>
+                  Expected setting
+                  <input
+                    type="text"
+                    [ngModel]="bulkStepExpected()"
+                    (ngModelChange)="bulkStepExpected.set($event)"
+                  />
+                </label>
+              </div>
+              <label style="margin-top: 8px">
+                Step names (use <code>/</code> or new lines)
+                <textarea
+                  rows="2"
+                  [ngModel]="bulkStepNames()"
+                  (ngModelChange)="bulkStepNames.set($event)"
+                  placeholder="Check sight glass / Check pressure gauge / Verify nitrogen purge"
+                ></textarea>
+              </label>
+              <div class="wf-define-actions">
+                <button
+                  type="button"
+                  class="btn sm primary"
+                  [disabled]="saving() || !bulkStepNames().trim()"
+                  (click)="addBulkSteps()"
+                >
+                  Bulk add steps
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Two-column Checklist + Detailed Entry Panel -->
+      <div class="wf-steps-layout">
+        <div class="wf-checklist-col">
+          @for (group of groupedSteps(); track group.category) {
+            <div class="wf-cat-card">
+              <div class="wf-cat-head">
+                <div class="wf-cat-title">
+                  <strong>{{ group.category }}</strong>
+                  <span class="pp-pill">{{ group.markedCount }}/{{ group.steps.length }}</span>
+                  @if (group.deviationCount > 0) {
+                    <span class="pp-pill danger">{{ group.deviationCount }} deviation</span>
+                  }
+                </div>
+              </div>
+
+              @if (group.steps.length === 0) {
+                <p class="muted wf-cat-empty">No steps in this category yet.</p>
+              } @else {
+                <div class="wf-step-list">
+                  @for (step of group.steps; track step._id) {
+                    <div
+                      class="wf-step-row"
+                      [class.is-selected]="selectedStepId() === step._id"
+                      [class.is-deviation]="step.isDeviation"
+                      [class.is-marked]="!!step.value"
+                      (click)="selectStep(step)"
+                    >
+                      <div class="wf-step-main">
+                        <div class="wf-step-title-line">
+                          <span class="wf-step-heading">
+                            <span class="wf-step-num mono">#{{ step.stepNumber }}</span>
+                            <strong class="wf-step-name">{{ step.name }}</strong>
+                          </span>
+                          @if (step.expectedSetting) {
+                            <span class="pp-pill accent">Std: {{ step.expectedSetting }}</span>
+                          }
+                          @if (step.isDeviation) {
+                            <span class="pp-pill danger">Deviation</span>
+                          }
+                        </div>
+
+                        <div class="wf-step-meta muted">
+                          @if (step.operator) {
+                            <span>Op: {{ step.operator }}</span>
+                          }
+                          @if (step.kettle) {
+                            <span>Kettle: {{ step.kettle }}</span>
+                          }
+                          @if (step.startTime) {
+                            <span>Start: {{ step.startTime }}</span>
+                          }
+                        </div>
+
+                        @if (step.value) {
+                          <div class="wf-step-stamp">
+                            <span class="pp-pill" [class.ok]="!step.isDeviation" [class.danger]="step.isDeviation">
+                              {{ step.value }}{{ step.unitLabel ? ' ' + step.unitLabel : '' }}
+                            </span>
+                            <span class="muted">
+                              {{ step.markedBy || 'Operator' }} · {{ step.markedDay }} · Shift
+                              {{ step.markedShift || batch.shift }} · {{ step.markedTime }}
+                            </span>
+                          </div>
+                          @if (step.deviationNote) {
+                            <div class="wf-deviation-note">
+                              <strong>Deviation note:</strong> {{ step.deviationNote }}
+                            </div>
+                          }
+                        }
+                      </div>
+
+                      <div class="wf-step-controls" (click)="$event.stopPropagation()">
+                        @if (step.itemType === 'toggle') {
+                          <div class="wf-toggle-group" role="group" [attr.aria-label]="step.name + ' options'">
+                            @for (opt of stepToggleOptions(step); track opt) {
+                              <button
+                                *salesScope="'update'"
+                                type="button"
+                                class="btn sm wf-toggle-btn"
+                                [class.is-active]="step.value === opt"
+                                [class.is-std]="step.value === opt && (!step.expectedSetting || opt === step.expectedSetting)"
+                                [class.is-dev]="step.value === opt && step.expectedSetting && opt !== step.expectedSetting"
+                                [disabled]="saving()"
+                                (click)="clickToggleOption(step, opt)"
+                              >
+                                {{ opt }}
+                              </button>
+                            }
+                          </div>
+                        } @else {
+                          <div class="wf-inline-entry">
+                            <input
+                              [type]="step.itemType === 'number' ? 'number' : 'text'"
+                              step="any"
+                              class="wf-inline-input"
+                              [ngModel]="inlineValues()[step._id] ?? ''"
+                              (ngModelChange)="setInlineValue(step._id, $event)"
+                              [placeholder]="step.unitLabel ? 'Value (' + step.unitLabel + ')' : 'Enter value'"
+                              [attr.aria-label]="step.name + ' value'"
+                            />
+                            @if (step.unitLabel) {
+                              <span class="muted wf-unit-tag">{{ step.unitLabel }}</span>
+                            }
+                            <button
+                              *salesScope="'update'"
+                              type="button"
+                              class="btn sm primary"
+                              [disabled]="saving()"
+                              (click)="saveInlineStep(step)"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        }
+
+                        <div class="wf-step-links">
+                          <button type="button" class="btn sm" (click)="selectStep(step)">Details</button>
+                          <button type="button" class="btn sm" (click)="stepHistoryTarget.set(step)">
+                            History ({{ step.history.length }})
+                          </button>
+                          @if (!step.value) {
+                            <button
+                              *salesScope="'delete'"
+                              type="button"
+                              class="btn sm danger-ghost"
+                              [disabled]="saving()"
+                              (click)="removeStep(step)"
+                            >
+                              Remove
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <!-- Detailed Entry Panel -->
+        <aside class="wf-detail-col" aria-label="Detailed step entry panel">
+          <div class="wf-detail-card">
+            <div class="wf-detail-head">
+              <h4>Detailed Entry Panel</h4>
+              @if (selectedStep(); as step) {
+                <span class="pp-pill accent">#{{ step.stepNumber }}</span>
+              }
+            </div>
+
+            @if (selectedStep(); as step) {
+              <div class="wf-detail-step-info">
+                <strong>{{ step.name }}</strong>
+                <small class="muted">{{ step.category }}</small>
+              </div>
+
+              @if (detailError()) {
+                <p class="notice error" role="alert">{{ detailError() }}</p>
+              }
+
+              <div class="wf-detail-form">
+                <div class="wf-detail-field">
+                  <span class="wf-field-label">Value *</span>
+                  @if (step.itemType === 'toggle') {
+                    <div class="wf-toggle-group">
+                      @for (opt of stepToggleOptions(step); track opt) {
+                        <button
+                          type="button"
+                          class="btn sm wf-toggle-btn"
+                          [class.is-active]="detailValue() === opt"
+                          (click)="detailValue.set(opt)"
+                        >
+                          {{ opt }}
+                        </button>
+                      }
+                    </div>
+                  } @else {
+                    <input
+                      [type]="step.itemType === 'number' ? 'number' : 'text'"
+                      step="any"
+                      [ngModel]="detailValue()"
+                      (ngModelChange)="detailValue.set($event)"
+                      [placeholder]="step.unitLabel ? 'Value (' + step.unitLabel + ')' : 'Enter value'"
+                    />
+                  }
+                </div>
+
+                <label>
+                  Standard
+                  <input
+                    type="text"
+                    [ngModel]="detailExpected()"
+                    (ngModelChange)="detailExpected.set($event)"
+                    placeholder="Expected setting"
+                  />
+                </label>
+
+                <label>
+                  Operator
+                  <input
+                    type="text"
+                    [ngModel]="detailOperator()"
+                    (ngModelChange)="detailOperator.set($event)"
+                    placeholder="Operator name"
+                  />
+                </label>
+
+                <label>
+                  Kettle
+                  <input
+                    type="text"
+                    [ngModel]="detailKettle()"
+                    (ngModelChange)="detailKettle.set($event)"
+                    placeholder="e.g. R12MT"
+                  />
+                </label>
+
+                <label>
+                  Start time
+                  <input
+                    type="text"
+                    [ngModel]="detailStartTime()"
+                    (ngModelChange)="detailStartTime.set($event)"
+                    placeholder="e.g. 14:20"
+                  />
+                </label>
+
+                <label>
+                  <span>
+                    Deviation note
+                    @if (detailRequiresDeviationNote()) {
+                      <span class="wf-req-flag">* Required (differs from standard)</span>
+                    }
+                  </span>
+                  <textarea
+                    rows="3"
+                    [ngModel]="detailDeviationNote()"
+                    (ngModelChange)="detailDeviationNote.set($event)"
+                    placeholder="Explain reason & corrective action if value differs from standard…"
+                  ></textarea>
+                </label>
+              </div>
+
+              <div class="wf-detail-actions">
+                <button
+                  *salesScope="'update'"
+                  type="button"
+                  class="btn primary"
+                  [disabled]="saving()"
+                  (click)="saveDetailStep()"
+                >
+                  {{ saving() ? 'Saving…' : 'Save step' }}
+                </button>
+                <button
+                  *salesScope="'update'"
+                  type="button"
+                  class="btn wf-btn-warn"
+                  [disabled]="saving()"
+                  (click)="openBreakdownModal(step)"
+                >
+                  Raise breakdown
+                </button>
+              </div>
+            } @else {
+              <p class="muted wf-detail-empty">
+                Select any checklist item to inspect or edit its Value, Standard, Operator, Kettle, Start time, or log a Deviation note.
+              </p>
+            }
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Raw Material: Standard vs Actual -->
+    <section class="panel wf-section-panel" aria-label="Raw material standard versus actual">
+      <div class="wf-section-head">
+        <div>
+          <h3>Raw material: standard vs actual</h3>
+          <p class="muted">Compare standard recipe weights against actual charged weights (flags &gt; 2% variance).</p>
+        </div>
+        <div class="wf-section-actions">
+          @if (editingRm()) {
+            <button type="button" class="btn sm" (click)="addRmRow()">+ Add RM</button>
+            <button type="button" class="btn sm" [disabled]="saving()" (click)="editingRm.set(false)">
+              Cancel
+            </button>
+            <button type="button" class="btn sm primary" [disabled]="saving()" (click)="saveRm()">
+              Save RM Weights
+            </button>
+          } @else {
+            <button *salesScope="'update'" type="button" class="btn sm" (click)="startEditRm()">
+              Edit Weights
+            </button>
+          }
+        </div>
+      </div>
+
+      <app-data-table label="Raw material standard vs actual table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">RM / lot</th>
+              <th scope="col">Work Order</th>
+              <th scope="col" class="ds-number">Std kg</th>
+              <th scope="col" class="ds-number">Actual kg</th>
+              <th scope="col" class="ds-number">Variance kg</th>
+              <th scope="col" class="ds-number">Variance %</th>
+              <th scope="col">Status</th>
+              <th scope="col">Note</th>
+              @if (editingRm()) {
+                <th scope="col" class="ds-number">Remove</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @if (editingRm()) {
+              @for (row of rmDraft(); track $index) {
+                @let calc = rmVariance(row);
+                <tr>
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row.materialName"
+                      (ngModelChange)="updateRmCell($index, 'materialName', $event)"
+                      placeholder="Material name"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row.workOrderNumber ?? ''"
+                      (ngModelChange)="updateRmCell($index, 'workOrderNumber', $event)"
+                      placeholder="WO-0725"
+                    />
+                  </td>
+                  <td class="ds-number">
+                    <input
+                      type="number"
+                      step="any"
+                      [ngModel]="row.stdKg"
+                      (ngModelChange)="updateRmCell($index, 'stdKg', +$event)"
+                    />
+                  </td>
+                  <td class="ds-number">
+                    <input
+                      type="number"
+                      step="any"
+                      [ngModel]="row.actualKg"
+                      (ngModelChange)="updateRmCell($index, 'actualKg', +$event)"
+                    />
+                  </td>
+                  <td class="ds-number tnum">
+                    {{ calc.varianceKg > 0 ? '+' : '' }}{{ qtyFmt(calc.varianceKg) }} kg
+                  </td>
+                  <td class="ds-number tnum">
+                    {{ calc.variancePct > 0 ? '+' : '' }}{{ calc.variancePct }}%
+                  </td>
+                  <td>
+                    <span class="pp-pill" [class.ok]="!calc.flagged" [class.danger]="calc.flagged">
+                      {{ calc.flagged ? 'Deviation' : 'Within tolerance' }}
+                    </span>
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row.note ?? ''"
+                      (ngModelChange)="updateRmCell($index, 'note', $event)"
+                      placeholder="Note"
+                    />
+                  </td>
+                  <td class="ds-number">
+                    <button type="button" class="btn sm danger-ghost" (click)="removeRmRow($index)">
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              }
+            } @else {
+              @for (row of batch.rawMaterials; track row._id || row.materialName + $index) {
+                <tr [class.wf-flagged-row]="row.flagged">
+                  <td>
+                    <strong>{{ row.materialName }}</strong>
+                  </td>
+                  <td class="mono ds-nowrap">{{ row.workOrderNumber || '—' }}</td>
+                  <td class="ds-number tnum">{{ qtyFmt(row.stdKg) }}</td>
+                  <td class="ds-number tnum">
+                    <strong>{{ qtyFmt(row.actualKg) }}</strong>
+                  </td>
+                  <td class="ds-number tnum">
+                    {{ row.varianceKg > 0 ? '+' : '' }}{{ qtyFmt(row.varianceKg) }} kg
+                  </td>
+                  <td class="ds-number tnum">{{ row.variancePct > 0 ? '+' : '' }}{{ row.variancePct }}%</td>
+                  <td class="ds-nowrap">
+                    <span class="pp-pill" [class.ok]="!row.flagged" [class.danger]="row.flagged">
+                      {{ row.flagged ? 'Deviation' : 'Within tolerance' }}
+                    </span>
+                  </td>
+                  <td class="muted">{{ row.note || '—' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="8" class="muted">No raw material rows recorded yet.</td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    </section>
+
+    <!-- Reactor Operation Chart -->
+    <section class="panel wf-section-panel" aria-label="Reactor operation chart">
+      <div class="wf-section-head">
+        <div>
+          <h3>Reactor operation chart</h3>
+          <p class="muted">
+            {{ batch.reactorChart.title || 'Target operating parameters' }}
+            @if (batch.reactorChart.productCode || batch.reactorChart.dated) {
+              · {{ batch.reactorChart.productCode }} · {{ batch.reactorChart.dated }}
+            }
+          </p>
+        </div>
+        <div class="wf-section-actions">
+          @if (editingChart()) {
+            <button type="button" class="btn sm" [disabled]="saving()" (click)="editingChart.set(false)">
+              Cancel
+            </button>
+            <button type="button" class="btn sm primary" [disabled]="saving()" (click)="saveChart()">
+              Save Chart
+            </button>
+          } @else {
+            <button *salesScope="'update'" type="button" class="btn sm" (click)="startEditChart()">
+              Edit Chart
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (editingChart()) {
+        <div class="form-grid">
+          <label>
+            Chart Title
+            <input
+              type="text"
+              [ngModel]="chartDraft().title"
+              (ngModelChange)="updateChartField('title', $event)"
+            />
+          </label>
+          <label>
+            Product Code
+            <input
+              type="text"
+              [ngModel]="chartDraft().productCode"
+              (ngModelChange)="updateChartField('productCode', $event)"
+            />
+          </label>
+          <label>
+            Dated
+            <input
+              type="text"
+              [ngModel]="chartDraft().dated"
+              (ngModelChange)="updateChartField('dated', $event)"
+            />
+          </label>
+          <label>
+            Max material temp
+            <input
+              type="text"
+              [ngModel]="chartDraft().maxMaterialTemp"
+              (ngModelChange)="updateChartField('maxMaterialTemp', $event)"
+            />
+          </label>
+          <label>
+            Max condenser temp
+            <input
+              type="text"
+              [ngModel]="chartDraft().maxCondenserTemp"
+              (ngModelChange)="updateChartField('maxCondenserTemp', $event)"
+            />
+          </label>
+          <label>
+            Max transfer temp
+            <input
+              type="text"
+              [ngModel]="chartDraft().maxTransferTemp"
+              (ngModelChange)="updateChartField('maxTransferTemp', $event)"
+            />
+          </label>
+          <label>
+            Final reactor viscosity
+            <input
+              type="text"
+              [ngModel]="chartDraft().finalReactorViscosity"
+              (ngModelChange)="updateChartField('finalReactorViscosity', $event)"
+            />
+          </label>
+          <label>
+            Acid value 4th hour
+            <input
+              type="text"
+              [ngModel]="chartDraft().acidValue4thHour"
+              (ngModelChange)="updateChartField('acidValue4thHour', $event)"
+            />
+          </label>
+          <label>
+            Acid value 6th hour
+            <input
+              type="text"
+              [ngModel]="chartDraft().acidValue6thHour"
+              (ngModelChange)="updateChartField('acidValue6thHour', $event)"
+            />
+          </label>
+          <label>
+            Max diluter temp
+            <input
+              type="text"
+              [ngModel]="chartDraft().maxDiluterTemp"
+              (ngModelChange)="updateChartField('maxDiluterTemp', $event)"
+            />
+          </label>
+        </div>
+      } @else {
+        <div class="wf-param-grid">
+          <div class="wf-param-card">
+            <small>Max material temp</small>
+            <strong>{{ batch.reactorChart.maxMaterialTemp || '—' }}</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Max condenser temp</small>
+            <strong>{{ batch.reactorChart.maxCondenserTemp || '—' }}</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Max transfer temp</small>
+            <strong>{{ batch.reactorChart.maxTransferTemp || '—' }}</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Final reactor viscosity</small>
+            <strong>{{ batch.reactorChart.finalReactorViscosity || '—' }}</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Acid value 4th hour</small>
+            <strong>{{ batch.reactorChart.acidValue4thHour || '—' }}</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Acid value 6th hour</small>
+            <strong>{{ batch.reactorChart.acidValue6thHour || '—' }}</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Max diluter temp</small>
+            <strong>{{ batch.reactorChart.maxDiluterTemp || '—' }}</strong>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Quality Control — Diluted Sample -->
+    <section class="panel wf-section-panel" aria-label="Quality control diluted sample">
+      <div class="wf-section-head">
+        <div>
+          <h3>Quality control — diluted sample</h3>
+          <p class="muted">Dual-supervisor laboratory sign-off across diluted sample parameters.</p>
+        </div>
+        <div class="wf-section-actions">
+          @if (editingQc()) {
+            <button type="button" class="btn sm" (click)="addQcRow()">+ Add Row</button>
+            <button type="button" class="btn sm" [disabled]="saving()" (click)="editingQc.set(false)">
+              Cancel
+            </button>
+            <button type="button" class="btn sm primary" [disabled]="saving()" (click)="saveQc()">
+              Save QC
+            </button>
+          } @else {
+            <button *salesScope="'update'" type="button" class="btn sm" (click)="startEditQc()">
+              Edit QC Readings
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (editingQc()) {
+        <div class="form-grid" style="margin-bottom: 12px">
+          <label>
+            Supervisor 1 Name
+            <input type="text" [ngModel]="qcSup1Name()" (ngModelChange)="qcSup1Name.set($event)" />
+          </label>
+          <label>
+            Supervisor 2 Name
+            <input type="text" [ngModel]="qcSup2Name()" (ngModelChange)="qcSup2Name.set($event)" />
+          </label>
+        </div>
+      }
+
+      <app-data-table label="Quality control diluted sample table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Parameter</th>
+              <th scope="col">
+                Supervisor 1 ({{ editingQc() ? qcSup1Name() : batch.qualityControl.supervisor1Name || 'Supervisor 1' }})
+              </th>
+              <th scope="col">
+                Supervisor 2 ({{ editingQc() ? qcSup2Name() : batch.qualityControl.supervisor2Name || 'Supervisor 2' }})
+              </th>
+              @if (editingQc()) {
+                <th scope="col" class="ds-number">Remove</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @if (editingQc()) {
+              @for (row of qcRowsDraft(); track $index) {
+                <tr>
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row.parameter"
+                      (ngModelChange)="updateQcRow($index, 'parameter', $event)"
+                      placeholder="Parameter"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row.supervisor1Value"
+                      (ngModelChange)="updateQcRow($index, 'supervisor1Value', $event)"
+                      placeholder="Reading 1"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      type="text"
+                      [ngModel]="row.supervisor2Value"
+                      (ngModelChange)="updateQcRow($index, 'supervisor2Value', $event)"
+                      placeholder="Reading 2"
+                    />
+                  </td>
+                  <td class="ds-number">
+                    <button type="button" class="btn sm danger-ghost" (click)="removeQcRow($index)">
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              }
+            } @else {
+              @for (row of batch.qualityControl.rows; track row.parameter + $index) {
+                <tr>
+                  <td><strong>{{ row.parameter }}</strong></td>
+                  <td>{{ row.supervisor1Value || '—' }}</td>
+                  <td>{{ row.supervisor2Value || '—' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="3" class="muted">No QC readings logged yet.</td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </app-data-table>
+    </section>
+
+    <!-- Yield and Totals -->
+    <section class="panel wf-section-panel" aria-label="Yield and totals">
+      <div class="wf-section-head">
+        <div>
+          <h3>Yield and totals</h3>
+          <p class="muted">Batch distillate, expected vs actual yield, shortage, and supervisor sign-off.</p>
+        </div>
+        <div class="wf-section-actions">
+          @if (editingYield()) {
+            <button type="button" class="btn sm" [disabled]="saving()" (click)="editingYield.set(false)">
+              Cancel
+            </button>
+            <button type="button" class="btn sm primary" [disabled]="saving()" (click)="saveYield()">
+              Save Yield
+            </button>
+          } @else {
+            <button *salesScope="'update'" type="button" class="btn sm" (click)="startEditYield()">
+              Edit Yield
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (editingYield()) {
+        <div class="form-grid">
+          <label>
+            Theoretical distillate out (kg)
+            <input
+              type="number"
+              step="any"
+              [ngModel]="yieldDraft().theoreticalDistillateOutKg"
+              (ngModelChange)="updateYieldField('theoreticalDistillateOutKg', +$event)"
+            />
+          </label>
+          <label>
+            Expected yield (kg)
+            <input
+              type="number"
+              step="any"
+              [ngModel]="yieldDraft().expectedYieldKg"
+              (ngModelChange)="updateYieldField('expectedYieldKg', +$event)"
+            />
+          </label>
+          <label>
+            Actual yield (kg)
+            <input
+              type="number"
+              step="any"
+              [ngModel]="yieldDraft().actualYieldKg"
+              (ngModelChange)="updateYieldField('actualYieldKg', +$event)"
+            />
+          </label>
+          <label>
+            Shortage (kg)
+            <input
+              type="number"
+              step="any"
+              [ngModel]="yieldDraft().shortageKg"
+              (ngModelChange)="updateYieldField('shortageKg', +$event)"
+            />
+          </label>
+          <label>
+            Grand total charged (kg)
+            <input
+              type="number"
+              step="any"
+              [ngModel]="yieldDraft().grandTotalChargedKg"
+              (ngModelChange)="updateYieldField('grandTotalChargedKg', +$event)"
+            />
+          </label>
+          <label>
+            Signed by
+            <input
+              type="text"
+              [ngModel]="yieldDraft().signedBy"
+              (ngModelChange)="updateYieldField('signedBy', $event)"
+            />
+          </label>
+        </div>
+      } @else {
+        <div class="wf-param-grid">
+          <div class="wf-param-card">
+            <small>Theoretical distillate out</small>
+            <strong class="tnum">{{ qtyFmt(batch.yieldTotals.theoreticalDistillateOutKg) }} kg</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Expected yield</small>
+            <strong class="tnum">{{ qtyFmt(batch.yieldTotals.expectedYieldKg) }} kg</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Actual yield</small>
+            <strong class="tnum">{{ qtyFmt(batch.yieldTotals.actualYieldKg) }} kg</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Shortage</small>
+            <strong class="tnum">{{ qtyFmt(batch.yieldTotals.shortageKg) }} kg</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Grand total charged</small>
+            <strong class="tnum">{{ qtyFmt(batch.yieldTotals.grandTotalChargedKg) }} kg</strong>
+          </div>
+          <div class="wf-param-card">
+            <small>Signed by</small>
+            <strong>{{ batch.yieldTotals.signedBy || '—' }}</strong>
+          </div>
+        </div>
+      }
+    </section>
+  }
+</section>
+
+<!-- + New Batch Builder Modal -->
+@if (newBatchOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && newBatchOpen.set(false)">
+    <div
+      class="sales-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create new workflow batch"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge create">New Batch Builder</span>
+          <h2 class="modal-heading">Create Digital Batch Sheet</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="newBatchOpen.set(false)">
+          Close
+        </button>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+
+        <div class="modal-card-section">
+          <strong>Batch Header</strong>
+          <div class="form-grid">
+            <label>
+              Batch Number *
+              <input type="text" [ngModel]="nbNumber()" (ngModelChange)="nbNumber.set($event)" placeholder="e.g. B-0726" />
+            </label>
+            <label>
+              Product Name *
+              <input
+                type="text"
+                [ngModel]="nbProduct()"
+                (ngModelChange)="nbProduct.set($event)"
+                placeholder="e.g. Resin 002-0726"
+              />
+            </label>
+            <label>
+              Grade
+              <input type="text" [ngModel]="nbGrade()" (ngModelChange)="nbGrade.set($event)" placeholder="e.g. 002-0726" />
+            </label>
+            <label>
+              Kettle
+              <input type="text" [ngModel]="nbKettle()" (ngModelChange)="nbKettle.set($event)" placeholder="e.g. R12MT" />
+            </label>
+            <label>
+              Shift
+              <select [ngModel]="nbShift()" (ngModelChange)="nbShift.set($any($event))">
+                <option value="A">Shift A</option>
+                <option value="B">Shift B</option>
+                <option value="C">Shift C</option>
+              </select>
+            </label>
+            <label>
+              Supervisor
+              <input type="text" [ngModel]="nbSupervisor()" (ngModelChange)="nbSupervisor.set($event)" />
+            </label>
+            <label>
+              Planned Qty
+              <input type="number" min="0" [ngModel]="nbPlannedQty()" (ngModelChange)="nbPlannedQty.set(+$event)" />
+            </label>
+            <label>
+              Unit
+              <input type="text" [ngModel]="nbUnit()" (ngModelChange)="nbUnit.set($event)" />
+            </label>
+            <label>
+              Started
+              <input type="text" [ngModel]="nbStartedAt()" (ngModelChange)="nbStartedAt.set($event)" />
+            </label>
+            <label>
+              Status
+              <select [ngModel]="nbStatus()" (ngModelChange)="nbStatus.set($any($event))">
+                @for (st of batchStatusChoices; track st) {
+                  <option [value]="st">{{ st }}</option>
+                }
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <strong>Checklist Categories</strong>
+          <div class="wf-chip-list">
+            @for (cat of nbCategories(); track cat) {
+              <span class="pp-pill accent">
+                {{ cat }}
+                <button
+                  type="button"
+                  class="wf-chip-x"
+                  [attr.aria-label]="'Remove category ' + cat"
+                  (click)="removeNbCategory(cat)"
+                >
+                  ×
+                </button>
+              </span>
+            }
+          </div>
+          <div class="wf-inline-row" style="margin-top: 8px">
+            <input
+              type="text"
+              [ngModel]="nbNewCategory()"
+              (ngModelChange)="nbNewCategory.set($event)"
+              placeholder="Add custom category…"
+            />
+            <button type="button" class="btn sm" (click)="addNbCategory()">+ Add category</button>
+          </div>
+        </div>
+
+        <div class="modal-card-section">
+          <strong>Custom Routine / Check Steps ({{ nbSteps().length }})</strong>
+          <div class="form-grid">
+            <label>
+              Category
+              <select [ngModel]="nbStepCategory()" (ngModelChange)="nbStepCategory.set($event)">
+                @for (cat of nbCategories(); track cat) {
+                  <option [value]="cat">{{ cat }}</option>
+                }
+              </select>
+            </label>
+            <label>
+              Step Name
+              <input
+                type="text"
+                [ngModel]="nbStepName()"
+                (ngModelChange)="nbStepName.set($event)"
+                placeholder="e.g. Agitator seal check"
+              />
+            </label>
+            <label>
+              Item Type
+              <select [ngModel]="nbStepType()" (ngModelChange)="nbStepType.set($any($event))">
+                <option value="toggle">Toggle</option>
+                <option value="number">Number</option>
+                <option value="text">Text</option>
+              </select>
+            </label>
+            @if (nbStepType() === 'toggle') {
+              <label>
+                Toggle Preset
+                <select [ngModel]="nbStepPreset()" (ngModelChange)="onNbPresetChange($event)">
+                  @for (preset of togglePresets; track preset.label) {
+                    <option [value]="preset.label">{{ preset.label }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Toggle Options
+                <input
+                  type="text"
+                  [ngModel]="nbStepCustomOptions()"
+                  (ngModelChange)="nbStepCustomOptions.set($event)"
+                />
+              </label>
+            } @else if (nbStepType() === 'number') {
+              <label>
+                Unit Label
+                <input
+                  type="text"
+                  [ngModel]="nbStepUnit()"
+                  (ngModelChange)="nbStepUnit.set($event)"
+                  placeholder="e.g. °C, kg"
+                />
+              </label>
+            }
+            <label>
+              Expected Setting
+              <input type="text" [ngModel]="nbStepExpected()" (ngModelChange)="nbStepExpected.set($event)" />
+            </label>
+          </div>
+          <div class="wf-define-actions">
+            <button type="button" class="btn sm" (click)="addNbStep()">+ Add Step to Batch</button>
+          </div>
+
+          @if (nbSteps().length > 0) {
+            <div class="wf-nb-steps-list">
+              @for (s of nbSteps(); track $index) {
+                <div class="wf-nb-step-item">
+                  <div>
+                    <strong>{{ s.name }}</strong>
+                    <span class="muted">
+                      · {{ s.category }} · {{ s.itemType }}
+                      @if (s.expectedSetting) {
+                        · Std: {{ s.expectedSetting }}
+                      }
+                    </span>
+                  </div>
+                  <button type="button" class="btn sm danger-ghost" (click)="removeNbStep($index)">
+                    Remove
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="newBatchOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="createNewBatch()">
+          {{ saving() ? 'Creating…' : 'Create Batch' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Edit Batch Header Modal -->
+@if (headerEditOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && headerEditOpen.set(false)">
+    <div
+      class="sales-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit batch header"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head edit">
+        <div>
+          <span class="mode-badge edit">Editing Header</span>
+          <h2 class="modal-heading">Batch {{ activeBatch()?.batchNumber }}</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="headerEditOpen.set(false)">
+          Close
+        </button>
+      </div>
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Product Name *
+              <input type="text" [ngModel]="hdrProduct()" (ngModelChange)="hdrProduct.set($event)" />
+            </label>
+            <label>
+              Grade
+              <input type="text" [ngModel]="hdrGrade()" (ngModelChange)="hdrGrade.set($event)" />
+            </label>
+            <label>
+              Kettle
+              <input type="text" [ngModel]="hdrKettle()" (ngModelChange)="hdrKettle.set($event)" />
+            </label>
+            <label>
+              Shift
+              <select [ngModel]="hdrShift()" (ngModelChange)="hdrShift.set($any($event))">
+                <option value="A">Shift A</option>
+                <option value="B">Shift B</option>
+                <option value="C">Shift C</option>
+              </select>
+            </label>
+            <label>
+              Supervisor
+              <input type="text" [ngModel]="hdrSupervisor()" (ngModelChange)="hdrSupervisor.set($event)" />
+            </label>
+            <label>
+              Planned Qty
+              <input type="number" min="0" [ngModel]="hdrPlannedQty()" (ngModelChange)="hdrPlannedQty.set(+$event)" />
+            </label>
+            <label>
+              Actual Qty
+              <input type="number" min="0" [ngModel]="hdrActualQty()" (ngModelChange)="hdrActualQty.set(+$event)" />
+            </label>
+            <label>
+              Unit
+              <input type="text" [ngModel]="hdrUnit()" (ngModelChange)="hdrUnit.set($event)" />
+            </label>
+            <label>
+              Started
+              <input type="text" [ngModel]="hdrStartedAt()" (ngModelChange)="hdrStartedAt.set($event)" />
+            </label>
+            <label>
+              Status
+              <select [ngModel]="hdrStatus()" (ngModelChange)="hdrStatus.set($any($event))">
+                @for (st of batchStatusChoices; track st) {
+                  <option [value]="st">{{ st }}</option>
+                }
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="headerEditOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn primary" [disabled]="saving()" (click)="saveHeaderEdit()">
+          {{ saving() ? 'Saving…' : 'Save Header' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Raise Breakdown Modal -->
+@if (breakdownOpen()) {
+  <div class="sales-modal-backdrop" (click)="!saving() && breakdownOpen.set(false)">
+    <div
+      class="sales-modal sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Raise breakdown"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head danger">
+        <div>
+          <span class="mode-badge danger">Equipment / Process Breakdown</span>
+          <h2 class="modal-heading">Raise Breakdown</h2>
+        </div>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="breakdownOpen.set(false)">
+          Close
+        </button>
+      </div>
+      <div class="sales-modal-body">
+        @if (modalError()) {
+          <p class="notice error" role="alert">{{ modalError() }}</p>
+        }
+        <div class="modal-card-section">
+          <div class="form-grid">
+            <label>
+              Step # (Optional)
+              <input
+                type="number"
+                min="1"
+                [ngModel]="bdStepNumber()"
+                (ngModelChange)="bdStepNumber.set($event ? +$event : null)"
+                placeholder="Optional step number"
+              />
+            </label>
+            <label>
+              Kettle
+              <input type="text" [ngModel]="bdKettle()" (ngModelChange)="bdKettle.set($event)" />
+            </label>
+            <label>
+              Reported By
+              <input type="text" [ngModel]="bdReportedBy()" (ngModelChange)="bdReportedBy.set($event)" />
+            </label>
+          </div>
+          <label style="margin-top: 10px">
+            Breakdown Reason *
+            <textarea
+              rows="3"
+              [ngModel]="bdReason()"
+              (ngModelChange)="bdReason.set($event)"
+              placeholder="Describe mechanical fault, utility outage, seal leak, etc.…"
+            ></textarea>
+          </label>
+        </div>
+      </div>
+      <div class="sales-modal-foot">
+        <button type="button" class="btn" [disabled]="saving()" (click)="breakdownOpen.set(false)">
+          Cancel
+        </button>
+        <button type="button" class="btn danger" [disabled]="saving()" (click)="submitBreakdown()">
+          {{ saving() ? 'Logging…' : 'Log Breakdown' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Batch History Modal -->
+@if (batchHistoryOpen()) {
+  <div class="sales-modal-backdrop" (click)="batchHistoryOpen.set(false)">
+    <div
+      class="sales-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Batch audit history"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge view">Audit Trail</span>
+          <h2 class="modal-heading">History · {{ activeBatch()?.batchNumber }}</h2>
+        </div>
+        <button type="button" class="btn sm" (click)="batchHistoryOpen.set(false)">Close</button>
+      </div>
+      <div class="sales-modal-body">
+        @if (batchHistoryFeed().length === 0) {
+          <p class="muted">No step markings or breakdown events logged yet.</p>
+        } @else {
+          <div class="wf-history-list">
+            @for (entry of batchHistoryFeed(); track $index) {
+              <div class="wf-history-item" [class.is-deviation]="entry.isDeviation">
+                <div class="wf-history-head">
+                  <strong>{{ entry.title }}</strong>
+                  <span class="muted">{{ entry.timestamp }}</span>
+                </div>
+                <div class="muted">{{ entry.subtitle }}</div>
+                <div>{{ entry.detail }}</div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+<!-- Step History Modal -->
+@if (stepHistoryTarget(); as step) {
+  <div class="sales-modal-backdrop" (click)="stepHistoryTarget.set(null)">
+    <div
+      class="sales-modal sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Step history"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge view">Step #{{ step.stepNumber }}</span>
+          <h2 class="modal-heading">{{ step.name }}</h2>
+        </div>
+        <button type="button" class="btn sm" (click)="stepHistoryTarget.set(null)">Close</button>
+      </div>
+      <div class="sales-modal-body">
+        @if (stepHistoryList(step).length === 0) {
+          <p class="muted">No markings recorded for this step yet.</p>
+        } @else {
+          <div class="wf-history-list">
+            @for (h of stepHistoryList(step); track $index) {
+              <div class="wf-history-item" [class.is-deviation]="h.isDeviation">
+                <div class="wf-history-head">
+                  <strong>{{ h.value }}</strong>
+                  <span class="muted">{{ h.markedDay }} · Shift {{ h.markedShift }} · {{ h.markedTime }}</span>
+                </div>
+                <div class="muted">
+                  By {{ h.markedBy || 'Operator' }}
+                  @if (h.kettle) {
+                    · Kettle {{ h.kettle }}
+                  }
+                </div>
+                @if (h.deviationNote) {
+                  <div class="wf-deviation-note">{{ h.deviationNote }}</div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+}
+
+<app-confirm-dialog
+  [open]="deleteConfirmOpen()"
+  [title]="'Delete Batch ' + (activeBatch()?.batchNumber || '')"
+  [message]="'Delete workflow batch ' + (activeBatch()?.batchNumber || '') + '? This cannot be undone.'"
+  confirmLabel="Delete Batch"
+  [busy]="saving()"
+  (confirmed)="confirmDeleteBatch()"
+  (cancelled)="deleteConfirmOpen.set(false)"
+/>

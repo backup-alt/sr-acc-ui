@@ -1,6 +1,11 @@
 import type { HttpInterceptorFn } from '@angular/common/http';
 import type {
+  BatchItemScanAction,
+  CreateBatchQrItemsPayload,
+  ExpiringQrItemAlert,
   StockAlertsResponse,
+  StockBatchItemRecord,
+  StockBatchItemsSummary,
   StockBatchPayload,
   StockBatchRecord,
   StockBatchUpdatePayload,
@@ -8,7 +13,9 @@ import type {
   StockOptionProduct,
   StockAdjustPayload,
   StockQrAdjustPayload,
+  StockQrAnyDetailResponse,
   StockQrDetailResponse,
+  StockQrItemDetailResponse,
 } from '../interface/others';
 import type {
   AddPurchaseToStockPayload,
@@ -23,7 +30,22 @@ import { round2 } from '../utils/gst';
 import { SR_RESINS_PRODUCT_MASTER, SR_RESINS_STOCK_SHEET_DATE } from './demo-sr-resins-products.data';
 import type { DemoDatabase } from './demo-seed';
 import type { DemoRouteHelpers } from './demo-purchase-stocks.routes';
-import { getDemoMovements, recalculateFromBatches, recordDemoMovement, refreshStockView } from './demo-stock-model';
+import {
+  addDemoBatchItems,
+  buildDemo185BatchItems,
+  computeBatchExpiry,
+  deleteDemoBatchItemsForProduct,
+  findDemoBatchItem,
+  getAllDemoBatchItems,
+  getDemoMovements,
+  listDemoBatchItemsForBatch,
+  nextBatchItemId,
+  recalculateFromBatches,
+  recordDemoMovement,
+  refreshBatchItemView,
+  refreshStockView,
+  replaceDemoBatchItemsForBatch,
+} from './demo-stock-model';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -179,17 +201,52 @@ function buildAlerts(db: DemoDatabase): StockAlertsResponse {
         })),
     )
     .sort((a, b) => (a.daysToExpiry ?? 9999) - (b.daysToExpiry ?? 9999));
+  const productById = new Map(products.map((p) => [p._id, p]));
+  const expiringQrItems: ExpiringQrItemAlert[] = getAllDemoBatchItems()
+    .filter((item) => item.status === 'stored')
+    .flatMap((item) => {
+      const product = productById.get(item.productId);
+      if (!product) return [];
+      const alertDays = product.expiryAlertDays ?? 30;
+      const { expiryStatus, daysToExpiry } = computeBatchExpiry(item.expiryDate, alertDays);
+      if (expiryStatus !== 'expired' && expiryStatus !== 'expiring_soon') return [];
+      const batch = product.batches.find((b) => b._id === item.batchId);
+      return [
+        {
+          productId: product._id,
+          productName: product.itemName,
+          unit: product.unit,
+          unitLabel: item.unitLabel || 'One drum',
+          batchId: item.batchId,
+          batchSku: item.productSku || batch?.sku || '',
+          itemId: item._id,
+          drumId: item.drumId,
+          materialName: item.materialName,
+          location: item.location || '',
+          expiryDate: item.expiryDate ?? null,
+          daysToExpiry,
+          expiryStatus,
+          status: item.status,
+        },
+      ];
+    })
+    .sort((a, b) => (a.daysToExpiry ?? 9999) - (b.daysToExpiry ?? 9999));
+
   const outOfStockCount = lowStockProducts.filter((p) => p.status === 'out_of_stock').length;
   const expiredBatchCount = expiringBatches.filter((b) => b.expiryStatus === 'expired').length;
+  const expiredQrItemCount = expiringQrItems.filter((i) => i.expiryStatus === 'expired').length;
   return {
     lowStockProducts,
     expiringBatches,
+    expiringQrItems,
     summary: {
       lowStockCount: lowStockProducts.length - outOfStockCount,
       outOfStockCount,
       expiredBatchCount,
       expiringSoonBatchCount: expiringBatches.length - expiredBatchCount,
-      totalAlerts: lowStockProducts.length + expiringBatches.length,
+      expiredQrItemCount,
+      expiringSoonQrItemCount: expiringQrItems.length - expiredQrItemCount,
+      totalAlerts: lowStockProducts.length + expiringBatches.length + expiringQrItems.length,
     },
   };
 }
@@ -414,11 +471,95 @@ function isOrderInvoicedAndReceived(items: Array<{ quantity: number; receivedQty
   return items.every((l) => (l.receivedQty ?? 0) >= l.quantity && (l.invoicedQty ?? 0) >= l.quantity);
 }
 
+function summarizeBatchItems(items: StockBatchItemRecord[]): StockBatchItemsSummary {
+  let stored = 0;
+  let taken = 0;
+  let expiringSoon = 0;
+  let expired = 0;
+  for (const item of items) {
+    if (item.status === 'taken') {
+      taken += 1;
+    } else {
+      stored += 1;
+      if (item.expiryStatus === 'expiring_soon') expiringSoon += 1;
+      if (item.expiryStatus === 'expired') expired += 1;
+    }
+  }
+  return { total: items.length, stored, taken, expiringSoon, expired };
+}
+
+export function buildDemoQrItemDetail(
+  db: DemoDatabase,
+  itemId: string,
+  options: { authenticated: boolean; canUpdate: boolean },
+): StockQrItemDetailResponse | null {
+  const itemDoc = findDemoBatchItem(itemId);
+  if (!itemDoc) return null;
+  const rawProduct = db.stocks.find((s) => s._id === itemDoc.productId);
+  if (!rawProduct) return null;
+  const product = refreshStockView(rawProduct);
+  const batch = product.batches.find((b) => b._id === itemDoc.batchId);
+  if (!batch) return null;
+  const mappedItem = refreshBatchItemView(itemDoc, product.expiryAlertDays);
+  return {
+    qrId: mappedItem._id,
+    qrCode: mappedItem.qrCode,
+    qrPath: mappedItem.qrPath,
+    qrBaseUrl: '',
+    kind: 'batch_item',
+    fetchedAt: new Date().toISOString(),
+    authenticated: options.authenticated,
+    canUpdate: options.canUpdate,
+    product: {
+      _id: product._id,
+      sku: product.sku,
+      itemName: product.itemName,
+      itemType: product.itemType,
+      category: product.category,
+      hsnCode: product.hsnCode ?? '',
+      unit: product.unit,
+      currentQty: product.currentQty,
+      reorderLevel: product.reorderLevel,
+      status: product.status,
+      location: product.location,
+      purchaseOrderNumber: product.purchaseOrderNumber ?? '',
+      linkedPurchaseOrderNumbers: product.linkedPurchaseOrderNumbers ?? [],
+      supplierName: product.supplierName ?? '',
+      batchCount: product.batchCount,
+      lowStockAlert: product.lowStockAlert,
+      ...(options.authenticated ? { unitCost: product.unitCost, stockValue: product.stockValue } : {}),
+    },
+    batch: {
+      _id: batch._id,
+      sku: batch.sku,
+      quantity: batch.quantity,
+      packSize: batch.packSize ?? '',
+      expiryDate: batch.expiryDate ?? null,
+      expiryStatus: batch.expiryStatus,
+      daysToExpiry: batch.daysToExpiry,
+      receivedDate: batch.receivedDate ?? null,
+      supplierName: batch.supplierName ?? '',
+      sourceType: batch.sourceType ?? 'manual',
+      sourceNumber: batch.sourceNumber ?? '',
+      purchaseOrderNumber: batch.purchaseOrderNumber || product.purchaseOrderNumber || '',
+      qrCode: batch.qrCode || `SRB:${batch._id}`,
+      qrPrintCount: batch.qrPrintCount ?? 0,
+      lastQrPrintedAt: batch.lastQrPrintedAt ?? null,
+      lastQrPrintedBy: batch.lastQrPrintedBy ?? '',
+      notes: batch.notes ?? '',
+      ...(options.authenticated ? { purchasePrice: batch.purchasePrice, batchValue: batch.batchValue } : {}),
+    },
+    item: mappedItem,
+  };
+}
+
 export function buildDemoQrDetail(
   db: DemoDatabase,
   qrId: string,
   options: { authenticated: boolean; canUpdate: boolean },
-): StockQrDetailResponse | null {
+): StockQrAnyDetailResponse | null {
+  const itemDetail = buildDemoQrItemDetail(db, qrId, options);
+  if (itemDetail) return itemDetail;
   for (const rawProduct of db.stocks) {
     const product = refreshStockView(rawProduct);
     const batch = product.batches.find((b) => b._id === qrId);
@@ -551,6 +692,16 @@ export function handlePublicQrDemoRoute(
 ): ReturnType<HttpInterceptorFn> {
   const detail = buildDemoQrDetail(db, qrId, options);
   return detail ? h.ok(detail) : h.fail(404, 'QR stock record not found');
+}
+
+export function handlePublicQrItemDemoRoute(
+  itemId: string,
+  db: DemoDatabase,
+  h: Pick<DemoRouteHelpers, 'ok' | 'fail'>,
+  options: { authenticated: boolean; canUpdate: boolean },
+): ReturnType<HttpInterceptorFn> {
+  const detail = buildDemoQrItemDetail(db, itemId, options);
+  return detail ? h.ok(detail) : h.fail(404, 'QR stock item not found');
 }
 
 export function handleStockBatchDemoRoute(
@@ -901,7 +1052,243 @@ export function handleStockBatchDemoRoute(
         return helpers.fail(404, 'Stock item not found');
       }
       database.stocks = database.stocks.filter((s) => s._id !== productMatch[1]);
+      deleteDemoBatchItemsForProduct(productMatch[1]);
       return ok({ deleted: true });
+    }
+
+    // ── Individualized Batch QR Items ────────────────────────────────────────
+    const qrItemDetailMatch = /^\/api\/others\/stocks\/qr-item\/([^/]+)$/.exec(p);
+    if (qrItemDetailMatch && m === 'GET') {
+      const detail = buildDemoQrItemDetail(database, qrItemDetailMatch[1], {
+        authenticated: true,
+        canUpdate: true,
+      });
+      return detail ? ok(detail) : helpers.fail(404, 'QR stock item not found');
+    }
+
+    const qrItemScanMatch = /^\/api\/others\/stocks\/qr-item\/([^/]+)\/scan$/.exec(p);
+    if (qrItemScanMatch && m === 'POST') {
+      const existing = findDemoBatchItem(qrItemScanMatch[1]);
+      if (!existing) return helpers.fail(404, 'QR stock item not found');
+      const action = String(b['action'] ?? '') as BatchItemScanAction;
+      if (action !== 'used' && action !== 'not_used') {
+        return helpers.fail(400, 'Invalid scan action');
+      }
+      const notes = String(b['notes'] ?? '').trim();
+      const nowIso = new Date().toISOString();
+      const actor = actorName();
+
+      if (action === 'used') {
+        if (existing.status === 'taken') {
+          return helpers.fail(409, `Item ${existing.drumId} has already been marked as taken`);
+        }
+        existing.status = 'taken';
+        existing.takenAt = nowIso;
+        existing.takenBy = actor;
+        existing.scanLogs.push({
+          _id: nextBatchItemId('log'),
+          action: 'used',
+          resultingStatus: 'taken',
+          scannedBy: actor,
+          scannedAt: nowIso,
+          notes,
+        });
+
+        const product = database.stocks.find((s) => s._id === existing.productId);
+        const batch = product?.batches.find((x) => x._id === existing.batchId);
+        if (product && batch) {
+          const prevQty = round2(batch.quantity ?? 0);
+          const nextQty = round2(Math.max(0, prevQty - 1));
+          batch.quantity = nextQty;
+          recordDemoMovement(batch._id, {
+            type: 'out',
+            deltaQty: round2(nextQty - prevQty),
+            previousQty: prevQty,
+            newQty: nextQty,
+            sourceNumber: batch.purchaseOrderNumber || batch.sourceNumber || '',
+            notes: notes ? `QR scan: Used ${existing.drumId} (${notes})` : `QR scan: Used ${existing.drumId}`,
+            recordedBy: actor,
+            recordedAt: nowIso,
+          });
+          recalculateFromBatches(product);
+          refreshStockView(product);
+        }
+      } else {
+        existing.scanLogs.push({
+          _id: nextBatchItemId('log'),
+          action: 'not_used',
+          resultingStatus: existing.status,
+          scannedBy: actor,
+          scannedAt: nowIso,
+          notes,
+        });
+      }
+
+      const detail = buildDemoQrItemDetail(database, existing._id, {
+        authenticated: true,
+        canUpdate: true,
+      });
+      return detail ? ok(detail) : helpers.fail(404, 'QR stock item not found');
+    }
+
+    const batchQrItemsDemoMatch = /^\/api\/others\/stocks\/([^/]+)\/batches\/([^/]+)\/qr-items\/demo-185$/.exec(p);
+    if (batchQrItemsDemoMatch && m === 'POST') {
+      const product = database.stocks.find((s) => s._id === batchQrItemsDemoMatch[1]);
+      if (!product) return helpers.fail(404, 'Stock product not found');
+      const batch = product.batches.find((x) => x._id === batchQrItemsDemoMatch[2]);
+      if (!batch) return helpers.fail(404, 'Stock batch not found');
+
+      const generated = buildDemo185BatchItems({
+        productId: product._id,
+        batchId: batch._id,
+        materialName: product.itemName,
+        productSku: batch.sku || product.sku,
+        defaultLocation: product.location || 'Drum Yard',
+        recordedDate: batch.receivedDate ?? new Date().toISOString(),
+      });
+      replaceDemoBatchItemsForBatch(product._id, batch._id, generated);
+      const items = listDemoBatchItemsForBatch(product._id, batch._id, product.expiryAlertDays);
+      return ok({
+        productId: product._id,
+        batchId: batch._id,
+        batchSku: batch.sku,
+        itemName: product.itemName,
+        created: items.length,
+        items,
+        summary: summarizeBatchItems(items),
+      });
+    }
+
+    const batchQrItemsPrintMatch = /^\/api\/others\/stocks\/([^/]+)\/batches\/([^/]+)\/qr-items\/print$/.exec(p);
+    if (batchQrItemsPrintMatch && m === 'POST') {
+      const product = database.stocks.find((s) => s._id === batchQrItemsPrintMatch[1]);
+      if (!product) return helpers.fail(404, 'Stock product not found');
+      const batch = product.batches.find((x) => x._id === batchQrItemsPrintMatch[2]);
+      if (!batch) return helpers.fail(404, 'Stock batch not found');
+
+      const itemIds = Array.isArray(b['itemIds']) ? (b['itemIds'] as string[]) : [];
+      const idSet = new Set(itemIds);
+      const nowIso = new Date().toISOString();
+      const actor = actorName();
+      let printedCount = 0;
+
+      for (const item of getAllDemoBatchItems()) {
+        if (item.productId === product._id && item.batchId === batch._id && idSet.has(item._id)) {
+          item.qrPrintCount = (item.qrPrintCount ?? 0) + 1;
+          item.lastQrPrintedAt = nowIso;
+          item.lastQrPrintedBy = actor;
+          printedCount += 1;
+        }
+      }
+      if (printedCount === 0) {
+        return helpers.fail(404, 'No matching batch QR items found to print');
+      }
+
+      if (!batch.qrCode) batch.qrCode = `SRB:${batch._id}`;
+      batch.qrPrintCount = (batch.qrPrintCount ?? 0) + printedCount;
+      batch.lastQrPrintedAt = nowIso;
+      batch.lastQrPrintedBy = actor;
+      refreshStockView(product);
+
+      const allItems = listDemoBatchItemsForBatch(product._id, batch._id, product.expiryAlertDays);
+      return ok({
+        printedCount,
+        batchQrPrintCount: batch.qrPrintCount,
+        items: allItems.filter((i) => idSet.has(i._id)),
+        summary: summarizeBatchItems(allItems),
+      });
+    }
+
+    const batchQrItemsMatch = /^\/api\/others\/stocks\/([^/]+)\/batches\/([^/]+)\/qr-items$/.exec(p);
+    if (batchQrItemsMatch && m === 'GET') {
+      const product = database.stocks.find((s) => s._id === batchQrItemsMatch[1]);
+      if (!product) return helpers.fail(404, 'Stock product not found');
+      const batch = product.batches.find((x) => x._id === batchQrItemsMatch[2]);
+      if (!batch) return helpers.fail(404, 'Stock batch not found');
+      const items = listDemoBatchItemsForBatch(product._id, batch._id, product.expiryAlertDays);
+      return ok({
+        productId: product._id,
+        batchId: batch._id,
+        batchSku: batch.sku,
+        itemName: product.itemName,
+        items,
+        summary: summarizeBatchItems(items),
+      });
+    }
+    if (batchQrItemsMatch && m === 'POST') {
+      const product = database.stocks.find((s) => s._id === batchQrItemsMatch[1]);
+      if (!product) return helpers.fail(404, 'Stock product not found');
+      const batch = product.batches.find((x) => x._id === batchQrItemsMatch[2]);
+      if (!batch) return helpers.fail(404, 'Stock batch not found');
+      const payload = b as unknown as CreateBatchQrItemsPayload;
+      const inputs = payload.items ?? [];
+      if (inputs.length === 0) return helpers.fail(400, 'Add at least one QR item');
+
+      const existing = listDemoBatchItemsForBatch(product._id, batch._id, product.expiryAlertDays);
+      const usedDrumIds = new Set<string>();
+      let maxNum = 0;
+      for (const row of existing) {
+        const norm = row.drumId.trim().toUpperCase();
+        if (norm) usedDrumIds.add(norm);
+        const match = /^DRM-(\d+)$/i.exec(norm);
+        if (match) {
+          const n = Number.parseInt(match[1], 10);
+          if (Number.isFinite(n) && n > maxNum) maxNum = n;
+        }
+      }
+      for (const inp of inputs) {
+        const norm = inp.drumId?.trim().toUpperCase();
+        if (norm) usedDrumIds.add(norm);
+      }
+      const nextSequentialDrumId = () => {
+        do {
+          maxNum += 1;
+        } while (usedDrumIds.has(`DRM-${String(maxNum).padStart(3, '0')}`));
+        const gen = `DRM-${String(maxNum).padStart(3, '0')}`;
+        usedDrumIds.add(gen);
+        return gen;
+      };
+
+      const nowIso = new Date().toISOString();
+      const created: StockBatchItemRecord[] = inputs.map((inp) => {
+        if (!inp.expiryDate) {
+          throw new DemoRouteError(400, 'Expiry date is required for each QR item');
+        }
+        const id = nextBatchItemId('qritem');
+        const drumId = inp.drumId?.trim() || nextSequentialDrumId();
+        const { expiryStatus, daysToExpiry } = computeBatchExpiry(inp.expiryDate, product.expiryAlertDays);
+        return {
+          _id: id,
+          productId: product._id,
+          batchId: batch._id,
+          itemQrId: id,
+          qrCode: `SRU:${id}`,
+          qrPath: `/qr/item/${id}`,
+          qrBaseUrl: '',
+          drumId,
+          materialName: inp.materialName?.trim() || product.itemName,
+          productSku: (inp.productSku?.trim() || batch.sku || product.sku).toUpperCase(),
+          unitLabel: inp.unitLabel?.trim() || 'One drum',
+          recordedDate: inp.recordedDate ?? nowIso,
+          expiryDate: inp.expiryDate,
+          location: inp.location?.trim() ?? '',
+          status: 'stored',
+          expiryStatus,
+          daysToExpiry,
+          qrPrintCount: 0,
+          lastQrPrintedAt: null,
+          lastQrPrintedBy: '',
+          takenAt: null,
+          takenBy: '',
+          scanLogs: [],
+        };
+      });
+      addDemoBatchItems(created);
+      const allItems = listDemoBatchItemsForBatch(product._id, batch._id, product.expiryAlertDays);
+      return ok({
+        created,
+        summary: summarizeBatchItems(allItems),
+      });
     }
 
     // ── Stock batches ────────────────────────────────────────────────────────
@@ -996,6 +1383,7 @@ export function handleStockBatchDemoRoute(
       const before = product.batches.length;
       product.batches = product.batches.filter((x) => x._id !== batchMatch[2]);
       if (product.batches.length === before) return helpers.fail(404, 'Stock batch not found');
+      deleteDemoBatchItemsForProduct(product._id, batchMatch[2]);
       recalculateFromBatches(product);
       return ok({ ...refreshStockView(product) });
     }

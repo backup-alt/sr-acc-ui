@@ -21,7 +21,7 @@
   <section class="ds-stat-grid ds-stat-grid-four" aria-label="Wastage and yield summary">
     <app-stat-card
       tone="warning"
-      icon="⚠"
+      icon="!"
       label="Total scrap qty"
       [value]="qtyFmt(kpis().totalScrapQty)"
       note="{{ kpis().total }} loss events recorded"
@@ -35,7 +35,7 @@
     />
     <app-stat-card
       tone="success"
-      icon="♻"
+      icon="↻"
       label="Recovery value"
       [value]="money(kpis().recoveryValue)"
       note="From rework & recycling"

@@ -5,6 +5,8 @@ import type {
   BatchExpiryStatus,
   PurchaseOrderOption,
   StockAdjustMode,
+  StockBatchItemRecord,
+  StockBatchItemsSummary,
   StockBatchPayload,
   StockBatchRecord,
   StockItemPayload,
@@ -18,7 +20,7 @@ import { salesError } from '../../../services/sales-api.service';
 import { SessionService } from '../../../services/session.service';
 import type { SelectOption } from '../../../shared/ui-select/ui-select.component';
 import { alphabetical, highestFirst } from '../../../shared/list-sort';
-import { downloadCsv, formatDate, formatMoney, todayIsoDate } from '../../../utils/format';
+import { downloadCsv, formatDate, formatDateTime, formatMoney, todayIsoDate } from '../../../utils/format';
 
 @Component({
   selector: 'app-stocks',
@@ -33,6 +35,7 @@ export class StocksComponent implements OnInit {
 
   protected readonly money = formatMoney;
   protected readonly dateFmt = formatDate;
+  protected readonly dateTimeFmt = formatDateTime;
   protected readonly stockTypeOptions: readonly SelectOption[] = [
     { value: 'raw_material', label: 'Raw Material' },
     { value: 'finished_good', label: 'Finished Good' },
@@ -80,6 +83,44 @@ export class StocksComponent implements OnInit {
   protected readonly qrTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord | null } | null>(null);
   @ViewChild(BatchQrModalComponent) private batchQrModal?: BatchQrModalComponent;
 
+  // View Batch Individual QR Items Modal
+  protected readonly viewItemsTarget = signal<{ product: StockItemRecord; batch: StockBatchRecord } | null>(null);
+  protected readonly viewItemsLoading = signal(false);
+  protected readonly viewItemsSeeding = signal(false);
+  protected readonly viewItemsError = signal('');
+  protected readonly viewItemsList = signal<StockBatchItemRecord[]>([]);
+  protected readonly viewItemsSummary = signal<StockBatchItemsSummary>({
+    total: 0,
+    stored: 0,
+    taken: 0,
+    expiringSoon: 0,
+    expired: 0,
+  });
+  protected readonly viewItemsFilter = signal<'all' | 'stored' | 'taken' | 'expiring'>('all');
+  protected readonly viewItemsSearch = signal('');
+
+  protected readonly viewItemsExpiryWarningCount = computed(() => {
+    const s = this.viewItemsSummary();
+    return s.expiringSoon + s.expired;
+  });
+
+  protected readonly filteredViewItems = computed(() => {
+    const tab = this.viewItemsFilter();
+    const q = this.viewItemsSearch().trim().toLowerCase();
+    return this.viewItemsList().filter((row) => {
+      if (tab === 'stored' && row.status !== 'stored') return false;
+      if (tab === 'taken' && row.status !== 'taken') return false;
+      if (tab === 'expiring' && row.expiryStatus !== 'expired' && row.expiryStatus !== 'expiring_soon') return false;
+      if (!q) return true;
+      return (
+        row.drumId.toLowerCase().includes(q) ||
+        row.location.toLowerCase().includes(q) ||
+        row.materialName.toLowerCase().includes(q) ||
+        row.productSku.toLowerCase().includes(q)
+      );
+    });
+  });
+
   // Add / Edit Product Modal
   protected readonly editorOpen = signal(false);
   private readonly editingItem = signal<StockItemRecord | null>(null);
@@ -92,7 +133,6 @@ export class StocksComponent implements OnInit {
   protected readonly formUnit = signal('kg');
   protected readonly formQty = signal(0);
   protected readonly formReorder = signal(100);
-  protected readonly formExpiryAlertDays = signal(30);
   protected readonly formUnitCost = signal(0);
   protected readonly formLocation = signal('Main Store');
   protected readonly formPurchaseOrderId = signal('');
@@ -119,7 +159,6 @@ export class StocksComponent implements OnInit {
   // Independent Product Configuration Modal
   protected readonly configTarget = signal<StockItemRecord | null>(null);
   protected readonly configMinQty = signal(0);
-  protected readonly configExpiryAlertDays = signal(30);
 
   // Quick Stock Adjustment Modal (legacy & direct count)
   protected readonly adjustTarget = signal<StockItemRecord | null>(null);
@@ -208,7 +247,9 @@ export class StocksComponent implements OnInit {
   @HostListener('document:keydown.escape')
   protected onEscape(): void {
     if (this.deleteTarget() || this.deleteBatchTarget()) return;
-    if (this.qrTarget() && !this.printingQr()) {
+    if (this.viewItemsTarget() && !this.viewItemsSeeding()) {
+      this.viewItemsTarget.set(null);
+    } else if (this.qrTarget() && !this.printingQr()) {
       this.qrTarget.set(null);
     } else if (this.configTarget() && !this.saving()) {
       this.configTarget.set(null);
@@ -306,7 +347,6 @@ export class StocksComponent implements OnInit {
     this.formUnit.set('kg');
     this.formQty.set(0);
     this.formReorder.set(100);
-    this.formExpiryAlertDays.set(30);
     this.formUnitCost.set(0);
     this.formLocation.set('Main Store');
     this.formPurchaseOrderId.set('');
@@ -330,7 +370,6 @@ export class StocksComponent implements OnInit {
     this.formUnit.set(row.unit);
     this.formQty.set(row.currentQty);
     this.formReorder.set(row.reorderLevel);
-    this.formExpiryAlertDays.set(row.expiryAlertDays ?? 30);
     this.formUnitCost.set(row.unitCost);
     this.formLocation.set(row.location);
     this.formPurchaseOrderId.set(row.purchaseOrderId || '');
@@ -392,7 +431,6 @@ export class StocksComponent implements OnInit {
       unit: this.formUnit().trim() || 'kg',
       currentQty: openingQty,
       reorderLevel: Math.max(0, Number(this.formReorder()) || 0),
-      expiryAlertDays: Math.min(365, Math.max(1, Number(this.formExpiryAlertDays()) || 30)),
       unitCost,
       location: this.formLocation().trim() || 'Main Store',
       batchNumber: initialBatchSku,
@@ -443,7 +481,6 @@ export class StocksComponent implements OnInit {
       ...fields('hsnCode', original.hsnCode ?? ''),
       ...fields('unit'),
       ...fields('reorderLevel'),
-      ...fields('expiryAlertDays', original.expiryAlertDays ?? 30),
       ...fields('unitCost'),
       ...fields('location'),
       ...fields('batchNumber', original.batchNumber ?? ''),
@@ -609,7 +646,6 @@ export class StocksComponent implements OnInit {
   protected openConfig(product: StockItemRecord): void {
     this.configTarget.set(product);
     this.configMinQty.set(product.reorderLevel ?? 0);
-    this.configExpiryAlertDays.set(product.expiryAlertDays ?? 30);
     this.modalError.set('');
   }
 
@@ -617,20 +653,15 @@ export class StocksComponent implements OnInit {
     const target = this.configTarget();
     if (!target) return;
     const minQty = Number(this.configMinQty());
-    const alertDays = Number(this.configExpiryAlertDays());
     if (Number.isNaN(minQty) || minQty < 0) {
       this.modalError.set('Minimum quantity threshold must be 0 or greater.');
-      return;
-    }
-    if (Number.isNaN(alertDays) || alertDays < 1 || alertDays > 365) {
-      this.modalError.set('Expiry warning window must be between 1 and 365 days.');
       return;
     }
 
     this.saving.set(true);
     this.modalError.set('');
     this.api
-      .updateProductConfig(target._id, { reorderLevel: minQty, expiryAlertDays: Math.round(alertDays) })
+      .updateProductConfig(target._id, { reorderLevel: minQty })
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.saving.set(false)),
@@ -639,7 +670,7 @@ export class StocksComponent implements OnInit {
         next: (updated) => {
           this.configTarget.set(null);
           this.notice.set(
-            `Updated alerts configuration for ${updated.itemName}: Min qty ${updated.reorderLevel} ${updated.unit}, expiry warning ${updated.expiryAlertDays} days.`,
+            `Updated low-stock configuration for ${updated.itemName}: Min qty ${updated.reorderLevel} ${updated.unit}.`,
           );
           this.loadStocks();
         },
@@ -733,6 +764,71 @@ export class StocksComponent implements OnInit {
     this.qrTarget.set({ product, batch: null });
   }
 
+  protected onBatchQrItemsChanged(message: string): void {
+    if (message) this.notice.set(message);
+    this.loadStocks();
+    const viewTarget = this.viewItemsTarget();
+    if (viewTarget) {
+      this.loadViewItems(viewTarget.product._id, viewTarget.batch._id);
+    }
+  }
+
+  protected openViewItems(product: StockItemRecord, batch: StockBatchRecord): void {
+    this.viewItemsTarget.set({ product, batch });
+    this.viewItemsFilter.set('all');
+    this.viewItemsSearch.set('');
+    this.viewItemsError.set('');
+    this.viewItemsList.set([]);
+    this.viewItemsSummary.set({ total: 0, stored: 0, taken: 0, expiringSoon: 0, expired: 0 });
+    this.loadViewItems(product._id, batch._id);
+  }
+
+  private loadViewItems(productId: string, batchId: string): void {
+    this.viewItemsLoading.set(true);
+    this.viewItemsError.set('');
+    this.api
+      .listBatchQrItems(productId, batchId)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.viewItemsLoading.set(false)),
+      )
+      .subscribe({
+        next: (res) => {
+          this.viewItemsList.set(res.items);
+          this.viewItemsSummary.set(res.summary);
+        },
+        error: (err: unknown) => this.viewItemsError.set(salesError(err)),
+      });
+  }
+
+  protected seedDemo185InViewItems(): void {
+    const target = this.viewItemsTarget();
+    if (!target || this.viewItemsSeeding()) return;
+    this.viewItemsSeeding.set(true);
+    this.viewItemsError.set('');
+    this.api
+      .seedDemo185QrItems(target.product._id, target.batch._id)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.viewItemsSeeding.set(false)),
+      )
+      .subscribe({
+        next: (res) => {
+          this.viewItemsList.set(res.items);
+          this.viewItemsSummary.set(res.summary);
+          this.notice.set(`Generated ${res.items.length} demo drum QR items for batch ${target.batch.sku}.`);
+          this.loadStocks();
+        },
+        error: (err: unknown) => this.viewItemsError.set(salesError(err)),
+      });
+  }
+
+  protected openQrModalFromViewItems(): void {
+    const target = this.viewItemsTarget();
+    if (!target) return;
+    this.openBatchQr(target.product, target.batch);
+  }
+
   protected onBatchQrPrint(copies: number): void {
     const target = this.qrTarget();
     if (!target || this.printingQr()) return;
@@ -797,14 +893,26 @@ export class StocksComponent implements OnInit {
   }
 
   protected expiryLabel(batch: StockBatchRecord): string {
-    if (batch.expiryStatus === 'no_expiry' || !batch.expiryDate) return 'No expiry';
-    if (batch.expiryStatus === 'expired') {
-      return `Expired (${Math.abs(batch.daysToExpiry ?? 0)}d ago)`;
+    return this.formatExpiryStatus(batch.expiryStatus, batch.daysToExpiry, batch.expiryDate);
+  }
+
+  protected itemExpiryLabel(item: StockBatchItemRecord): string {
+    return this.formatExpiryStatus(item.expiryStatus, item.daysToExpiry, item.expiryDate);
+  }
+
+  private formatExpiryStatus(
+    status: BatchExpiryStatus,
+    daysToExpiry: number | null,
+    expiryDate?: string | null,
+  ): string {
+    if (status === 'no_expiry' || !expiryDate) return 'No expiry';
+    if (status === 'expired') {
+      return `Expired (${Math.abs(daysToExpiry ?? 0)}d ago)`;
     }
-    if (batch.expiryStatus === 'expiring_soon') {
-      return batch.daysToExpiry === 0 ? 'Expires today' : `Expires in ${batch.daysToExpiry}d`;
+    if (status === 'expiring_soon') {
+      return daysToExpiry === 0 ? 'Expires today' : `Expires in ${daysToExpiry}d`;
     }
-    return `Valid (${batch.daysToExpiry}d left)`;
+    return `Valid (${daysToExpiry}d left)`;
   }
 
   protected exportCsv(): void {

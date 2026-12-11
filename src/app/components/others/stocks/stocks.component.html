@@ -64,7 +64,7 @@
       tabindex="0"
       [attr.aria-pressed]="filterTab() === 'expiring'"
       tone="warning"
-      icon="⏱"
+      icon="!"
       label="Batch expiry alerts"
       [value]="kpis().expiryCount"
       [note]="filterTab() === 'expiring' ? 'Filtered · click to show all' : 'Click to filter table'"
@@ -205,17 +205,6 @@
                     <strong class="ds-nowrap">
                       {{ item.batches?.length || 0 }} batch{{ (item.batches?.length || 0) === 1 ? '' : 'es' }}
                     </strong>
-                    <div class="batch-alert-chips">
-                      @if ((item.expiredBatchCount || 0) > 0) {
-                        <span class="pill red"><span>{{ item.expiredBatchCount }} expired</span></span>
-                      }
-                      @if ((item.expiringSoonBatchCount || 0) > 0) {
-                        <span class="pill amber"><span>{{ item.expiringSoonBatchCount }} expiring</span></span>
-                      }
-                      @if ((item.expiredBatchCount || 0) === 0 && (item.expiringSoonBatchCount || 0) === 0) {
-                        <span class="ds-cell-subtitle">All valid</span>
-                      }
-                    </div>
                   } @else {
                     <span class="muted">No batches</span>
                   }
@@ -319,87 +308,96 @@
                           No batches recorded for this product yet. Add a batch to track batch SKU, expiry date, purchase price, and quantity.
                         </p>
                       } @else {
-                        <table class="nested-batch-table">
-                          <thead>
-                            <tr>
-                              <th scope="col">Batch SKU</th>
-                              <th scope="col">PO #</th>
-                              <th scope="col">Pack / Source</th>
-                              <th scope="col">Expiry date</th>
-                              <th scope="col">Expiry status</th>
-                              <th scope="col" class="ds-number">QR prints</th>
-                              <th scope="col" class="ds-number">Purchase price</th>
-                              <th scope="col" class="ds-number">Available qty</th>
-                              <th scope="col" class="ds-number">Batch value</th>
-                              <th scope="col" class="ds-number">Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            @for (batch of item.batches; track batch._id) {
+                        <div class="table-scroll">
+                          <table class="nested-batch-table">
+                            <thead>
                               <tr>
-                                <td class="mono"><strong>{{ batch.sku }}</strong></td>
-                                <td class="mono ds-nowrap">
-                                  @if (batch.purchaseOrderNumber || item.purchaseOrderNumber) {
-                                    <span class="po-ref-tag">{{ batch.purchaseOrderNumber || item.purchaseOrderNumber }}</span>
-                                  } @else {
-                                    <span class="muted">—</span>
-                                  }
-                                </td>
-                                <td>
-                                  <div>{{ batch.packSize || '—' }}</div>
-                                  @if (batch.sourceNumber) {
-                                    <span class="ds-cell-subtitle">{{ batch.sourceNumber }}</span>
-                                  }
-                                </td>
-                                <td class="ds-nowrap">{{ batch.expiryDate ? dateFmt(batch.expiryDate) : '—' }}</td>
-                                <td>
-                                  <span [class]="expiryPillClass(batch.expiryStatus)"><span>{{ expiryLabel(batch) }}</span></span>
-                                </td>
-                                <td class="ds-number">
-                                  <span class="qr-count-badge">{{ batch.qrPrintCount || 0 }}</span>
-                                </td>
-                                <td class="ds-number">{{ money(batch.purchasePrice) }}</td>
-                                <td class="ds-number"><strong>{{ batch.quantity }} {{ item.unit }}</strong></td>
-                                <td class="ds-number">{{ money(batch.batchValue) }}</td>
-                                <td class="ds-number">
-                                  <div class="table-actions">
-                                    <button
-                                      type="button"
-                                      class="btn sm"
-                                      (click)="openBatchQr(item, batch)"
-                                    >
-                                      QR Label
-                                    </button>
-                                    <button
-                                      *salesScope="'update'"
-                                      type="button"
-                                      class="btn sm"
-                                      (click)="openEditBatch(item, batch, 'add_qty')"
-                                    >
-                                      + Qty
-                                    </button>
-                                    <button
-                                      *salesScope="'update'"
-                                      type="button"
-                                      class="btn sm"
-                                      (click)="openEditBatch(item, batch, 'edit')"
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      *salesScope="'delete'"
-                                      type="button"
-                                      class="btn sm danger-ghost"
-                                      (click)="deleteBatchTarget.set({ product: item, batch: batch })"
-                                    >
-                                      Remove
-                                    </button>
-                                  </div>
-                                </td>
+                                <th scope="col">Batch SKU</th>
+                                <th scope="col">PO #</th>
+                                <th scope="col">Pack / Source</th>
+                                <th scope="col">Expiry date</th>
+                                <th scope="col">Expiry status</th>
+                                <th scope="col" class="ds-number">QR prints</th>
+                                <th scope="col" class="ds-number">Purchase price</th>
+                                <th scope="col" class="ds-number">Available qty</th>
+                                <th scope="col" class="ds-number">Batch value</th>
+                                <th scope="col" class="ds-number">Actions</th>
                               </tr>
-                            }
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody>
+                              @for (batch of item.batches; track batch._id) {
+                                <tr>
+                                  <td class="mono"><strong>{{ batch.sku }}</strong></td>
+                                  <td class="mono ds-nowrap">
+                                    @if (batch.purchaseOrderNumber || item.purchaseOrderNumber) {
+                                      <span class="po-ref-tag">{{ batch.purchaseOrderNumber || item.purchaseOrderNumber }}</span>
+                                    } @else {
+                                      <span class="muted">—</span>
+                                    }
+                                  </td>
+                                  <td>
+                                    <div>{{ batch.packSize || '—' }}</div>
+                                    @if (batch.sourceNumber) {
+                                      <span class="ds-cell-subtitle">{{ batch.sourceNumber }}</span>
+                                    }
+                                  </td>
+                                  <td class="ds-nowrap">{{ batch.expiryDate ? dateFmt(batch.expiryDate) : '—' }}</td>
+                                  <td>
+                                    <span [class]="expiryPillClass(batch.expiryStatus)"><span>{{ expiryLabel(batch) }}</span></span>
+                                  </td>
+                                  <td class="ds-number">
+                                    <span class="qr-count-badge">{{ batch.qrPrintCount || 0 }}</span>
+                                  </td>
+                                  <td class="ds-number">{{ money(batch.purchasePrice) }}</td>
+                                  <td class="ds-number"><strong>{{ batch.quantity }} {{ item.unit }}</strong></td>
+                                  <td class="ds-number">{{ money(batch.batchValue) }}</td>
+                                  <td class="ds-number">
+                                    <div class="table-actions">
+                                      <button
+                                        type="button"
+                                        class="btn sm"
+                                        (click)="openViewItems(item, batch)"
+                                      >
+                                        View Items
+                                      </button>
+                                      <button
+                                        type="button"
+                                        class="btn sm"
+                                        (click)="openBatchQr(item, batch)"
+                                      >
+                                        QR Label
+                                      </button>
+                                      <button
+                                        *salesScope="'update'"
+                                        type="button"
+                                        class="btn sm"
+                                        (click)="openEditBatch(item, batch, 'add_qty')"
+                                      >
+                                        + Qty
+                                      </button>
+                                      <button
+                                        *salesScope="'update'"
+                                        type="button"
+                                        class="btn sm"
+                                        (click)="openEditBatch(item, batch, 'edit')"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        *salesScope="'delete'"
+                                        type="button"
+                                        class="btn sm danger-ghost"
+                                        (click)="deleteBatchTarget.set({ product: item, batch: batch })"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              }
+                            </tbody>
+                          </table>
+                        </div>
                       }
                     </div>
                   </td>
@@ -466,10 +464,6 @@
             <label>
               Minimum Quantity Threshold
               <input type="number" min="0" step="0.01" [ngModel]="formReorder()" (ngModelChange)="formReorder.set(+$event)" />
-            </label>
-            <label>
-              Expiry Alert Window (Days)
-              <input type="number" min="1" max="365" [ngModel]="formExpiryAlertDays()" (ngModelChange)="formExpiryAlertDays.set(+$event)" />
             </label>
             <label>
               Warehouse / Store Location
@@ -663,10 +657,6 @@
               Minimum Quantity Threshold ({{ cfg.unit }})
               <input type="number" min="0" step="0.01" [ngModel]="configMinQty()" (ngModelChange)="configMinQty.set(+$event)" />
             </label>
-            <label>
-              Expiry Alert Lead Time (Days)
-              <input type="number" min="1" max="365" [ngModel]="configExpiryAlertDays()" (ngModelChange)="configExpiryAlertDays.set(+$event)" />
-            </label>
           </div>
           <p class="muted" style="margin-top: 10px;">
             A low-stock dashboard warning triggers when the sum of quantities across all batches of this product reaches or falls below the minimum quantity threshold.
@@ -771,10 +761,6 @@
               <strong class="tnum">{{ item.reorderLevel }} {{ item.unit }}</strong>
             </div>
             <div class="detail-meta-item">
-              <small>Expiry Warning Window</small>
-              <strong class="tnum">{{ item.expiryAlertDays || 30 }} days</strong>
-            </div>
-            <div class="detail-meta-item">
               <small>Total Stock Value</small>
               <strong class="tnum">{{ money(item.stockValue) }}</strong>
             </div>
@@ -830,6 +816,9 @@
                     </div>
                   </div>
                   <div class="table-actions" style="margin-top: 8px; justify-content: flex-end;">
+                    <button type="button" class="btn sm" (click)="openViewItems(item, batch)">
+                      View Items
+                    </button>
                     <button type="button" class="btn sm" (click)="openBatchQr(item, batch)">
                       QR Label
                     </button>
@@ -866,6 +855,220 @@
   </div>
 }
 
+<!-- View Individual Drum / QR Items Modal -->
+@if (viewItemsTarget(); as vt) {
+  <div class="sales-modal-backdrop" (click)="!viewItemsSeeding() && viewItemsTarget.set(null)">
+    <div
+      class="sales-modal view-items-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Batch individual QR items"
+      (click)="$event.stopPropagation()"
+    >
+      <div class="sales-modal-head">
+        <div>
+          <span class="mode-badge view">Batch QR Items</span>
+          <h2 class="modal-heading">{{ vt.batch.sku }} — {{ vt.product.itemName }}</h2>
+          <p class="muted">
+            Individualized per-drum QR tracking · Batch qty:
+            <strong>{{ vt.batch.quantity }} {{ vt.product.unit }}</strong>
+          </p>
+        </div>
+        <div class="view-items-head-actions">
+          @if (viewItemsSummary().total < 185) {
+            <button
+              *salesScope="'write'"
+              type="button"
+              class="btn sm"
+              [disabled]="viewItemsSeeding() || viewItemsLoading()"
+              (click)="seedDemo185InViewItems()"
+            >
+              {{ viewItemsSeeding() ? 'Generating…' : 'Generate 185 Demo Drums' }}
+            </button>
+          }
+          <button type="button" class="btn sm" (click)="openQrModalFromViewItems()">
+            QR Queue / Print
+          </button>
+          <button
+            type="button"
+            class="btn sm"
+            [disabled]="viewItemsSeeding()"
+            (click)="viewItemsTarget.set(null)"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      <div class="sales-modal-body">
+        @if (viewItemsError()) {
+          <p class="notice error" role="alert">{{ viewItemsError() }}</p>
+        }
+
+        @if (!viewItemsLoading() && viewItemsExpiryWarningCount() > 0) {
+          <div class="notice warning view-items-expiry-banner" role="alert">
+            <strong>Expiry Warning:</strong>
+            {{ viewItemsSummary().expired }} expired and {{ viewItemsSummary().expiringSoon }} expiring soon drum(s) in
+            batch <span class="mono">{{ vt.batch.sku }}</span>.
+          </div>
+        }
+
+        <div class="view-items-summary-grid">
+          <div class="view-items-stat">
+            <small>Total Items</small>
+            <strong class="tnum">{{ viewItemsSummary().total }}</strong>
+          </div>
+          <div class="view-items-stat stored">
+            <small>Stored</small>
+            <strong class="tnum">{{ viewItemsSummary().stored }}</strong>
+          </div>
+          <div class="view-items-stat taken">
+            <small>Taken</small>
+            <strong class="tnum">{{ viewItemsSummary().taken }}</strong>
+          </div>
+          <div class="view-items-stat expiring">
+            <small>Expiring / Expired</small>
+            <strong class="tnum">{{ viewItemsExpiryWarningCount() }}</strong>
+          </div>
+        </div>
+
+        <div class="view-items-toolbar">
+          <div class="view-items-tabs" role="tablist" aria-label="Filter batch items">
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="viewItemsFilter() === 'all'"
+              (click)="viewItemsFilter.set('all')"
+            >
+              All ({{ viewItemsSummary().total }})
+            </button>
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="viewItemsFilter() === 'stored'"
+              (click)="viewItemsFilter.set('stored')"
+            >
+              Stored ({{ viewItemsSummary().stored }})
+            </button>
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="viewItemsFilter() === 'taken'"
+              (click)="viewItemsFilter.set('taken')"
+            >
+              Taken ({{ viewItemsSummary().taken }})
+            </button>
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="viewItemsFilter() === 'expiring'"
+              (click)="viewItemsFilter.set('expiring')"
+            >
+              Expiring / Expired ({{ viewItemsExpiryWarningCount() }})
+            </button>
+          </div>
+          <input
+            type="search"
+            class="ds-search"
+            aria-label="Search batch items by Drum ID or Location"
+            placeholder="Search Drum ID, Location…"
+            [ngModel]="viewItemsSearch()"
+            (ngModelChange)="viewItemsSearch.set($event)"
+          />
+        </div>
+
+        @if (viewItemsLoading()) {
+          <p class="muted">Loading individualized drums…</p>
+        } @else if (filteredViewItems().length === 0) {
+          <p class="muted">
+            @if (viewItemsList().length === 0) {
+              No individual drum QR items created for this batch yet. Use "QR Queue / Print" or "Generate 185 Demo Drums".
+            } @else {
+              No drum items match the selected filter or search.
+            }
+          </p>
+        } @else {
+          <div class="view-items-table-wrap">
+            <table class="nested-batch-table view-items-table">
+              <thead>
+                <tr>
+                  <th scope="col">Drum ID</th>
+                  <th scope="col">Material Name</th>
+                  <th scope="col">Product SKU</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Expiry Date &amp; Warning</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Scan Log (Taken / Not Taken)</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (drum of filteredViewItems(); track drum._id) {
+                  <tr>
+                    <td class="mono ds-nowrap">
+                      <a [routerLink]="['/qr/item', drum._id]" target="_blank" rel="noopener">
+                        <strong>{{ drum.drumId }}</strong>
+                      </a>
+                      <div class="ds-cell-subtitle">{{ drum.unitLabel }}</div>
+                    </td>
+                    <td>{{ drum.materialName }}</td>
+                    <td class="mono ds-nowrap">{{ drum.productSku }}</td>
+                    <td class="ds-nowrap">{{ dateFmt(drum.recordedDate) }}</td>
+                    <td class="ds-nowrap">
+                      <div>{{ dateFmt(drum.expiryDate) }}</div>
+                      <span [class]="expiryPillClass(drum.expiryStatus)">
+                        <span>{{ itemExpiryLabel(drum) }}</span>
+                      </span>
+                    </td>
+                    <td>{{ drum.location || '—' }}</td>
+                    <td>
+                      <span [class]="drum.status === 'taken' ? 'pill neutral' : 'pill green'">
+                        <span>{{ drum.status === 'taken' ? 'Taken' : 'Stored' }}</span>
+                      </span>
+                    </td>
+                    <td>
+                      @if (!drum.scanLogs || drum.scanLogs.length === 0) {
+                        <span class="muted">No scans yet</span>
+                      } @else {
+                        <ul class="scan-log-mini-list">
+                          @for (log of drum.scanLogs; track log._id) {
+                            <li>
+                              <span [class]="log.action === 'used' ? 'pill neutral' : 'pill green'">
+                                <span>{{ log.action === 'used' ? 'Taken (Used)' : 'Not Taken (Stored)' }}</span>
+                              </span>
+                              <span class="muted">
+                                · {{ log.scannedBy }} · {{ dateTimeFmt(log.scannedAt) }}
+                              </span>
+                              @if (log.notes) {
+                                <div class="ds-cell-subtitle">{{ log.notes }}</div>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+
+      <div class="sales-modal-foot">
+        <button
+          type="button"
+          class="btn"
+          [disabled]="viewItemsSeeding()"
+          (click)="viewItemsTarget.set(null)"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
 <app-confirm-dialog
   [open]="!!deleteTarget()"
   [title]="'Delete Product ' + (deleteTarget()?.itemName || '')"
@@ -892,5 +1095,6 @@
   [busy]="printingQr()"
   [errorMessage]="qrError()"
   (printRequested)="onBatchQrPrint($event)"
+  (itemsChanged)="onBatchQrItemsChanged($event)"
   (closed)="qrTarget.set(null)"
 />

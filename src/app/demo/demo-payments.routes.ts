@@ -10,6 +10,36 @@ import type { DemoRouteHelpers } from './demo-purchase-stocks.routes';
 import type { DemoDatabase } from './demo-seed';
 
 const standalonePayments: PaymentLedgerItem[] = [];
+let standaloneSeeded = false;
+
+function ensureStandalonePaymentsSeeded(db: DemoDatabase): void {
+  if (standaloneSeeded) return;
+  standaloneSeeded = true;
+  const modes: PaymentLedgerItem['mode'][] = ['neft', 'rtgs', 'imps', 'upi', 'cheque', 'bank_transfer'];
+  for (let i = 1; i <= 32; i++) {
+    const isIncoming = i % 2 === 1;
+    const cust = db.customers.length ? db.customers[i % db.customers.length] : undefined;
+    const vend = db.vendors.length ? db.vendors[i % db.vendors.length] : undefined;
+    const d = new Date();
+    d.setDate(d.getDate() - 32 + i);
+    standalonePayments.push({
+      id: `pay-seed-${i}`,
+      paymentNumber: `PAY-2026-${String(i).padStart(4, '0')}`,
+      direction: isIncoming ? 'in' : 'out',
+      sourceType: 'standalone',
+      paymentDate: d.toISOString(),
+      amount: 15000 + i * 2750,
+      mode: modes[i % modes.length],
+      referenceNumber: `REF-2026-${4000 + i}`,
+      partyKind: isIncoming ? 'customer' : 'vendor',
+      partyId: isIncoming ? cust?._id : vend?._id,
+      partyName: isIncoming ? cust?.name || 'Advance Customer Receipt' : vend?.name || 'Supplier Payment',
+      notes: isIncoming ? 'On-account customer advance receipt' : 'Supplier / freight settlement',
+      recordedBy: 'Finance Team',
+      deletable: true,
+    });
+  }
+}
 
 export function handlePaymentsDemoRoute(
   path: string,
@@ -18,6 +48,7 @@ export function handlePaymentsDemoRoute(
   db: DemoDatabase,
   h: DemoRouteHelpers,
 ): ReturnType<HttpInterceptorFn> | null {
+  ensureStandalonePaymentsSeeded(db);
   const { ok, fail, nextId, nextCode, actorName } = h;
 
   if (path === '/api/payments' && method === 'GET') {

@@ -157,9 +157,13 @@ app-shell {
   }
 
   .nav-tree-label {
-    font-size: var(--font-xs);
+    max-width: 100%;
+    padding-inline: 2px;
+    font-size: 10.5px;
     font-weight: var(--weight-semibold);
-    line-height: var(--line-tight);
+    line-height: 1.15;
+    text-align: center;
+    overflow-wrap: break-word;
   }
 
   .nav-tree {
