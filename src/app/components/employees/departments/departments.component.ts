@@ -17,10 +17,7 @@ export class DepartmentsComponent extends MasterEditor<'departments'> {
   protected readonly recordName = recordName;
   protected readonly employees = signal<Employee[]>([]);
   protected readonly form = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(30)],
-    }),
+    code: new FormControl('', { nonNullable: true }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(120)],

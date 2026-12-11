@@ -1,0 +1,177 @@
+<section class="ds-list-page" aria-label="Salary payments">
+  <app-page-header title="Salary payments" />
+
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+
+  <section class="payments-month" aria-labelledby="payments-month-title">
+    <div class="payments-month-header">
+      <h2 id="payments-month-title">{{ month() + '-01T00:00:00Z' | date: 'MMMM yyyy' : 'UTC' }}</h2>
+      <label>
+        Pay month
+        <app-date-picker
+          label="Payment pay month"
+          mode="month"
+          [ngModel]="month()"
+          (ngModelChange)="changeMonth($event)"
+          [max]="latestMonth()"
+          [disabled]="loading() || saving() || editing()"
+          required
+        />
+      </label>
+    </div>
+
+    @if (loading()) {
+      <p role="status" class="muted">Loading salary payments…</p>
+    } @else if (batch(); as result) {
+      @if (result.status === 'not_finalized') {
+        <div class="payments-awaiting">
+          <div>
+            <h3>Awaiting finalized payroll</h3>
+            <p>Payments can be recorded once this month’s payroll is finalized.</p>
+          </div>
+          <a
+            class="btn primary"
+            routerLink="/payroll/processing"
+            [queryParams]="{ month: month() }"
+          >
+            Open payroll processing
+          </a>
+        </div>
+      } @else {
+        <div class="payments-actions">
+          <app-status-badge [status]="result.status" />
+          <div class="payroll-actions">
+            <a class="btn" routerLink="/payroll/salary-slips" [queryParams]="{ month: month() }"
+              >View salary slips</a
+            >
+            @if (session.can('payroll:pay') && payable().length) {
+              <button class="btn primary" type="button" [disabled]="saving()" (click)="open()">
+                Record payments
+              </button>
+            }
+          </div>
+        </div>
+        <div class="payments-metrics" aria-label="Payment batch status">
+          <app-stat-card
+            label="Amount outstanding"
+            [value]="money(outstandingMinor())"
+            tone="primary"
+          />
+          <app-stat-card label="Payments recorded" [value]="result.paid" tone="success" />
+          <app-stat-card label="Payments remaining" [value]="result.remaining" />
+        </div>
+      }
+    }
+  </section>
+
+  @if (!loading()) {
+    @if (batch(); as result) {
+      @if (result.status !== 'not_finalized') {
+        <h2 class="payroll-section-title">Payment records</h2>
+        <app-payroll-table
+          label="Salary payments"
+          [rows]="result.rows"
+          [columns]="columns"
+          [sorts]="sorts"
+          [category]="category"
+          [filters]="filters"
+          [action]="session.can('payroll:pay') ? 'Record payment for' : ''"
+          [canAct]="canRecord"
+          (rowAction)="open($event)"
+        />
+      }
+    }
+  }
+
+  @if (editing()) {
+    <form [formGroup]="form" (ngSubmit)="record()">
+      <app-employee-editor
+        class="salary-payment-editor"
+        section="Payroll"
+        title="Record salary payments"
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="close()"
+      >
+        <section class="modal-card-section">
+          <div class="form-grid payroll-editor-fields">
+            <label
+              >Disbursement date *<app-date-picker
+                label="Disbursement date"
+                formControlName="paidOn"
+                [min]="month() + '-01'"
+                [max]="workforceToday()"
+                required
+            /></label>
+            <label
+              >Payment reference *<input formControlName="reference" maxlength="120" required
+            /></label>
+            <label
+              >Payment method
+              <select formControlName="mode">
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="cash">Cash</option>
+                <option value="cheque">Cheque</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+          </div>
+        </section>
+        <section class="modal-card-section" aria-labelledby="select-salary-payments">
+          <div class="payroll-section-head">
+            <h3 class="payroll-section-title" id="select-salary-payments">
+              Select payments to record
+            </h3>
+            <div class="payroll-actions">
+              @if (canSelectAll()) {
+                <button class="btn sm" type="button" (click)="selectAll()" [disabled]="saving()">
+                  Select all unpaid
+                </button>
+              }
+              <button
+                class="btn sm"
+                type="button"
+                (click)="clearSelection()"
+                [disabled]="saving() || !selected().size"
+              >
+                Clear selection
+              </button>
+            </div>
+          </div>
+          <div class="payroll-form-list">
+            @for (row of payable(); track row._id) {
+              @let checked = selected().has(row._id);
+              <label class="payroll-check payment-choice">
+                <input
+                  type="checkbox"
+                  [checked]="checked"
+                  [disabled]="saving() || (!checked && atLimit())"
+                  (change)="select(row._id, $any($event.target).checked)"
+                />
+                <span>{{ row.employeeName }} · {{ row.employeeCode }}</span>
+                <strong>{{ money(row.netMinor) }}</strong>
+              </label>
+            }
+          </div>
+        </section>
+        <button
+          editorAction
+          class="btn primary"
+          type="submit"
+          [disabled]="saving() || !selected().size"
+        >
+          @if (saving()) {
+            Recording…
+          } @else {
+            Record {{ selected().size }} · {{ money(selectionTotal()) }}
+          }
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+</section>

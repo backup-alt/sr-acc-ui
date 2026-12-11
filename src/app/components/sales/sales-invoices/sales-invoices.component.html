@@ -152,10 +152,7 @@
                     [menuId]="'sales-invoices-actions-' + $index"
                     (view)="openDetail(inv, $event)"
                   >
-                    <button
-                      type="button"
-                      (click)="rowActions.closeMenu(); openPrint(inv, $event)"
-                    >
+                    <button type="button" (click)="rowActions.closeMenu(); openPrint(inv, $event)">
                       Print
                     </button>
                     @if (inv.status !== 'cancelled') {
@@ -272,8 +269,8 @@
             }
             <label>
               Invoice Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Invoice Date"
                 [ngModel]="formDate()"
                 (ngModelChange)="formDate.set($event)"
                 [disabled]="editingLockedAmounts()"
@@ -281,8 +278,8 @@
             </label>
             <label>
               Due Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Due Date"
                 [ngModel]="formDueDate()"
                 (ngModelChange)="formDueDate.set($event)"
               />
@@ -495,7 +492,11 @@
             <div class="form-grid">
               <label>
                 Payment date
-                <input type="date" [ngModel]="payDate()" (ngModelChange)="payDate.set($event)" />
+                <app-date-picker
+                  label="Payment date"
+                  [ngModel]="payDate()"
+                  (ngModelChange)="payDate.set($event)"
+                />
               </label>
               <label>
                 Amount (₹)

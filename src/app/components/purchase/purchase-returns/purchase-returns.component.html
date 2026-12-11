@@ -272,8 +272,8 @@
             }
             <label>
               Return Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Return Date"
                 [ngModel]="formReturnDate()"
                 (ngModelChange)="formReturnDate.set($event)"
               />
@@ -515,7 +515,11 @@
             <div class="form-grid">
               <label>
                 Refund Date *
-                <input type="date" [ngModel]="refundDate()" (ngModelChange)="refundDate.set($event)" />
+                <app-date-picker
+                  label="Refund Date"
+                  [ngModel]="refundDate()"
+                  (ngModelChange)="refundDate.set($event)"
+                />
               </label>
               <label>
                 Refund Amount (₹) *
@@ -538,32 +542,66 @@
               </label>
               <label>
                 UTR / Cheque Reference
-                <input type="text" [ngModel]="refundRef()" (ngModelChange)="refundRef.set($event)" />
+                <input
+                  type="text"
+                  [ngModel]="refundRef()"
+                  (ngModelChange)="refundRef.set($event)"
+                />
               </label>
               <label class="span-2">
                 Notes
-                <input type="text" [ngModel]="refundNotes()" (ngModelChange)="refundNotes.set($event)" />
+                <input
+                  type="text"
+                  [ngModel]="refundNotes()"
+                  (ngModelChange)="refundNotes.set($event)"
+                />
               </label>
             </div>
             <div class="action-row">
-              <button type="button" class="btn sm" (click)="refundAmount.set(r.totals.grandTotal)">Full Return Value</button>
-              <button *purchaseScope="'update'" type="button" class="btn sm primary" [disabled]="saving()" (click)="submitRefund(r)">
+              <button type="button" class="btn sm" (click)="refundAmount.set(r.totals.grandTotal)">
+                Full Return Value
+              </button>
+              <button
+                *purchaseScope="'update'"
+                type="button"
+                class="btn sm primary"
+                [disabled]="saving()"
+                (click)="submitRefund(r)"
+              >
                 {{ saving() ? 'Saving…' : 'Save Refund' }}
               </button>
-              <button type="button" class="btn sm" [disabled]="saving()" (click)="refundOpen.set(false)">Cancel</button>
+              <button
+                type="button"
+                class="btn sm"
+                [disabled]="saving()"
+                (click)="refundOpen.set(false)"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         }
 
         <!-- Recorded Replacement Summary & Stock Addition -->
-        @if (r.replacement && (r.replacement.status === 'received' || r.replacement.status === 'stocked')) {
+        @if (
+          r.replacement &&
+          (r.replacement.status === 'received' || r.replacement.status === 'stocked')
+        ) {
           <div class="drawer-section">
             <div class="pp-row-between">
               <div class="drawer-section-title">
-                Supplier Replacement ({{ r.replacement.status === 'stocked' ? 'All Stocked' : 'Received' }} · {{ dateFmt(r.replacement.receivedDate) }})
+                Supplier Replacement ({{
+                  r.replacement.status === 'stocked' ? 'All Stocked' : 'Received'
+                }}
+                · {{ dateFmt(r.replacement.receivedDate) }})
               </div>
               @if (hasRemainingReplacementToStock(r)) {
-                <button *purchaseScope="'update'" type="button" class="btn sm success" (click)="openReplacementStockModal(r)">
+                <button
+                  *purchaseScope="'update'"
+                  type="button"
+                  class="btn sm success"
+                  (click)="openReplacementStockModal(r)"
+                >
                   + Add Replacement to Stock
                 </button>
               }
@@ -617,7 +655,9 @@
                     @for (tr of r.replacement.stockTransfers; track $index) {
                       <tr>
                         <td class="tnum">{{ dateFmt(tr.transferredAt) }}</td>
-                        <td><strong>{{ tr.productName }}</strong></td>
+                        <td>
+                          <strong>{{ tr.productName }}</strong>
+                        </td>
                         <td class="mono">{{ tr.batchSku }}</td>
                         <td>{{ tr.mode === 'new_batch' ? 'New Batch' : 'Existing Batch' }}</td>
                         <td class="num tnum">{{ tr.quantity }}</td>
@@ -641,11 +681,20 @@
             <div class="form-grid">
               <label>
                 Received Date *
-                <input type="date" [ngModel]="replacementDate()" (ngModelChange)="replacementDate.set($event)" />
+                <app-date-picker
+                  label="Received Date"
+                  [ngModel]="replacementDate()"
+                  (ngModelChange)="replacementDate.set($event)"
+                />
               </label>
               <label>
                 Notes
-                <input type="text" [ngModel]="replacementNotes()" (ngModelChange)="replacementNotes.set($event)" placeholder="Challan / replacement reference…" />
+                <input
+                  type="text"
+                  [ngModel]="replacementNotes()"
+                  (ngModelChange)="replacementNotes.set($event)"
+                  placeholder="Challan / replacement reference…"
+                />
               </label>
             </div>
 
@@ -676,7 +725,7 @@
                           type="text"
                           [ngModel]="row.unit"
                           (ngModelChange)="updateReplacementRow($index, { unit: $event })"
-                          style="width: 72px;"
+                          style="width: 72px"
                         />
                       </td>
                       <td class="num">
@@ -686,7 +735,7 @@
                           step="any"
                           [ngModel]="row.quantity"
                           (ngModelChange)="updateReplacementRow($index, { quantity: +$event })"
-                          style="width: 96px;"
+                          style="width: 96px"
                         />
                       </td>
                       <td class="num">
@@ -696,12 +745,16 @@
                           step="0.01"
                           [ngModel]="row.unitPrice"
                           (ngModelChange)="updateReplacementRow($index, { unitPrice: +$event })"
-                          style="width: 110px;"
+                          style="width: 110px"
                         />
                       </td>
                       <td class="num">
                         @if (replacementItems().length > 1) {
-                          <button type="button" class="btn sm danger-ghost" (click)="removeReplacementRow($index)">
+                          <button
+                            type="button"
+                            class="btn sm danger-ghost"
+                            (click)="removeReplacementRow($index)"
+                          >
                             Remove
                           </button>
                         }
@@ -713,10 +766,23 @@
             </div>
 
             <div class="action-row">
-              <button *purchaseScope="'update'" type="button" class="btn sm primary" [disabled]="saving()" (click)="submitReplacement(r)">
+              <button
+                *purchaseScope="'update'"
+                type="button"
+                class="btn sm primary"
+                [disabled]="saving()"
+                (click)="submitReplacement(r)"
+              >
                 {{ saving() ? 'Saving…' : 'Save Replacement' }}
               </button>
-              <button type="button" class="btn sm" [disabled]="saving()" (click)="replacementOpen.set(false)">Cancel</button>
+              <button
+                type="button"
+                class="btn sm"
+                [disabled]="saving()"
+                (click)="replacementOpen.set(false)"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         }
@@ -754,12 +820,22 @@
           </button>
         }
         @if (canRecordReplacement(r)) {
-          <button *purchaseScope="'update'" type="button" class="btn" (click)="openReplacementForm(r)">
+          <button
+            *purchaseScope="'update'"
+            type="button"
+            class="btn"
+            (click)="openReplacementForm(r)"
+          >
             Record Replacement
           </button>
         }
         @if (hasRemainingReplacementToStock(r)) {
-          <button *purchaseScope="'update'" type="button" class="btn success" (click)="openReplacementStockModal(r)">
+          <button
+            *purchaseScope="'update'"
+            type="button"
+            class="btn success"
+            (click)="openReplacementStockModal(r)"
+          >
             + Add Replacement to Stock
           </button>
         }
@@ -781,7 +857,13 @@
 <app-stock-transfer-modal
   [open]="!!stockModalTarget()"
   [title]="'Add Replacement to Stock — ' + (stockModalTarget()?.returnNumber || '')"
-  [subtitle]="stockModalTarget() ? 'Add replacement products received from ' + stockModalTarget()!.vendorSnapshot.name + ' into a new batch or an existing batch.' : ''"
+  [subtitle]="
+    stockModalTarget()
+      ? 'Add replacement products received from ' +
+        stockModalTarget()!.vendorSnapshot.name +
+        ' into a new batch or an existing batch.'
+      : ''
+  "
   [sourceTag]="stockModalTarget()?.returnNumber || 'PR'"
   [lines]="stockModalLines()"
   [stockProducts]="stockOptions()"

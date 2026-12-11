@@ -1,0 +1,31 @@
+@use '../shared/payroll-page';
+
+.check-month {
+  margin-block: var(--space-3);
+  align-items: end;
+
+  label {
+    display: grid;
+    gap: var(--space-1);
+  }
+}
+
+.checklist-date-actions {
+  margin-top: var(--space-2);
+}
+
+.checklist-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+}

@@ -1,4 +1,13 @@
-import { Component, ElementRef, HostListener, computed, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 
 @Component({
   selector: 'app-page-header',
@@ -196,23 +205,28 @@ export class StatusBadgeComponent {
   selector: 'app-row-actions',
   template: `
     <div class="ds-row-actions" (click)="$event.stopPropagation()">
-      <button
-        type="button"
-        class="btn sm"
-        [attr.aria-label]="viewLabel() + ' ' + recordLabel()"
-        (click)="view.emit($event)"
-      >
-        {{ viewLabel() }}
-      </button>
+      @if (!menuOnly()) {
+        <button
+          type="button"
+          class="btn sm"
+          [attr.aria-label]="viewLabel() + ' ' + recordLabel()"
+          (click)="view.emit($event)"
+        >
+          {{ viewLabel() }}
+        </button>
+      }
       @if (hasMenu()) {
         <button
           #trigger
           type="button"
-          class="ds-row-trigger"
+          [class]="menuOnly() ? 'btn sm ds-row-trigger ds-row-trigger-labeled' : 'ds-row-trigger'"
           [attr.popovertarget]="menuId()"
-          [attr.aria-label]="'More actions for ' + recordLabel()"
+          [attr.aria-label]="(menuOnly() ? 'Actions for ' : 'More actions for ') + recordLabel()"
           (click)="positionFallback(trigger, menu)"
         >
+          @if (menuOnly()) {
+            <span>Actions</span>
+          }
           <span aria-hidden="true">···</span>
         </button>
         <div
@@ -234,6 +248,7 @@ export class RowActionsComponent {
   readonly recordLabel = input.required<string>();
   readonly menuId = input.required<string>();
   readonly hasMenu = input(true);
+  readonly menuOnly = input(false);
   readonly viewLabel = input('View');
   readonly view = output<MouseEvent>();
 

@@ -3,6 +3,8 @@ import type {
   AttendanceList,
   AttendanceRow,
   AttendanceSummary,
+  BulkAttendancePreview,
+  BulkAttendanceResult,
   Department,
   Designation,
   Employee,
@@ -69,7 +71,7 @@ const STAFF_NAMES = [
   'J. Raghuraman',
 ];
 
-const employees: Employee[] = STAFF_NAMES.map((name, idx) => {
+export const demoEmployees: Employee[] = STAFF_NAMES.map((name, idx) => {
   const num = idx + 1;
   const desig = designations[idx % designations.length];
   const shift = shifts[idx % shifts.length];
@@ -82,12 +84,15 @@ const employees: Employee[] = STAFF_NAMES.map((name, idx) => {
     dateOfBirth: `199${num % 8}-0${(num % 9) + 1}-1${num % 9}`,
     address: `No ${12 + num}, Ambattur Industrial Estate, Chennai`,
     joinedOn: `202${(num % 4) + 1}-0${(num % 8) + 1}-05`,
+    lastWorkingOn: num === 25 ? '2026-10-31' : null,
     departmentId: desig.departmentId,
     designationId: desig._id,
     shiftId: shift._id,
     status: num === 25 ? 'inactive' : 'active',
+    erpAccountCreated: num <= 3,
   };
 });
+const employees = demoEmployees;
 
 const leaveTypes: LeaveType[] = [
   { _id: 'lt-1', code: 'CL', name: 'Casual Leave', paid: true },
@@ -187,7 +192,16 @@ export function handleEmployeesDemoRoute(
       return ok([...list]);
     }
     if (path === base && method === 'POST') {
-      const created = { ...body, _id: nextId(resource.replace('/', '-')) };
+      const code =
+        resource === 'directory' && !String(body['code'] ?? '').trim()
+          ? `EMP-${String(employees.length + 1).padStart(4, '0')}`
+          : body['code'];
+      const created = {
+        ...body,
+        ...(code !== undefined ? { code } : {}),
+        ...(resource === 'directory' ? { erpAccountCreated: false } : {}),
+        _id: nextId(resource.replace('/', '-')),
+      };
       (list as unknown[]).unshift(created);
       return ok(created);
     }
@@ -199,6 +213,85 @@ export function handleEmployeesDemoRoute(
       (list as unknown[])[idx] = updated;
       return ok(updated);
     }
+  }
+
+  const erpUserMatch = /^\/api\/employees\/directory\/([^/]+)\/erp-user$/.exec(path);
+  if (erpUserMatch && method === 'POST') {
+    const emp = employees.find((e) => e._id === erpUserMatch[1]);
+    if (!emp) return fail(404, 'Employee not found');
+    if (emp.status !== 'active') return fail(400, 'Inactive employees cannot receive ERP accounts.');
+    if (emp.erpAccountCreated) return fail(409, 'This employee already has an ERP user account');
+    emp.erpAccountCreated = true;
+    return ok({ _id: nextId('usr') });
+  }
+
+  if (path === '/api/employees/attendance/bulk' && method === 'GET') {
+    const query = new URLSearchParams(urlWithParams.split('?')[1] ?? '');
+    const date = query.get('date') ?? empIsoDay(0);
+    const recordedIds = new Set(attendanceRows.filter((r) => r.date === date).map((r) => r.employeeId));
+    const leaveIds = new Set(
+      leaveRequests
+        .filter((r) => r.status === 'approved' && r.firstDay <= date && date <= r.lastDay)
+        .map((r) => r.employeeId),
+    );
+    const eligible = employees
+      .filter((emp) => emp.status === 'active' && !recordedIds.has(emp._id) && !leaveIds.has(emp._id))
+      .map((emp) => ({
+        employeeId: emp._id,
+        name: emp.name,
+        code: emp.code,
+        shiftName: shifts.find((s) => s._id === emp.shiftId)?.name ?? 'General Shift',
+      }));
+    const preview: BulkAttendancePreview = {
+      employees: eligible,
+      alreadyRecorded: recordedIds.size,
+      onLeave: leaveIds.size,
+    };
+    return ok(preview);
+  }
+
+  if (path === '/api/employees/attendance/bulk' && method === 'POST') {
+    const date = String(body['date'] ?? empIsoDay(0));
+    const employeeIds = Array.isArray(body['employeeIds']) ? (body['employeeIds'] as string[]) : [];
+    const absentIds = new Set(
+      Array.isArray(body['absentEmployeeIds']) ? (body['absentEmployeeIds'] as string[]) : [],
+    );
+    const checkIn = (body['checkIn'] as string | null) ?? null;
+    const checkOut = (body['checkOut'] as string | null) ?? null;
+    const notes = String(body['notes'] ?? '');
+    let worked = 0;
+    let absent = 0;
+    let skipped = 0;
+    for (const empId of employeeIds) {
+      if (attendanceRows.some((r) => r.employeeId === empId && r.date === date)) {
+        skipped += 1;
+        continue;
+      }
+      const emp = employees.find((e) => e._id === empId);
+      const shift = shifts.find((s) => s._id === emp?.shiftId) ?? shifts[0];
+      const isAbsent = absentIds.has(empId) || !checkIn;
+      const status: AttendanceRow['status'] = isAbsent ? 'absent' : checkIn > shift.startTime ? 'late' : 'present';
+      attendanceRows.unshift({
+        _id: nextId('att'),
+        employeeId: empId,
+        date,
+        checkIn: isAbsent ? null : checkIn,
+        checkOut: isAbsent ? null : checkOut,
+        mark: isAbsent ? 'absent' : 'worked',
+        notes,
+        status,
+        shift: { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, graceMinutes: shift.graceMinutes },
+      });
+      if (isAbsent) absent += 1;
+      else worked += 1;
+    }
+    const result: BulkAttendanceResult = {
+      recorded: worked + absent,
+      worked,
+      absent,
+      skipped,
+    };
+    return ok(result);
   }
 
   if (path === '/api/employees/attendance' && method === 'GET') {

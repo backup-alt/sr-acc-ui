@@ -1,0 +1,150 @@
+<section aria-label="Deductions">
+  <div class="payroll-section-head deduction-toolbar">
+    <h2 class="payroll-section-title">
+      {{ payMonth() ? 'Deductions for ' + payMonth() : 'Employee deductions' }}
+    </h2>
+    <div class="payroll-actions">
+      @if (payMonth() || employeeSearch()) {
+        <a
+          class="btn"
+          routerLink="/payroll/processing"
+          [queryParams]="{ view: 'deductions', month: payPeriod.month(), all: '1' }"
+          >All deductions</a
+        >
+      }
+      @if (session.can('payroll:write')) {
+        <button class="btn" type="button" [disabled]="!employees().length" (click)="openBulk()">
+          Bulk add deductions
+        </button>
+        <button class="btn primary" type="button" [disabled]="!employees().length" (click)="open()">
+          + Add deduction
+        </button>
+      }
+    </div>
+  </div>
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+  @if (loading()) {
+    <p role="status">Loading…</p>
+  } @else {
+    <app-payroll-table
+      label="Deductions"
+      [rows]="visibleRows()"
+      [columns]="columns"
+      [sorts]="sorts"
+      [category]="category"
+      [filters]="filters"
+      [action]="session.can('payroll:update') ? 'Edit' : ''"
+      (rowAction)="open($event)"
+    />
+  }
+  @if (editing()) {
+    <form [formGroup]="form" (ngSubmit)="save()">
+      <app-employee-editor
+        section="Payroll"
+        [title]="
+          editing() === 'bulk'
+            ? 'Bulk add deductions'
+            : editing() === 'new'
+              ? 'Add deduction'
+              : 'Edit deduction'
+        "
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="close()"
+      >
+        @if (reviewingBulk()) {
+          <section class="modal-card-section">
+            <h3 class="payroll-section-title">Review deductions</h3>
+            <p>
+              {{ form.controls.name.value }} · {{ money(batchTotal()) }} total per pay month for
+              {{ bulkSelection().length }} employees, starting {{ form.controls.firstMonth.value }}.
+            </p>
+            <ul>
+              @for (employee of bulkNames(); track employee._id) {
+                <li>{{ employee.name }} · {{ employee.code }}</li>
+              }
+            </ul>
+          </section>
+        } @else {
+          <div class="modal-card-section">
+            <div class="form-grid payroll-editor-fields">
+              @if (editing() !== 'bulk') {
+                <label
+                  >Employee *<select formControlName="employeeId" required>
+                    <option value="">Select employee</option>
+                    @for (person of employees(); track person._id) {
+                      <option [value]="person._id">{{ person.code }} · {{ person.name }}</option>
+                    }
+                  </select></label
+                >
+              }
+              <label
+                >Deduction name *<input formControlName="name" maxlength="120" required
+              /></label>
+              <label
+                >Frequency<select formControlName="kind">
+                  <option value="one_time">One-time</option>
+                  <option value="recurring">Recurring</option>
+                </select></label
+              >
+              <label
+                >First pay month *<app-date-picker
+                  label="First pay month"
+                  mode="month"
+                  formControlName="firstMonth"
+                  required
+              /></label>
+              @if (form.controls.kind.value === 'recurring') {
+                <label
+                  >Last pay month (optional)<app-date-picker
+                    label="Last pay month (optional)"
+                    mode="month"
+                    formControlName="lastMonth"
+                    [min]="form.controls.firstMonth.value"
+                /></label>
+              }
+              <label
+                >Amount (₹) *<input
+                  type="number"
+                  formControlName="amount"
+                  min="0.01"
+                  step="0.01"
+                  required
+              /></label>
+            </div>
+          </div>
+          @if (editing() === 'bulk') {
+            <section class="modal-card-section">
+              <app-payroll-bulk-employees [employees]="employees()" [(selection)]="bulkSelection" />
+            </section>
+          }
+        }
+        @if (reviewingBulk()) {
+          <button
+            editorAction
+            type="button"
+            class="btn"
+            (click)="reviewingBulk.set(false)"
+            [disabled]="saving()"
+          >
+            Back to edit
+          </button>
+        }
+        <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+          {{
+            reviewingBulk()
+              ? 'Save deductions'
+              : editing() === 'bulk'
+                ? 'Review bulk deductions'
+                : 'Save deduction'
+          }}
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+</section>

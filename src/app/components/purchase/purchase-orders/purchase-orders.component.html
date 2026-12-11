@@ -121,7 +121,9 @@
                     ><span>{{ po.status.split('_').join(' ') }}</span></span
                   >
                   @if (isBothInvoicedAndReceived(po)) {
-                    <div class="muted" style="font-size: 11px; margin-top: 2px;">Invoiced &amp; Received</div>
+                    <div class="muted" style="font-size: 11px; margin-top: 2px">
+                      Invoiced &amp; Received
+                    </div>
                   }
                 </td>
                 <td class="ds-number" (click)="$event.stopPropagation()">
@@ -239,16 +241,16 @@
             </label>
             <label>
               Order Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Order Date"
                 [ngModel]="formOrderDate()"
                 (ngModelChange)="formOrderDate.set($event)"
               />
             </label>
             <label>
               Expected Delivery Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Expected Delivery Date"
                 [ngModel]="formExpectedDate()"
                 (ngModelChange)="formExpectedDate.set($event)"
               />
@@ -426,15 +428,27 @@
             <div class="drawer-section-title">Stock Transfers</div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Date</th><th>Product</th><th>Batch SKU</th><th>Mode</th><th class="num">Qty</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Product</th>
+                    <th>Batch SKU</th>
+                    <th>Mode</th>
+                    <th class="num">Qty</th>
+                  </tr>
+                </thead>
                 <tbody>
                   @for (tr of po.stockTransfers; track $index) {
                     <tr>
                       <td class="tnum">{{ dateFmt(tr.transferredAt) }}</td>
-                      <td><strong>{{ tr.productName }}</strong></td>
+                      <td>
+                        <strong>{{ tr.productName }}</strong>
+                      </td>
                       <td class="mono">{{ tr.batchSku }}</td>
                       <td>{{ tr.mode === 'new_batch' ? 'New Batch' : 'Existing Batch' }}</td>
-                      <td class="num tnum"><strong>{{ tr.quantity }}</strong></td>
+                      <td class="num tnum">
+                        <strong>{{ tr.quantity }}</strong>
+                      </td>
                     </tr>
                   }
                 </tbody>
@@ -492,7 +506,12 @@
           </button>
         }
         @if (canAddToStock(po)) {
-          <button *purchaseScope="'update'" type="button" class="btn primary" (click)="openAddToStock(po)">
+          <button
+            *purchaseScope="'update'"
+            type="button"
+            class="btn primary"
+            (click)="openAddToStock(po)"
+          >
             + Add to Stock
           </button>
         }
@@ -552,7 +571,10 @@
 <app-stock-transfer-modal
   [open]="!!stockTarget()"
   [title]="'Add Purchase Order ' + (stockTarget()?.orderNumber || '') + ' to Stock'"
-  [subtitle]="(stockTarget()?.vendorSnapshot?.companyName || stockTarget()?.vendorSnapshot?.name || '') + ' · Eligible because PO is both Invoiced and Received.'"
+  [subtitle]="
+    (stockTarget()?.vendorSnapshot?.companyName || stockTarget()?.vendorSnapshot?.name || '') +
+    ' · Eligible because PO is both Invoiced and Received.'
+  "
   [sourceTag]="stockTarget()?.orderNumber || 'PO'"
   [lines]="stockTransferLines()"
   [stockProducts]="stockOptions()"

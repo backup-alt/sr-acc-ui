@@ -7,7 +7,7 @@
 >
   <header class="sales-modal-head">
     <div>
-      <span class="mode-badge create">Employees</span>
+      <span class="mode-badge create">{{ section() }}</span>
       <h2 class="modal-heading" id="employee-editor-title">{{ title() }}</h2>
     </div>
     <button type="button" class="btn sm" [disabled]="saving()" (click)="dismissed.emit()">

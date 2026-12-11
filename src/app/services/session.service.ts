@@ -33,6 +33,7 @@ export class SessionService {
     if (this.can('manufacturing:read')) return '/manufacturing/production-orders';
     if (this.can('finished_goods:read')) return '/finished-goods/product-catalogue';
     if (this.can('employees:read')) return '/employees/directory';
+    if (this.can('payroll:read')) return '/payroll/salary-structures';
     return '/sales/quotations';
   }
 

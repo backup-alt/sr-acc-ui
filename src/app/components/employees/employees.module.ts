@@ -8,11 +8,11 @@ import { DepartmentsComponent } from './departments/departments.component';
 import { DesignationsComponent } from './designations/designations.component';
 import { ShiftsComponent } from './shifts/shifts.component';
 import { AttendanceComponent } from './attendance/attendance.component';
-import { EmployeeEditorComponent } from './shared/employee-editor.component';
+import { WorkforceUiModule } from './shared/workforce-ui.module';
 import { LeaveComponent } from './leave/leave.component';
 
 @NgModule({
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, SharedModule, EmployeesRoutingModule],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, SharedModule, WorkforceUiModule, EmployeesRoutingModule],
   declarations: [
     DirectoryComponent,
     DepartmentsComponent,
@@ -20,7 +20,6 @@ import { LeaveComponent } from './leave/leave.component';
     ShiftsComponent,
     AttendanceComponent,
     LeaveComponent,
-    EmployeeEditorComponent,
   ],
 })
 export class EmployeesModule {}

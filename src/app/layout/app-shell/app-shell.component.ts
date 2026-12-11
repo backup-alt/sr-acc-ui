@@ -1,4 +1,12 @@
-import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, Validators } from '@angular/forms';
 import { NavigationEnd, Router } from '@angular/router';
@@ -6,6 +14,7 @@ import { catchError, filter, finalize, of } from 'rxjs';
 import type { StockAlertsResponse } from '../../interface/others';
 import { accessError } from '../../services/access-api.service';
 import { OthersApiService } from '../../services/others-api.service';
+import { PayrollPeriodService } from '../../services/payroll/payroll-period.service';
 import { SessionService } from '../../services/session.service';
 
 export type SalesNavIcon =
@@ -40,6 +49,7 @@ const NAV_SECTIONS = [
   'Finished Goods',
   'Payments',
   'Employees',
+  'Payroll',
 ] as const;
 type NavSection = (typeof NAV_SECTIONS)[number];
 
@@ -53,6 +63,7 @@ const NAV_SECTION_ICONS: Record<NavSection, SalesNavIcon> = {
   'Finished Goods': 'stocks',
   Payments: 'payments',
   Employees: 'employees',
+  Payroll: 'payments',
 };
 
 interface NavItem {
@@ -191,12 +202,47 @@ const NAV_ITEMS: readonly NavItem[] = [
     icon: 'delivery-challan',
   },
   { section: 'Payments', route: '/payments', label: 'Payment ledger', icon: 'payments' },
-  { section: 'Employees', route: '/employees/directory', label: 'Employee directory', icon: 'employees' },
-  { section: 'Employees', route: '/employees/departments', label: 'Departments', icon: 'customers' },
-  { section: 'Employees', route: '/employees/designations', label: 'Designations', icon: 'customers' },
+  {
+    section: 'Employees',
+    route: '/employees/directory',
+    label: 'Employee directory',
+    icon: 'employees',
+  },
+  {
+    section: 'Employees',
+    route: '/employees/departments',
+    label: 'Departments',
+    icon: 'customers',
+  },
+  {
+    section: 'Employees',
+    route: '/employees/designations',
+    label: 'Designations',
+    icon: 'customers',
+  },
   { section: 'Employees', route: '/employees/shifts', label: 'Shifts', icon: 'work-order' },
   { section: 'Employees', route: '/employees/attendance', label: 'Attendance', icon: 'work-order' },
   { section: 'Employees', route: '/employees/leave', label: 'Leave', icon: 'quotation' },
+  {
+    section: 'Payroll',
+    route: '/payroll/salary-structures',
+    label: 'Salary structures',
+    icon: 'quotation',
+  },
+  { section: 'Payroll', route: '/payroll/loans', label: 'Loans & advances', icon: 'payments' },
+  {
+    section: 'Payroll',
+    route: '/payroll/processing',
+    label: 'Payroll processing',
+    icon: 'work-order',
+  },
+  { section: 'Payroll', route: '/payroll/salary-slips', label: 'Salary slips', icon: 'quotation' },
+  {
+    section: 'Payroll',
+    route: '/payroll/salary-payments',
+    label: 'Salary payments',
+    icon: 'payments',
+  },
 ];
 
 @Component({
@@ -206,6 +252,7 @@ const NAV_ITEMS: readonly NavItem[] = [
 })
 export class AppShellComponent implements OnInit {
   protected readonly session = inject(SessionService);
+  protected readonly payrollPeriod = inject(PayrollPeriodService);
   private readonly othersApi = inject(OthersApiService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -216,9 +263,13 @@ export class AppShellComponent implements OnInit {
     items: NAV_ITEMS.filter((item) => item.section === section),
     open: signal(true),
   }));
-  protected readonly navGroups = computed(() => this.allNavGroups.filter(
-    (group) => group.section !== 'Employees' || this.session.can('employees:read'),
-  ));
+  protected readonly navGroups = computed(() =>
+    this.allNavGroups.filter(
+      (group) =>
+        (group.section !== 'Employees' || this.session.can('employees:read')) &&
+        (group.section !== 'Payroll' || this.session.can('payroll:read')),
+    ),
+  );
   protected readonly collapsed = signal(false);
   protected readonly sidebarBounds = { min: 200, max: 360, defaultWidth: 248 };
   protected readonly sidebarWidth = signal(this.loadSidebarWidth());

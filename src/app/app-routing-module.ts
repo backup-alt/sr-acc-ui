@@ -83,6 +83,12 @@ const routes: Routes = [
     loadChildren: () => import('./components/employees/employees.module').then((m) => m.EmployeesModule),
   },
   {
+    path: 'payroll',
+    canActivate: [requireSession],
+    data: { scope: 'payroll:read' },
+    loadChildren: () => import('./components/payroll/payroll.module').then((m) => m.PayrollModule),
+  },
+  {
     path: 'qr',
     title: 'Live Stock QR | SR Resins',
     loadChildren: () => import('./components/qr-stock/qr-stock.module').then((m) => m.QrStockModule),

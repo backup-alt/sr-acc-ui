@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute } from '@angular/router';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { finalize, forkJoin, type Observable } from 'rxjs';
 import type {
@@ -28,6 +29,7 @@ import { validateEmployeeForm } from '../shared/employee-editor.component';
   styleUrl: './leave.component.scss',
 })
 export class LeaveComponent {
+  private readonly route = inject(ActivatedRoute);
   private readonly api = inject(EmployeesApiService);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(SessionService);
@@ -41,7 +43,9 @@ export class LeaveComponent {
   protected readonly employees = signal<Employee[]>([]);
   protected readonly types = signal<LeaveType[]>([]);
   protected readonly eligible = computed(() =>
-    this.employees().filter((row) => row.status === 'active' && row.shiftId),
+    this.employees().filter(
+      (row) => row.shiftId && (row.status === 'active' || !!row.lastWorkingOn),
+    ),
   );
   protected readonly paidTypes = computed(() => this.types().filter((row) => row.paid));
   protected readonly requests = signal<LeaveRequest[]>([]);
@@ -104,10 +108,7 @@ export class LeaveComponent {
   protected readonly editingTypeId = signal<string | undefined>(undefined);
   protected readonly reviewTarget = signal<LeaveRequest | null>(null);
   protected readonly typeForm = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(30)],
-    }),
+    code: new FormControl('', { nonNullable: true }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(120)],
@@ -144,6 +145,9 @@ export class LeaveComponent {
   });
 
   ngOnInit() {
+    const params = this.route.snapshot.queryParamMap;
+    this.requestList.search.set(params.get('search') ?? '');
+    if (params.get('status') === 'pending') this.requestList.filter.set('pending');
     this.load();
   }
 

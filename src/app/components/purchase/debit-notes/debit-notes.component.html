@@ -261,7 +261,11 @@
             }
             <label>
               Debit Note Date
-              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" />
+              <app-date-picker
+                label="Debit Note Date"
+                [ngModel]="formDate()"
+                (ngModelChange)="formDate.set($event)"
+              />
             </label>
             <label>
               Reason

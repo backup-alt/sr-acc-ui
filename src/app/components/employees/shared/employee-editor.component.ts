@@ -26,6 +26,7 @@ export function validateEmployeeForm(form: AbstractControl, error: WritableSigna
 })
 export class EmployeeEditorComponent {
   readonly title = input.required<string>();
+  readonly section = input('Employees');
   readonly saving = input(false);
   readonly error = input('');
   readonly dismissed = output<void>();
@@ -37,7 +38,7 @@ export class EmployeeEditorComponent {
       const dialog = this.dialog().nativeElement;
       const trigger = dialog.ownerDocument.activeElement;
       dialog.showModal();
-      dialog.querySelector<HTMLElement>('input:enabled, select:enabled, textarea:enabled')?.focus();
+      dialog.querySelector<HTMLElement>('input:enabled:not([readonly]), select:enabled, textarea:enabled:not([readonly])')?.focus();
       destroy.onDestroy(() => {
         dialog.close();
         queueMicrotask(() => {

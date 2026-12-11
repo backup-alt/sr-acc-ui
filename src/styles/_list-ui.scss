@@ -736,3 +736,21 @@ app-stat-card {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.ds-row-trigger.ds-row-trigger-labeled {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: var(--font-small, 0.8125rem);
+
+  &:hover,
+  &:has(+ .ds-row-menu:popover-open) {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+    color: var(--accent);
+  }
+}

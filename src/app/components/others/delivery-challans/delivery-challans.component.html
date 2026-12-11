@@ -257,7 +257,11 @@
             </label>
             <label>
               Dispatch Date
-              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" />
+              <app-date-picker
+                label="Dispatch Date"
+                [ngModel]="formDate()"
+                (ngModelChange)="formDate.set($event)"
+              />
             </label>
             <label>
               Transporter Name

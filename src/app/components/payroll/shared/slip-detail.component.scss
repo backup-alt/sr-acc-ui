@@ -1,0 +1,138 @@
+.payroll-slip {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.payroll-slip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+.payroll-slip-meta span,
+.payroll-slip-table-head {
+  color: var(--muted-contrast);
+}
+
+.payroll-slip-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.payroll-slip h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.payroll-slip-panel,
+.payroll-slip-net,
+.payroll-slip-attendance {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-menu);
+  background: var(--surface);
+}
+
+.payroll-slip-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.payroll-slip dl {
+  margin: 0;
+}
+
+.payroll-slip dl div,
+.payroll-slip-table-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  break-inside: avoid;
+}
+
+.payroll-slip-table-head {
+  margin-top: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8125rem;
+}
+
+.payroll-slip dt {
+  overflow-wrap: anywhere;
+}
+
+.payroll-slip dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.payroll-slip .payroll-slip-subtotal {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  font-weight: var(--weight-semibold);
+}
+
+.payroll-slip-net {
+  background: var(--accent-tint);
+  break-inside: avoid;
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  div strong {
+    color: var(--accent);
+    font-size: var(--font-title);
+    font-variant-numeric: tabular-nums;
+  }
+
+  p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    margin: var(--space-2) 0 0;
+    color: var(--ink-soft);
+    font-size: 0.875rem;
+  }
+}
+
+.payroll-slip-attendance dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--space-1) var(--space-4);
+}
+
+@media screen and (max-width: 680px) {
+  .payroll-slip-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .payroll-slip,
+  .payroll-slip-columns {
+    gap: var(--space-2);
+  }
+
+  .payroll-slip dl div,
+  .payroll-slip-table-head {
+    padding-block: var(--space-1);
+  }
+
+  .payroll-slip-net {
+    print-color-adjust: exact;
+  }
+
+  .payroll-slip h3,
+  .payroll-slip-table-head {
+    break-after: avoid;
+  }
+}

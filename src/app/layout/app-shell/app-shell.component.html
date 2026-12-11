@@ -103,6 +103,7 @@
       @for (item of items; track item.route) {
         <a
           [routerLink]="item.route"
+          [queryParams]="item.section === 'Payroll' ? { month: payrollPeriod.chosen() } : null"
           routerLinkActive="active"
           ariaCurrentWhenActive="page"
           class="nav-item"
@@ -607,7 +608,6 @@
                   {{ alerts.expiringBatches.length }} batch expiry ·
                   {{ expiringQrItems().length }} QR item expiry
                 </div>
-
                 @if (alerts.expiringBatches.length > 0) {
                   <div
                     class="muted"

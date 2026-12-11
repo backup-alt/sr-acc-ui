@@ -1,0 +1,520 @@
+<section class="ds-list-page" aria-label="Payroll processing">
+  <app-page-header title="Payroll processing" />
+  <div class="processing-toolbar">
+    <nav class="processing-nav" aria-label="Payroll processing views">
+      <a
+        [attr.aria-current]="!showingDeductions() && !showingChecklist() ? 'page' : null"
+        routerLink="/payroll/processing"
+        [queryParams]="{ month: payPeriod.month() }"
+        >Payroll runs</a
+      >
+      <a
+        [attr.aria-current]="showingDeductions() ? 'page' : null"
+        routerLink="/payroll/processing"
+        [queryParams]="{ view: 'deductions', month: payPeriod.month() }"
+        >Deductions</a
+      >
+      <a
+        [attr.aria-current]="showingChecklist() ? 'page' : null"
+        routerLink="/payroll/processing"
+        [queryParams]="{ view: 'checklist', month: payPeriod.month() }"
+        >Payroll checklist</a
+      >
+    </nav>
+
+    @if (!showingChecklist()) {
+      <div class="processing-period">
+        <label
+          >Pay month
+          <app-date-picker
+            label="Processing pay month"
+            mode="month"
+            [ngModel]="payPeriod.month()"
+            (ngModelChange)="selectPayMonth($event)"
+            [max]="latestMonth()"
+            required
+          />
+        </label>
+      </div>
+    }
+  </div>
+
+  @if (showingDeductions()) {
+    <app-payroll-deductions [payMonth]="deductionMonth()" [employeeSearch]="querySearch()" />
+  } @else if (showingChecklist()) {
+    <app-payroll-checklist />
+  } @else {
+    @if (error() && !generating() && !selected()) {
+      <p class="notice error" role="alert">{{ error() }}</p>
+    }
+    @if (notice()) {
+      <p class="notice success" role="status">{{ notice() }}</p>
+    }
+
+    @if (!loading() || runs().length) {
+      @let monthRun = currentRun();
+      @if (monthRun || !error()) {
+        <section class="processing-month" aria-labelledby="selected-payroll-month">
+          <div class="processing-month-head">
+            <div>
+              <div class="processing-month-title">
+                <h2 id="selected-payroll-month">
+                  {{ payPeriod.month() + '-01T00:00:00Z' | date: 'MMMM yyyy' : 'UTC' }}
+                </h2>
+                @if (monthRun) {
+                  <app-status-badge [status]="monthRun.status" />
+                }
+              </div>
+              @if (!monthRun) {
+                <p class="muted">No payroll run has been calculated for this month.</p>
+              }
+            </div>
+            <div class="payroll-actions">
+              @if (monthRun?.status === 'finalized') {
+                <a
+                  class="btn"
+                  routerLink="/payroll/salary-slips"
+                  [queryParams]="{ month: monthRun.month }"
+                >
+                  View salary slips
+                </a>
+                <a
+                  class="btn"
+                  routerLink="/payroll/salary-payments"
+                  [queryParams]="{ month: monthRun.month }"
+                >
+                  {{ session.can('payroll:pay') ? 'Record payments' : 'View payments' }}
+                </a>
+              } @else {
+                <a
+                  class="btn"
+                  routerLink="/payroll/processing"
+                  [queryParams]="{ view: 'checklist', month: payPeriod.month() }"
+                  >Open checklist</a
+                >
+              }
+              @if (monthRun) {
+                <button
+                  class="btn primary"
+                  type="button"
+                  (click)="openRun(monthRun)"
+                  [disabled]="loading() || saving()"
+                >
+                  {{ monthRun.status === 'draft' ? 'Review draft' : 'View finalized payroll' }}
+                </button>
+              } @else if (session.can('payroll:write')) {
+                <button
+                  class="btn primary"
+                  type="button"
+                  (click)="openGenerate()"
+                  [disabled]="loading() || saving()"
+                >
+                  Calculate payroll
+                </button>
+              }
+            </div>
+          </div>
+          @if (monthRun) {
+            <div class="processing-metrics">
+              <app-stat-card
+                label="Net payable"
+                [value]="money(monthRun.netMinor)"
+                tone="primary"
+              />
+              <app-stat-card label="Employees" [value]="monthRun.employeeCount" />
+              <app-stat-card label="Gross pay" [value]="money(monthRun.grossMinor)" />
+              <app-stat-card label="Deductions" [value]="money(monthRun.deductionsMinor)" />
+            </div>
+            @if (monthRun.issues.length) {
+              <p class="notice error processing-attention">
+                {{ monthRun.issues.length }}
+                {{ monthRun.issues.length === 1 ? 'issue needs' : 'issues need' }} review before
+                finalizing.
+              </p>
+            }
+          }
+        </section>
+      }
+    }
+
+    @if (loading() && !runs().length) {
+      <p role="status">Loading payroll runs…</p>
+    } @else {
+      <h2 class="payroll-section-title history-heading">Payroll history</h2>
+      <app-payroll-table
+        label="Payroll runs"
+        [rows]="runs()"
+        [columns]="columns"
+        [sorts]="sorts"
+        [category]="category"
+        [filters]="filters"
+        action="Review"
+        (rowAction)="openRun($event)"
+      />
+    }
+
+    @if (generating()) {
+      <form [formGroup]="form" (ngSubmit)="generate()">
+        <app-employee-editor
+          section="Payroll"
+          title="Calculate payroll"
+          [saving]="saving()"
+          [error]="error()"
+          (dismissed)="close()"
+        >
+          <div class="modal-card-section">
+            <div class="form-grid payroll-editor-fields">
+              <label
+                >Pay month *<app-date-picker
+                  label="Pay month"
+                  mode="month"
+                  formControlName="month"
+                  [max]="latestMonth()"
+                  required
+              /></label>
+            </div>
+          </div>
+          <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+            {{ saving() ? 'Calculating…' : 'Calculate draft' }}
+          </button>
+        </app-employee-editor>
+      </form>
+    }
+
+    @if (selected(); as run) {
+      <app-employee-editor
+        section="Payroll"
+        [title]="'Review payroll · ' + (run.month + '-01T00:00:00Z' | date: 'MMMM yyyy' : 'UTC')"
+        [saving]="saving()"
+        [error]="error()"
+        (dismissed)="close()"
+      >
+        <div class="modal-card-section">
+          <div class="payroll-section-head">
+            <h3 class="payroll-section-title">Run totals</h3>
+            <app-status-badge [status]="run.status" />
+          </div>
+          <div class="processing-metrics">
+            <app-stat-card label="Net payable" [value]="money(run.netMinor)" tone="primary" />
+            <app-stat-card label="Employees" [value]="run.employeeCount" />
+            <app-stat-card label="Gross pay" [value]="money(run.grossMinor)" />
+            <app-stat-card label="Deductions" [value]="money(run.deductionsMinor)" />
+          </div>
+        </div>
+
+        @if (run.finalizationIssues.length || run.needsRecalculation) {
+          <section class="modal-card-section finalization-panel" aria-labelledby="draft-blockers">
+            <div class="payroll-section-head">
+              <h3 class="payroll-section-title" id="draft-blockers">Finalization status</h3>
+              <span class="finalization-badge">Action needed</span>
+            </div>
+            <ul class="finalization-steps">
+              @for (issue of periodIssues(); track issue.message) {
+                <li>
+                  @if (issue.availableOn; as date) {
+                    <div>
+                      <strong>Pay month in progress</strong>
+                      <p>
+                        Finalization opens {{ date + 'T00:00:00Z' | date: 'd MMMM yyyy' : 'UTC' }}.
+                      </p>
+                    </div>
+                  } @else {
+                    <strong>{{ issue.message }}</strong>
+                  }
+                  @if (issue.relatedMonth; as month) {
+                    <a
+                      class="btn sm"
+                      routerLink="/payroll/processing"
+                      [queryParams]="{ month }"
+                      (click)="close()"
+                    >
+                      Open {{ month + '-01T00:00:00Z' | date: 'MMMM yyyy' : 'UTC' }}
+                    </a>
+                  }
+                </li>
+              }
+              @if (checklistIssueCount(); as count) {
+                <li>
+                  <strong
+                    >{{ count }}
+                    {{
+                      count === 1 ? 'checklist item needs' : 'checklist items need'
+                    }}
+                    review</strong
+                  >
+                  <a
+                    class="btn sm"
+                    routerLink="/payroll/processing"
+                    [queryParams]="{ view: 'checklist', month: run.month }"
+                    (click)="close()"
+                    >Open checklist</a
+                  >
+                </li>
+              }
+              @if (run.needsRecalculation) {
+                <li>
+                  <div>
+                    <strong>Draft needs recalculation</strong>
+                    <p>Recalculate to include the latest payroll inputs.</p>
+                  </div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (run.comparison; as comparison) {
+          @let monthLabel = comparison.month + '-01T00:00:00Z' | date: 'MMMM yyyy' : 'UTC';
+          <section
+            class="modal-card-section payroll-comparison"
+            aria-label="Previous month comparison"
+          >
+            <h3 class="payroll-section-title">Compared with {{ monthLabel }}</h3>
+            @if (comparison.status === 'available') {
+              <dl class="comparison-totals">
+                <div>
+                  <dt>Previous net pay</dt>
+                  <dd>{{ money(comparison.previousNetMinor) }}</dd>
+                </div>
+                <div>
+                  <dt>This draft’s net pay</dt>
+                  <dd>{{ money(run.netMinor) }}</dd>
+                </div>
+                <div>
+                  <dt>Change</dt>
+                  <dd>{{ signedPay(comparison.netChangeMinor) }}</dd>
+                </div>
+              </dl>
+              @if (run.finalizationIssues.length || run.needsRecalculation) {
+                <p class="muted">
+                  These figures come from the current draft. Recalculate after resolving the issues.
+                </p>
+              }
+              @if (comparison.priorOnly.length) {
+                <details>
+                  <summary>No slip in this draft ({{ comparison.priorOnly.length }})</summary>
+                  <ul>
+                    @for (prior of comparison.priorOnly; track prior.employeeId) {
+                      <li>
+                        {{ prior.employeeName }} · {{ prior.employeeCode }} · Previous net
+                        {{ money(prior.previousNetMinor) }}
+                      </li>
+                    }
+                  </ul>
+                </details>
+              }
+            } @else if (comparison.status === 'not_finalized') {
+              <p class="muted">
+                Payroll for {{ monthLabel }} is still a draft. Finalize it to compare net pay.
+              </p>
+            } @else {
+              <p class="muted">No payroll run exists for {{ monthLabel }}.</p>
+            }
+          </section>
+        }
+
+        @if (run.slips.length) {
+          <section class="modal-card-section">
+            <h3 class="payroll-section-title">Employee breakdown</h3>
+            <div class="payroll-form-list">
+              @for (slip of run.slips; track slip._id) {
+                <details class="employee-review">
+                  <summary>
+                    <span class="employee-review-row">
+                      <span>
+                        <strong>{{ slip.employeeName }}</strong>
+                        <small class="muted">{{ slip.employeeCode }}</small>
+                      </span>
+                      <span class="employee-review-pay">
+                        <small class="muted">Net pay</small>
+                        <strong>{{ money(slip.netMinor) }}</strong>
+                      </span>
+                    </span>
+                    @if (changesByEmployee().get(slip.employeeId); as change) {
+                      <span
+                        class="compare-chip"
+                        [class.increase]="(change.netChangeMinor ?? 0) > 0"
+                        [class.decrease]="(change.netChangeMinor ?? 0) < 0"
+                      >
+                        {{
+                          change.netChangeMinor === null
+                            ? 'No previous slip'
+                            : change.netChangeMinor === 0
+                              ? 'No net change'
+                              : signedPay(change.netChangeMinor)
+                        }}
+                      </span>
+                    }
+                  </summary>
+                  @if (changesByEmployee().get(slip.employeeId); as change) {
+                    @if (change.previousNetMinor !== null) {
+                      <section class="employee-comparison" aria-label="Employee net pay comparison">
+                        <h4>What changed</h4>
+                        <dl class="comparison-totals">
+                          <div>
+                            <dt>Previous net pay</dt>
+                            <dd>{{ money(change.previousNetMinor) }}</dd>
+                          </div>
+                          <div>
+                            <dt>This draft’s net pay</dt>
+                            <dd>{{ money(slip.netMinor) }}</dd>
+                          </div>
+                          <div>
+                            <dt>Net pay change</dt>
+                            <dd>{{ signedPay(change.netChangeMinor ?? 0) }}</dd>
+                          </div>
+                        </dl>
+                        @if (change.previousStructure) {
+                          <p>
+                            Salary structure changed from {{ change.previousStructure }} to
+                            {{ slip.structureName }}.
+                          </p>
+                        }
+                        @if (change.changes.length) {
+                          <div class="compare-table">
+                            <table aria-label="Reasons for net pay change">
+                              <thead>
+                                <tr>
+                                  <th scope="col">Component</th>
+                                  <th scope="col">Previous</th>
+                                  <th scope="col">Draft</th>
+                                  <th scope="col">Net pay impact</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                @for (line of change.changes; track $index) {
+                                  <tr>
+                                    <th scope="row">
+                                      {{
+                                        line.kind === 'unpaid'
+                                          ? 'Unpaid time adjustment'
+                                          : line.label
+                                      }}
+                                      <span class="muted">{{ changeKinds[line.kind] }}</span>
+                                    </th>
+                                    <td>{{ money(line.previousMinor) }}</td>
+                                    <td>{{ money(line.currentMinor) }}</td>
+                                    <td
+                                      class="compare-impact"
+                                      [class.increase]="line.impactMinor > 0"
+                                      [class.decrease]="line.impactMinor < 0"
+                                    >
+                                      {{ signedPay(line.impactMinor) }}
+                                    </td>
+                                  </tr>
+                                }
+                              </tbody>
+                            </table>
+                          </div>
+                        } @else {
+                          <p class="muted">No pay amounts changed for this employee.</p>
+                        }
+                      </section>
+                    } @else {
+                      <p class="muted">
+                        This employee had no salary slip in the previous finalized month.
+                      </p>
+                    }
+                  }
+                  <app-payroll-slip-detail [slip]="slip" [showAttendance]="false" />
+                </details>
+              }
+            </div>
+          </section>
+        }
+
+        @if (confirmDiscard()) {
+          <div class="modal-card-section" role="status">
+            Discard this draft and its calculated slips? You can calculate the month again from the
+            saved records.
+          </div>
+        }
+        @if (
+          !confirmDiscard() &&
+          run.status === 'draft' &&
+          !run.finalizationIssues.length &&
+          !run.needsRecalculation &&
+          session.can('payroll:finalize')
+        ) {
+          <div class="modal-card-section">
+            <label class="payroll-check">
+              <input
+                type="checkbox"
+                [ngModel]="confirmed()"
+                (ngModelChange)="confirmed.set($event)"
+                [disabled]="saving()"
+              />
+              I’ve reviewed the totals and am ready to finalize this pay month.
+            </label>
+          </div>
+        }
+        @if (run.status === 'draft' && session.can('payroll:write')) {
+          @if (confirmDiscard()) {
+            <button
+              editorAction
+              type="button"
+              class="btn"
+              [disabled]="saving()"
+              (click)="confirmDiscard.set(false)"
+            >
+              Keep draft
+            </button>
+            <button
+              editorAction
+              type="button"
+              class="btn danger"
+              [disabled]="saving()"
+              (click)="discard(run)"
+            >
+              Confirm discard
+            </button>
+          } @else {
+            <button
+              editorAction
+              type="button"
+              class="btn"
+              [disabled]="saving()"
+              (click)="confirmDiscard.set(true)"
+            >
+              Discard draft
+            </button>
+          }
+        }
+        @if (!confirmDiscard() && run.status === 'draft') {
+          <a
+            editorAction
+            class="btn"
+            routerLink="/payroll/processing"
+            [queryParams]="{ view: 'deductions', month: run.month }"
+            (click)="close()"
+            >Manage deductions</a
+          >
+        }
+        @if (!confirmDiscard() && run.status === 'draft' && session.can('payroll:write')) {
+          <button
+            editorAction
+            type="button"
+            class="btn"
+            [disabled]="saving()"
+            (click)="recalculate(run)"
+          >
+            Recalculate draft
+          </button>
+        }
+        @if (!confirmDiscard() && run.status === 'draft' && session.can('payroll:finalize')) {
+          <button
+            editorAction
+            type="button"
+            class="btn primary"
+            [disabled]="
+              saving() || !!run.finalizationIssues.length || run.needsRecalculation || !confirmed()
+            "
+            (click)="finalizeRun(run)"
+          >
+            {{ saving() ? 'Working…' : 'Finalize payroll' }}
+          </button>
+        }
+      </app-employee-editor>
+    }
+  }
+</section>

@@ -290,16 +290,16 @@
             </label>
             <label>
               Planned Start Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Planned Start Date"
                 [ngModel]="formStartDate()"
                 (ngModelChange)="formStartDate.set($event)"
               />
             </label>
             <label>
               Planned End Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Planned End Date"
                 [ngModel]="formEndDate()"
                 (ngModelChange)="formEndDate.set($event)"
               />

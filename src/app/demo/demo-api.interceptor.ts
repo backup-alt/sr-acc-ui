@@ -17,6 +17,7 @@ import { handleEmployeesDemoRoute } from './demo-employees.routes';
 import { handleFinishedGoodsDemoRoute } from './demo-finished-goods.routes';
 import { handleManufacturingDemoRoute } from './demo-manufacturing.routes';
 import { handlePaymentsDemoRoute } from './demo-payments.routes';
+import { handlePayrollDemoRoute } from './demo-payroll.routes';
 import { handlePurchaseAndStocksDemoRoute } from './demo-purchase-stocks.routes';
 import {
   buildCustomerActivityLog,
@@ -76,14 +77,48 @@ const DEMO_ACCOUNTS: Array<{
           'employees:write',
           'employees:update',
           'employees:approve',
+          'payroll:read',
+          'payroll:write',
+          'payroll:update',
+          'payroll:finalize',
+          'payroll:pay',
           'management:credit_clear',
           'management:remarks',
           'user:read',
+          'user:write',
           'role:read',
         ],
         s: 'A',
       },
     },
+  },
+];
+
+const DEMO_ROLES = [
+  DEMO_ACCOUNTS[0].user.role,
+  {
+    _id: 'role-hr',
+    name: 'hr_payroll',
+    label: 'HR & Payroll Officer',
+    scopes: [
+      'employees:read',
+      'employees:write',
+      'employees:update',
+      'employees:approve',
+      'payroll:read',
+      'payroll:write',
+      'payroll:update',
+      'payroll:finalize',
+      'payroll:pay',
+    ],
+    s: 'A' as const,
+  },
+  {
+    _id: 'role-accounts',
+    name: 'accounts',
+    label: 'Accounts & Purchase',
+    scopes: ['sales:read', 'purchase:read', 'purchase:write', 'purchase:update', 'employees:read'],
+    s: 'A' as const,
   },
 ];
 
@@ -202,6 +237,10 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
 
   if (!readSession()) {
     return fail(401, 'Authentication required');
+  }
+
+  if (path === '/api/role' && method === 'GET') {
+    return ok({ data: DEMO_ROLES, total: DEMO_ROLES.length, page: 1, totalPages: 1 });
   }
 
   // ── Catalog ────────────────────────────────────────────────────────────────
@@ -990,6 +1029,9 @@ export const demoApiInterceptor: HttpInterceptorFn = (req, next) => {
 
   const employeesRoutes = handleEmployeesDemoRoute(path, method, req.urlWithParams, body, helpers);
   if (employeesRoutes) return employeesRoutes;
+
+  const payrollRoutes = handlePayrollDemoRoute(path, method, req.urlWithParams, body, helpers);
+  if (payrollRoutes) return payrollRoutes;
 
   return fail(404, `Demo endpoint not implemented: ${method} ${path}`);
 };

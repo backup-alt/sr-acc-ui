@@ -1,0 +1,11 @@
+@use './payroll-page';
+
+.employee-picker {
+  min-width: 0;
+  padding: var(--space-3);
+}
+.employee-picker-list {
+  max-height: 13rem;
+  overflow: auto;
+  margin-top: var(--space-2);
+}

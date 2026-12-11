@@ -242,8 +242,8 @@
 
             <label>
               Quotation date
-              <input
-                type="date"
+              <app-date-picker
+                label="Quotation date"
                 [ngModel]="formDate()"
                 (ngModelChange)="formDate.set($event)"
                 [disabled]="!!revisingId()"
@@ -252,8 +252,8 @@
 
             <label>
               Valid until
-              <input
-                type="date"
+              <app-date-picker
+                label="Valid until"
                 [ngModel]="formValidUntil()"
                 (ngModelChange)="formValidUntil.set($event)"
               />

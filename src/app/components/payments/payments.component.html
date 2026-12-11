@@ -71,7 +71,9 @@
   <section class="ds-table-card" aria-label="Payments transaction ledger">
     <div class="ds-table-toolbar">
       <div class="payments-toolbar-meta">
-        <span class="payments-count">{{ filtered().length }} of {{ payments().length }} entries</span>
+        <span class="payments-count"
+          >{{ filtered().length }} of {{ payments().length }} entries</span
+        >
         @if (hasActiveFilters()) {
           <button type="button" class="payments-reset-btn" (click)="clearFilters()">Reset</button>
         }
@@ -153,7 +155,10 @@
                   <span class="ds-cell-subtitle mono">{{ row.referenceNumber || '—' }}</span>
                 </td>
                 <td class="ds-number">
-                  <strong [class.amt-in]="row.direction === 'in'" [class.amt-out]="row.direction === 'out'">
+                  <strong
+                    [class.amt-in]="row.direction === 'in'"
+                    [class.amt-out]="row.direction === 'out'"
+                  >
                     {{ row.direction === 'in' ? '+' : '-' }}{{ money(row.amount) }}
                   </strong>
                 </td>
@@ -189,17 +194,32 @@
 <!-- Record Payment Modal -->
 @if (editorOpen()) {
   <div class="sales-modal-backdrop" (click)="!saving() && editorOpen.set(false)">
-    <div class="sales-modal payment-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+    <div
+      class="sales-modal payment-modal"
+      role="dialog"
+      aria-modal="true"
+      (click)="$event.stopPropagation()"
+    >
       <div class="sales-modal-head" [class.edit]="formDirection() === 'out'">
         <div>
-          <span class="mode-badge" [class.create]="formDirection() === 'in'" [class.edit]="formDirection() === 'out'">
+          <span
+            class="mode-badge"
+            [class.create]="formDirection() === 'in'"
+            [class.edit]="formDirection() === 'out'"
+          >
             {{ formDirection() === 'in' ? 'Inward Receipt' : 'Outward Payout' }}
           </span>
           <h2 class="modal-heading">
-            {{ formDirection() === 'in' ? 'Record Payment In (Sales)' : 'Record Payment Out (Purchase)' }}
+            {{
+              formDirection() === 'in'
+                ? 'Record Payment In (Sales)'
+                : 'Record Payment Out (Purchase)'
+            }}
           </h2>
         </div>
-        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">Close</button>
+        <button type="button" class="btn sm" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Close
+        </button>
       </div>
 
       <div class="sales-modal-body">
@@ -210,7 +230,11 @@
         <div class="modal-card-section">
           <div class="form-grid">
             <label>
-              {{ formDirection() === 'in' ? 'Link Sales Invoice (optional)' : 'Link Purchase Invoice (optional)' }}
+              {{
+                formDirection() === 'in'
+                  ? 'Link Sales Invoice (optional)'
+                  : 'Link Purchase Invoice (optional)'
+              }}
               <app-select
                 placeholder="Standalone / Advance Payment"
                 searchPlaceholder="Search invoice #…"
@@ -249,11 +273,21 @@
 
             <label>
               Payment Date *
-              <input type="date" [ngModel]="formDate()" (ngModelChange)="formDate.set($event)" />
+              <app-date-picker
+                label="Payment Date"
+                [ngModel]="formDate()"
+                (ngModelChange)="formDate.set($event)"
+              />
             </label>
             <label>
               Amount (INR) *
-              <input type="number" min="0.01" step="0.01" [ngModel]="formAmount()" (ngModelChange)="formAmount.set(+$event)" />
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                [ngModel]="formAmount()"
+                (ngModelChange)="formAmount.set(+$event)"
+              />
             </label>
             <label>
               Payment Mode *
@@ -278,15 +312,27 @@
 
           <label class="notes-field">
             Notes / Remarks
-            <textarea rows="2" [ngModel]="formNotes()" (ngModelChange)="formNotes.set($event)"></textarea>
+            <textarea
+              rows="2"
+              [ngModel]="formNotes()"
+              (ngModelChange)="formNotes.set($event)"
+            ></textarea>
           </label>
         </div>
       </div>
 
       <div class="sales-modal-foot">
-        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">Cancel</button>
+        <button type="button" class="btn" [disabled]="saving()" (click)="editorOpen.set(false)">
+          Cancel
+        </button>
         <button type="button" class="btn primary" [disabled]="saving()" (click)="savePayment()">
-          {{ saving() ? 'Recording…' : formDirection() === 'in' ? 'Save Payment In' : 'Save Payment Out' }}
+          {{
+            saving()
+              ? 'Recording…'
+              : formDirection() === 'in'
+                ? 'Save Payment In'
+                : 'Save Payment Out'
+          }}
         </button>
       </div>
     </div>
@@ -296,7 +342,11 @@
 <!-- Payment Detail Drawer -->
 @if (selected(); as row) {
   <div class="pp-drawer-backdrop" (click)="selected.set(null)">
-    <aside class="pp-drawer sales-drawer" (click)="$event.stopPropagation()" aria-label="Payment details">
+    <aside
+      class="pp-drawer sales-drawer"
+      (click)="$event.stopPropagation()"
+      aria-label="Payment details"
+    >
       <div class="pp-drawer-head">
         <div>
           <div class="action-row">
@@ -353,7 +403,9 @@
 
       <div class="pp-drawer-foot">
         @if (row.deletable) {
-          <button type="button" class="btn danger-ghost" (click)="deleteTarget.set(row)">Delete Entry</button>
+          <button type="button" class="btn danger-ghost" (click)="deleteTarget.set(row)">
+            Delete Entry
+          </button>
         }
         <button type="button" class="btn" (click)="selected.set(null)">Close</button>
       </div>

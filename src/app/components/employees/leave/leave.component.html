@@ -98,7 +98,9 @@
             <h3 class="editor-section-title">Leave type details</h3>
 
             <div class="form-grid employee-editor-fields">
-              <label>Code *<input formControlName="code" maxlength="30" required /></label>
+              <label
+                >Code<input formControlName="code" readonly placeholder="Assigned on save"
+              /></label>
               <label>Name *<input formControlName="name" maxlength="120" required /></label>
               <label
                 >Payment<select formControlName="paid">
@@ -195,10 +197,12 @@
                   }
                 </select></label
               >
-              <label>First day *<input type="date" formControlName="firstDay" required /></label>
               <label
-                >Last day *<input
-                  type="date"
+                >First day *<app-date-picker label="First day" formControlName="firstDay" required
+              /></label>
+              <label
+                >Last day *<app-date-picker
+                  label="Last day"
                   formControlName="lastDay"
                   [min]="requestForm.controls.firstDay.value"
                   required

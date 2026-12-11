@@ -1,0 +1,22 @@
+.salary-slip-print-root {
+  width: min(100%, 52rem);
+  margin-inline: auto;
+  padding: var(--space-5);
+}
+
+.payroll-print-heading {
+  margin-bottom: var(--space-4);
+}
+
+.payroll-print-heading h1,
+.payroll-print-heading p {
+  margin: 0;
+}
+
+@media print {
+  .salary-slip-print-root {
+    width: 100%;
+    padding: 0;
+    border: 0;
+  }
+}

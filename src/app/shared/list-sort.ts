@@ -2,7 +2,7 @@ import { Component, computed, input, signal } from '@angular/core';
 import { todayIsoDate } from '../utils/format';
 import type { SelectOption } from './ui-select/ui-select.component';
 
-interface ListSortOption<Row> extends SelectOption {
+export interface ListSortOption<Row> extends SelectOption {
   compare: (a: Row, b: Row) => number;
 }
 

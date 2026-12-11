@@ -1,0 +1,44 @@
+<fieldset class="employee-picker">
+  <legend>Employees</legend>
+  <div class="payroll-actions">
+    <input
+      type="search"
+      class="ds-search"
+      aria-label="Find employees for bulk entry"
+      placeholder="Find by name or code"
+      [ngModel]="search()"
+      [ngModelOptions]="{ standalone: true }"
+      (ngModelChange)="search.set($event)"
+    />
+    <button type="button" class="btn sm" (click)="selectVisible()" [disabled]="!canSelectVisible()">
+      Select matches
+    </button>
+    <button
+      type="button"
+      class="btn sm"
+      (click)="selection.set([])"
+      [disabled]="!selection().length"
+    >
+      Clear selection
+    </button>
+    <span aria-live="polite">{{ selection().length }} selected · up to {{ limit }} per batch</span>
+  </div>
+  <div class="employee-picker-list">
+    @for (employee of visible(); track employee._id) {
+      <label class="payroll-check">
+        <input
+          type="checkbox"
+          [checked]="selected().has(employee._id)"
+          [disabled]="selection().length >= limit && !selected().has(employee._id)"
+          (change)="toggle(employee._id, $any($event.target).checked)"
+        />
+        {{ employee.name }} · {{ employee.code }}
+        @if (employee.status === 'inactive') {
+          <span class="muted">(Inactive)</span>
+        }
+      </label>
+    } @empty {
+      <p role="status">No matching employees.</p>
+    }
+  </div>
+</fieldset>

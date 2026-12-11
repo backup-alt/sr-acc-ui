@@ -1,0 +1,69 @@
+<section class="ds-list-page" aria-label="Salary slips">
+  <app-page-header title="Salary slips" />
+  <div class="payroll-actions ds-pay-month-controls">
+    <label
+      >Pay month
+      <app-date-picker
+        label="Salary slip pay month"
+        mode="month"
+        [ngModel]="payPeriod.month()"
+        (ngModelChange)="changeMonth($event)"
+        [max]="latestMonth()"
+        required
+      />
+    </label>
+    <button class="btn" type="button" (click)="allMonths.set(!allMonths())">
+      {{ allMonths() ? 'Show selected month' : 'Show all months' }}
+    </button>
+  </div>
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (loading() && !rows().length) {
+    <p role="status">Loading salary slips…</p>
+  } @else if (!error() && !allMonths() && !visibleRows().length) {
+    <app-empty-state
+      [title]="
+        currentRun()?.status === 'draft'
+          ? 'Salary slips are available after payroll is finalized'
+          : currentRun()?.status === 'finalized'
+            ? 'No salary slips in this payroll run'
+            : 'No payroll run for this month'
+      "
+    >
+      <a class="btn" routerLink="/payroll/processing" [queryParams]="{ month: payPeriod.month() }"
+        >Open payroll processing</a
+      >
+    </app-empty-state>
+  } @else {
+    <app-payroll-table
+      label="Salary slips"
+      [rows]="visibleRows()"
+      [columns]="columns"
+      [sorts]="sorts"
+      [category]="category"
+      [filters]="allMonths() ? periods() : []"
+      action="View slip"
+      (rowAction)="open($event)"
+    />
+  }
+
+  @if (selected(); as slip) {
+    <app-employee-editor
+      section="Payroll"
+      [title]="'Salary slip · ' + slip.employeeName"
+      (dismissed)="selected.set(null)"
+    >
+      <section class="modal-card-section">
+        <app-payroll-slip-detail [slip]="slip" />
+      </section>
+      <a
+        editorAction
+        class="btn primary"
+        [routerLink]="[slip._id, 'print']"
+        [queryParams]="{ month: slip.month }"
+        >Print / Save as PDF</a
+      >
+    </app-employee-editor>
+  }
+</section>

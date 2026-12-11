@@ -235,16 +235,16 @@
             </label>
             <label>
               Order Date
-              <input
-                type="date"
+              <app-date-picker
+                label="Order Date"
                 [ngModel]="formOrderDate()"
                 (ngModelChange)="formOrderDate.set($event)"
               />
             </label>
             <label>
               Expected Delivery
-              <input
-                type="date"
+              <app-date-picker
+                label="Expected Delivery"
                 [ngModel]="formExpectedDate()"
                 (ngModelChange)="formExpectedDate.set($event)"
               />

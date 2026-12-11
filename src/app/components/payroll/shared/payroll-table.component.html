@@ -1,0 +1,51 @@
+<section class="ds-table-card" [attr.aria-label]="label()">
+  <div class="ds-table-toolbar">
+    <div class="ds-table-controls">
+      <app-list-sort #sort [rows]="list.rows()" [options]="sorts()" />
+      <app-filter-tabs [options]="list.filters()" [selected]="list.filter()" (selectedChange)="list.filter.set($event)" />
+      <input type="search" class="ds-search" [attr.aria-label]="'Search ' + label()" [placeholder]="'Search ' + label().toLowerCase()"
+        [ngModel]="list.search()" (ngModelChange)="list.search.set($event)" />
+    </div>
+  </div>
+  @if (!list.rows().length) {
+    <app-empty-state [title]="list.narrowed() ? 'No matching records' : 'No records yet'">
+      @if (list.narrowed()) {
+        <button type="button" class="btn" (click)="list.reset()">Clear search and filter</button>
+      }
+    </app-empty-state>
+  } @else {
+    <app-data-table [label]="label()">
+      <table>
+        <thead>
+          <tr>
+            @for (column of columns(); track column.label) {
+              <th scope="col" [class.ds-number]="column.numeric">{{ column.label }}</th>
+            }
+            @if (action()) { <th scope="col">Actions</th> }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of sort.sortedRows(); track row._id) {
+            <tr>
+              @for (column of columns(); track column.label) {
+                <td [class.ds-number]="column.numeric">
+                  @if (column.badge; as badge) {
+                    <app-status-badge [status]="badge(row)" [label]="'' + column.value(row)" />
+                  } @else { {{ column.value(row) }} }
+                </td>
+              }
+              @if (action()) {
+                <td>
+                  @if (canAct()(row)) {
+                    <button class="btn sm" type="button" (click)="rowAction.emit(row)"
+                      [attr.aria-label]="action() + ' ' + columns()[0].value(row)">{{ action() }}</button>
+                  }
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </app-data-table>
+  }
+</section>

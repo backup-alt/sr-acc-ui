@@ -1,0 +1,73 @@
+.payroll-tabs,
+.payroll-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ds-pay-month-controls {
+  align-items: end;
+
+  label {
+    display: grid;
+    gap: var(--space-1);
+  }
+}
+
+.payroll-editor-fields {
+  align-items: start;
+}
+
+.payroll-field-actions {
+  align-self: end;
+  justify-content: flex-end;
+}
+
+.payroll-editor-fields :is(input, select, textarea).ng-invalid.ng-touched {
+  border-color: var(--danger);
+}
+
+.payroll-fields-wide {
+  grid-column: 1 / -1;
+}
+
+.payroll-fields-wide p {
+  margin: 0;
+}
+
+.payroll-section-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.payroll-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.payroll-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+}
+
+.payroll-check input {
+  flex: none;
+}
+
+.payroll-form-list {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.payroll-record {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+}

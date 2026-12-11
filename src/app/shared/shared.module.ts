@@ -18,10 +18,12 @@ import { ManagementScopeDirective } from './management-scope.directive';
 import { PurchaseScopeDirective } from './purchase-scope.directive';
 import { SalesScopeDirective } from './sales-scope.directive';
 import { StockTransferModalComponent } from './stock-transfer-modal/stock-transfer-modal.component';
+import { DatePickerComponent } from './date-picker/date-picker.component';
 import { UiSelectComponent } from './ui-select/ui-select.component';
 
 @NgModule({
   declarations: [
+    DatePickerComponent,
     UiSelectComponent,
     ConfirmDialogComponent,
     LineItemsEditorComponent,
@@ -45,6 +47,7 @@ import { UiSelectComponent } from './ui-select/ui-select.component';
     EditorTotalComponent,
   ],
   exports: [
+    DatePickerComponent,
     UiSelectComponent,
     ListSortComponent,
     ConfirmDialogComponent,

@@ -1,0 +1,322 @@
+<section class="ds-list-page" aria-label="Salary structures">
+  <app-page-header title="Salary structures">
+    @if (tab() === 'structures' && session.can('payroll:write')) {
+      <button type="button" class="btn primary" (click)="openStructure()">
+        + Add salary structure
+      </button>
+    } @else if (tab() === 'assignments' && session.can('payroll:update')) {
+      <button
+        type="button"
+        class="btn"
+        (click)="openBulk()"
+        [disabled]="!employees().length || !structures().length"
+      >
+        Bulk assign structures
+      </button>
+      <button
+        type="button"
+        class="btn primary"
+        (click)="openAssignment()"
+        [disabled]="!employees().length || !structures().length"
+      >
+        + Assign structure
+      </button>
+    }
+  </app-page-header>
+  @if (error() && !editing()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice success" role="status">{{ notice() }}</p>
+  }
+  @if (loading()) {
+    <p role="status">Loading…</p>
+  } @else {
+    <nav class="payroll-tabs" aria-label="Salary structure views">
+      <button
+        class="btn"
+        type="button"
+        [class.primary]="tab() === 'structures'"
+        [attr.aria-pressed]="tab() === 'structures'"
+        (click)="tab.set('structures')"
+      >
+        Structures
+      </button>
+      <button
+        class="btn"
+        type="button"
+        [class.primary]="tab() === 'assignments'"
+        [attr.aria-pressed]="tab() === 'assignments'"
+        (click)="tab.set('assignments')"
+      >
+        Assignments
+      </button>
+    </nav>
+    @if (tab() === 'structures') {
+      <app-payroll-table
+        label="Salary structures"
+        [rows]="structures()"
+        [columns]="structureColumns"
+        [sorts]="structureSorts"
+        [category]="structureKey"
+        [filters]="structureFilters"
+        [action]="session.can('payroll:update') ? 'Edit' : ''"
+        (rowAction)="openStructure($event)"
+      />
+    } @else {
+      <div class="payroll-actions ds-pay-month-controls">
+        <label
+          >Effective month for new assignments
+          <app-date-picker
+            label="New assignment pay month"
+            mode="month"
+            [ngModel]="payPeriod.month()"
+            (ngModelChange)="selectPayMonth($event)"
+            required
+          />
+        </label>
+      </div>
+      @if (filteredAssignments()) {
+        <button type="button" class="btn sm" (click)="showAllAssignments()">
+          Show all assignments
+        </button>
+      }
+      <app-payroll-table
+        label="Salary assignments"
+        [rows]="visibleAssignments()"
+        [columns]="assignmentColumns"
+        [sorts]="assignmentSorts"
+        [category]="assignmentKey"
+        [filters]="assignmentFilters"
+        [action]="session.can('payroll:update') ? 'Edit' : ''"
+        (rowAction)="openAssignment($event)"
+      />
+    }
+  }
+  @switch (editing()) {
+    @case ('structure') {
+      <form [formGroup]="structureForm" (ngSubmit)="saveStructure()">
+        <app-employee-editor
+          section="Payroll"
+          [title]="editId() ? 'Edit salary structure' : 'Add salary structure'"
+          [saving]="saving()"
+          [error]="error()"
+          (dismissed)="close()"
+        >
+          <div class="structure-editor">
+            <div class="modal-card-section structure-intro">
+              <label class="structure-name">
+                Structure name *
+                <input
+                  formControlName="name"
+                  maxlength="120"
+                  placeholder="e.g. Operations monthly pay"
+                  required
+                />
+              </label>
+              <p>Enter monthly amounts in rupees. Leave unused items blank.</p>
+            </div>
+
+            <div class="structure-groups" formArrayName="components">
+              @for (group of componentGroups; track group.kind) {
+                <section class="modal-card-section structure-group" [attr.aria-label]="group.title">
+                  <div class="structure-group-heading">
+                    <h3 class="payroll-section-title">{{ group.title }}</h3>
+                    <button
+                      class="btn sm"
+                      type="button"
+                      (click)="addComponent({ label: '', kind: group.kind })"
+                      [disabled]="structureForm.controls.components.length >= 30"
+                    >
+                      {{ group.addLabel }}
+                    </button>
+                  </div>
+                  <div class="structure-fields-heading" aria-hidden="true">
+                    <span>Component</span><span>Monthly amount (₹)</span>
+                  </div>
+                  <div class="structure-components">
+                    @for (
+                      component of structureForm.controls.components.controls;
+                      track component;
+                      let index = $index
+                    ) {
+                      @if (component.controls.kind.value === group.kind) {
+                        <div class="structure-component" [formGroupName]="index">
+                          <input
+                            formControlName="label"
+                            maxlength="120"
+                            placeholder="Component name"
+                            [attr.aria-label]="group.title + ' component name ' + (index + 1)"
+                          />
+                          <input
+                            type="number"
+                            formControlName="amount"
+                            min="0"
+                            step="0.01"
+                            placeholder="—"
+                            [attr.aria-label]="
+                              (component.controls.label.value ||
+                                group.title + ' component ' + (index + 1)) +
+                              ' monthly amount in rupees'
+                            "
+                          />
+                          <button
+                            class="btn sm structure-remove"
+                            type="button"
+                            (click)="structureForm.controls.components.removeAt(index)"
+                            [disabled]="structureForm.controls.components.length === 1"
+                            [attr.aria-label]="
+                              'Remove ' +
+                              (component.controls.label.value || 'component ' + (index + 1))
+                            "
+                            title="Remove component"
+                          >
+                            <span aria-hidden="true">×</span>
+                          </button>
+                        </div>
+                      }
+                    }
+                  </div>
+                </section>
+              }
+            </div>
+
+            <section
+              class="modal-card-section structure-summary"
+              aria-labelledby="structure-summary"
+            >
+              <h3 class="payroll-section-title" id="structure-summary">Monthly pay summary</h3>
+              <dl>
+                <div>
+                  <dt>Gross salary</dt>
+                  <dd>{{ money(structureTotals().gross) }}</dd>
+                </div>
+                <div>
+                  <dt>Total deductions</dt>
+                  <dd>{{ money(structureTotals().statutory) }}</dd>
+                </div>
+                <div class="structure-summary-net">
+                  <dt>Net before payroll adjustments</dt>
+                  <dd>{{ money(structureTotals().baseline) }}</dd>
+                </div>
+              </dl>
+              @if (netInWords(); as words) {
+                <p class="structure-amount-words"><strong>Amount in words</strong> {{ words }}</p>
+              }
+            </section>
+          </div>
+          @if (session.can('payroll:write') && editId()) {
+            <button
+              editorAction
+              type="button"
+              class="btn"
+              (click)="copyStructure()"
+              [disabled]="saving()"
+            >
+              Duplicate structure
+            </button>
+          }
+          <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+            Save salary structure
+          </button>
+        </app-employee-editor>
+      </form>
+    }
+    @default {
+      @if (editing() === 'assignment' || editing() === 'bulk') {
+        <form [formGroup]="assignmentForm" (ngSubmit)="assign()">
+          <app-employee-editor
+            section="Payroll"
+            [title]="
+              editing() === 'bulk' ? 'Bulk assign salary structure' : 'Assign salary structure'
+            "
+            [saving]="saving()"
+            [error]="error()"
+            (dismissed)="close()"
+          >
+            @if (reviewingBulk()) {
+              <section class="modal-card-section">
+                <h3 class="payroll-section-title">Review assignments</h3>
+                <p>
+                  {{ chosenStructure()?.name }} ·
+                  {{ assignmentForm.controls.effectiveMonth.value }} ·
+                  {{ bulkSelection().length }} employees
+                </p>
+                <ul>
+                  @for (employee of bulkNames(); track employee._id) {
+                    <li>{{ employee.name }} · {{ employee.code }}</li>
+                  }
+                </ul>
+              </section>
+            } @else {
+              <div class="modal-card-section">
+                <div class="form-grid payroll-editor-fields">
+                  @if (editing() === 'assignment') {
+                    <label
+                      >Employee *<select formControlName="employeeId" required>
+                        <option value="">Select employee</option>
+                        @for (person of employees(); track person._id) {
+                          <option [value]="person._id">
+                            {{ person.code }} · {{ person.name }}
+                          </option>
+                        }
+                      </select></label
+                    >
+                  }
+                  <label
+                    >Structure *<select formControlName="structureId" required>
+                      <option value="">Select structure</option>
+                      @for (structure of structures(); track structure._id) {
+                        <option [value]="structure._id">{{ structure.name }}</option>
+                      }
+                    </select></label
+                  >
+                  <label
+                    >Effective pay month *<app-date-picker
+                      label="Effective pay month"
+                      mode="month"
+                      formControlName="effectiveMonth"
+                      required
+                  /></label>
+                </div>
+              </div>
+              @if (chosenStructure(); as choice) {
+                <div class="modal-card-section">
+                  Monthly gross {{ money(gross(choice.components)) }}
+                </div>
+              }
+              @if (editing() === 'bulk') {
+                <div class="modal-card-section">
+                  <app-payroll-bulk-employees
+                    [employees]="employees()"
+                    [(selection)]="bulkSelection"
+                  />
+                </div>
+              }
+            }
+            @if (reviewingBulk()) {
+              <button
+                editorAction
+                type="button"
+                class="btn"
+                (click)="reviewingBulk.set(false)"
+                [disabled]="saving()"
+              >
+                Back to edit
+              </button>
+            }
+            <button editorAction class="btn primary" type="submit" [disabled]="saving()">
+              {{
+                reviewingBulk()
+                  ? 'Save assignments'
+                  : editing() === 'bulk'
+                    ? 'Review bulk assignments'
+                    : 'Save assignment'
+              }}
+            </button>
+          </app-employee-editor>
+        </form>
+      }
+    }
+  }
+</section>

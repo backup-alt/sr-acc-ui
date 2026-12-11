@@ -22,6 +22,7 @@ interface EmployeeInput {
   dateOfBirth: string | null;
   address: string;
   joinedOn: string;
+  lastWorkingOn?: string | null;
   departmentId: string;
   designationId: string;
   shiftId: string | null;
@@ -51,16 +52,22 @@ export interface MasterInputs {
   'leave/types': LeaveTypeInput;
 }
 
-export type MasterRecord<M extends EmployeeMaster> = MasterInputs[M] & { _id: string };
+export type MasterRecord<M extends EmployeeMaster> = MasterInputs[M] & {
+  _id: string;
+} & (M extends 'directory' ? EmployeeErpAccount : object);
 export type Department = MasterRecord<'departments'>;
 export type Designation = MasterRecord<'designations'>;
 export type Employee = MasterRecord<'directory'>;
+export interface EmployeeErpAccount {
+  erpAccountCreated?: boolean;
+}
 export type Shift = MasterRecord<'shifts'>;
 export type LeaveType = MasterRecord<'leave/types'>;
 
 export interface AttendanceEdit {
   checkIn: string | null;
   checkOut: string | null;
+  mark?: 'worked' | 'absent';
   notes: string;
 }
 
@@ -69,9 +76,29 @@ export interface AttendanceInput extends AttendanceEdit {
   date: string;
 }
 
+export interface BulkAttendanceInput extends AttendanceEdit {
+  date: string;
+  employeeIds: string[];
+  absentEmployeeIds: string[];
+}
+
+export interface BulkAttendancePreview {
+  employees: { employeeId: string; name: string; code: string; shiftName: string }[];
+  alreadyRecorded: number;
+  onLeave: number;
+}
+
+export interface BulkAttendanceResult {
+  recorded: number;
+  worked: number;
+  absent: number;
+  skipped: number;
+}
+
 export interface AttendanceRow extends AttendanceInput {
   _id: string;
   status: 'present' | 'absent' | 'late';
+  scheduled?: boolean;
   shift: { name: string; startTime: string; endTime: string; graceMinutes: number };
 }
 

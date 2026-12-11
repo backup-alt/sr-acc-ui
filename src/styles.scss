@@ -1643,6 +1643,24 @@ select:disabled {
 }
 
 @media print {
+  body:has(.salary-slip-print-root) {
+    background: #fff;
+
+    .sidebar, .topbar, .payroll-print-actions {
+      display: none !important;
+    }
+
+    .shell, .workarea, .workspace-main {
+      display: block;
+      height: auto;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      background: #fff;
+    }
+  }
+
   @page {
     size: A4 portrait;
     margin: 8mm;

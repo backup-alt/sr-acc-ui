@@ -1,0 +1,113 @@
+<section class="modal-card-section checklist" aria-label="Payroll readiness checklist">
+  <h2 class="payroll-section-title">Payroll readiness</h2>
+  <form class="payroll-actions check-month" [formGroup]="form" (ngSubmit)="check()">
+    <label
+      >Pay month
+      <app-date-picker
+        label="Checklist pay month"
+        mode="month"
+        formControlName="month"
+        [max]="latestMonth()"
+        required
+      />
+    </label>
+    <button type="submit" class="btn primary" [disabled]="loading()">
+      Check payroll readiness
+    </button>
+  </form>
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (loading()) {
+    <p role="status">Checking payroll inputs…</p>
+  } @else if (result(); as details) {
+    @if (details.finalized) {
+      <p role="status">Payroll for {{ details.month }} has been finalized.</p>
+      <div class="payroll-actions">
+        <a class="btn" routerLink="/payroll/salary-slips" [queryParams]="{ month: details.month }"
+          >View salary slips</a
+        >
+        <a
+          class="btn"
+          routerLink="/payroll/salary-payments"
+          [queryParams]="{ month: details.month }"
+          >View payments</a
+        >
+      </div>
+    } @else if (!details.issues.length) {
+      @if (details.needsRecalculation) {
+        <p class="notice error" role="status">
+          Inputs are ready. Recalculate the draft to include the latest changes.
+        </p>
+      } @else {
+        <p class="notice success" role="status">
+          {{ details.employeeCount }}
+          {{ details.employeeCount === 1 ? 'employee' : 'employees' }} ready for
+          {{ details.month }}.
+        </p>
+      }
+      <a
+        class="btn primary"
+        routerLink="/payroll/processing"
+        [queryParams]="{ month: details.month }"
+        >{{
+          details.hasDraft ? 'Go to payroll runs to review' : 'Go to payroll runs to calculate'
+        }}</a
+      >
+    } @else {
+      <p class="notice error" role="status">
+        {{ details.issues.length }} {{ details.issues.length === 1 ? 'item' : 'items' }} to review
+        before finalizing {{ details.month }}.
+      </p>
+      <ul class="checklist-items">
+        @for (issue of details.issues; track issue.message) {
+          <li class="payroll-record">
+            <div>
+              @if (issue.employeeName) {
+                <strong>{{ issue.employeeName }}</strong>
+              }
+              <div>{{ issue.message }}</div>
+              @if (issue.availableOn; as date) {
+                <div class="muted">
+                  Finalization opens {{ date + 'T00:00:00Z' | date: 'd MMMM yyyy' : 'UTC' }}.
+                </div>
+              }
+              @if (issue.dates?.length) {
+                @if (canFixAttendance(issue)) {
+                  <div class="payroll-actions checklist-date-actions">
+                    @for (date of issue.dates; track date) {
+                      <a
+                        class="btn sm"
+                        routerLink="/employees/attendance"
+                        [queryParams]="{
+                          employeeId: issue.employeeId,
+                          month: details.month,
+                          fixDate: date,
+                        }"
+                        [attr.aria-label]="
+                          'Log attendance for ' + issue.employeeName + ' on ' + date
+                        "
+                      >
+                        Log {{ date + 'T00:00:00Z' | date: 'd MMM' : 'UTC' }}
+                      </a>
+                    }
+                  </div>
+                } @else {
+                  <details>
+                    <summary>Missing dates</summary>
+                    {{ issue.dates?.join(', ') }}
+                  </details>
+                }
+              }
+            </div>
+            @if (!canFixAttendance(issue) && action(issue, details.month); as link) {
+              <a class="btn sm" [routerLink]="link.route" [queryParams]="link.query">{{
+                link.label
+              }}</a>
+            }
+          </li>
+        }
+      </ul>
+    }
+  }
+</section>

@@ -1,0 +1,76 @@
+@use '../shared/payroll-page';
+
+.payment-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+}
+
+.payment-choice strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.payments-month {
+  padding: clamp(var(--space-4), 2vw, var(--space-6));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: clamp(1.15rem, 2vw, 1.45rem);
+  }
+
+  h3 {
+    font-size: 1rem;
+  }
+
+  p {
+    color: var(--muted-contrast);
+    margin-top: var(--space-1);
+  }
+}
+
+.payments-month-header,
+.payments-month-header label,
+.payments-awaiting,
+.payments-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.payments-month-header,
+.payments-awaiting,
+.payments-actions {
+  justify-content: space-between;
+}
+
+.payments-month-header label {
+  font-weight: var(--weight-semibold);
+}
+
+.payments-awaiting {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  background: var(--surface-2);
+  border-radius: var(--radius-control);
+}
+
+.payments-actions {
+  margin-top: var(--space-4);
+}
+
+.payments-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}

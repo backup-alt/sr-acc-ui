@@ -1,0 +1,30 @@
+<section class="ds-list-page" aria-label="Print salary slip">
+  <div class="payroll-print-actions">
+    <app-page-header title="Print salary slip">
+      <a
+        class="btn"
+        routerLink="/payroll/salary-slips"
+        [queryParams]="{ month: selected()?.month ?? payPeriod.month() }"
+        >Back to salary slips</a
+      >
+      <button type="button" class="btn primary" (click)="print()" [disabled]="!selected()">
+        Print / Save as PDF
+      </button>
+    </app-page-header>
+  </div>
+  @if (error()) {
+    <p class="notice error" role="alert">{{ error() }}</p>
+  }
+  @if (loading()) {
+    <p role="status">Loading salary slip…</p>
+  }
+  @if (selected(); as slip) {
+    <article class="salary-slip-print-root modal-card-section">
+      <header class="payroll-print-heading">
+        <h1>Salary slip</h1>
+        <p>SR Resins and Chemicals Industries</p>
+      </header>
+      <app-payroll-slip-detail [slip]="slip" />
+    </article>
+  }
+</section>

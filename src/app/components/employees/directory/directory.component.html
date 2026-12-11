@@ -41,14 +41,16 @@
 
           <div class="form-grid employee-editor-fields">
             <label
-              >Employee code *<input type="text" formControlName="code" maxlength="30" required
+              >Employee code<input formControlName="code" readonly placeholder="Assigned on save"
             /></label>
             <label
               >Full name *<input type="text" formControlName="name" maxlength="120" required
             /></label>
             <label>Email<input type="email" formControlName="email" maxlength="254" /></label>
             <label>Mobile<input type="tel" formControlName="mobile" maxlength="30" /></label>
-            <label>Date of birth<input type="date" formControlName="dateOfBirth" /></label>
+            <label
+              >Date of birth<app-date-picker label="Date of birth" formControlName="dateOfBirth"
+            /></label>
             <label class="editor-full-width"
               >Address<textarea formControlName="address" rows="2" maxlength="500"></textarea>
             </label>
@@ -58,7 +60,12 @@
           <h3 class="editor-section-title">Employment</h3>
 
           <div class="form-grid employee-editor-fields">
-            <label>Joining date *<input type="date" formControlName="joinedOn" required /></label>
+            <label
+              >Joining date *<app-date-picker
+                label="Joining date"
+                formControlName="joinedOn"
+                required
+            /></label>
             <label
               >Department *
               <select formControlName="departmentId" (change)="departmentChanged()" required>
@@ -92,11 +99,86 @@
                 <option value="inactive">Inactive</option>
               </select></label
             >
+            @if (form.controls.status.value === 'inactive') {
+              <label>
+                Last working day *
+                <app-date-picker
+                  label="Last working day"
+                  formControlName="lastWorkingOn"
+                  [min]="form.controls.joinedOn.value"
+                  [max]="workforceToday()"
+                  required
+                />
+              </label>
+            }
           </div>
         </section>
 
         <button editorAction type="submit" class="btn primary" [disabled]="saving()">
           {{ saving() ? 'Saving…' : 'Save employee' }}
+        </button>
+      </app-employee-editor>
+    </form>
+  }
+
+  @if (accountEmployee(); as employee) {
+    <form [formGroup]="accountForm" (ngSubmit)="saveErpAccount()">
+      <app-employee-editor
+        [title]="'Create ERP user · ' + employee.name"
+        [saving]="accountSaving()"
+        [error]="accountError()"
+        (dismissed)="closeErpAccount()"
+      >
+        <section class="modal-card-section">
+          @if (rolesLoading()) {
+            <p class="muted" role="status">Loading ERP roles…</p>
+          } @else if (!accountRoles().length && !accountError()) {
+            <p class="muted" role="status">There are no active roles you can assign.</p>
+          }
+          <div class="form-grid employee-editor-fields">
+            <label
+              >ERP role *
+              <select formControlName="role" required>
+                <option value="">Select a role</option>
+                @for (role of accountRoles(); track role._id) {
+                  <option [value]="role._id">{{ role.label }}</option>
+                }
+              </select>
+            </label>
+            <label
+              >Mobile number *
+              <input
+                formControlName="mobile"
+                type="tel"
+                autocomplete="off"
+                maxlength="16"
+                required
+              />
+            </label>
+            <label
+              >Email
+              <input formControlName="email" type="email" autocomplete="off" maxlength="254" />
+            </label>
+            <label
+              >Initial password *
+              <input
+                formControlName="password"
+                type="password"
+                autocomplete="new-password"
+                minlength="8"
+                maxlength="128"
+                required
+              />
+            </label>
+          </div>
+        </section>
+        <button
+          editorAction
+          type="submit"
+          class="btn primary"
+          [disabled]="accountSaving() || rolesLoading() || !accountRoles().length"
+        >
+          Create ERP user
         </button>
       </app-employee-editor>
     </form>
@@ -144,8 +226,8 @@
               <th scope="col">Shift</th>
               <th scope="col">Status</th>
               <th scope="col">Personal details</th>
-              @if (session.can('employees:update')) {
-                <th scope="col">Actions</th>
+              @if (canCreateErpUser() || session.can('employees:update')) {
+                <th scope="col" class="employee-actions-heading">Actions</th>
               }
             </tr>
           </thead>
@@ -164,6 +246,9 @@
                   <details>
                     <summary>View profile</summary>
                     <div>Joined {{ row.joinedOn }}</div>
+                    @if (row.lastWorkingOn) {
+                      <div>Last working day {{ row.lastWorkingOn }}</div>
+                    }
                     @if (row.email) {
                       <div>{{ row.email }}</div>
                     }
@@ -178,17 +263,47 @@
                     }
                   </details>
                 </td>
-                @if (session.can('employees:update')) {
+                @if (canCreateErpUser() || session.can('employees:update')) {
                   <td>
-                    <button
-                      type="button"
-                      class="btn sm"
-                      [attr.aria-label]="'Edit ' + row.name"
-                      (click)="open(row)"
-                      [disabled]="saving()"
-                    >
-                      Edit
-                    </button>
+                    <div class="employee-row-actions">
+                      @if (canCreateErpUser() && row.erpAccountCreated) {
+                        <span class="employee-erp-status">ERP linked</span>
+                      }
+                      @if (
+                        session.can('employees:update') ||
+                        (canCreateErpUser() && !row.erpAccountCreated && row.status === 'active')
+                      ) {
+                        <app-row-actions
+                          #rowActions
+                          [menuOnly]="true"
+                          [recordLabel]="row.name"
+                          [menuId]="'employee-directory-actions-' + row._id"
+                        >
+                          @if (session.can('employees:update')) {
+                            <button
+                              type="button"
+                              (click)="rowActions.closeMenu(); open(row)"
+                              [disabled]="saving()"
+                              [attr.aria-label]="'Edit ' + row.name"
+                            >
+                              Edit employee
+                            </button>
+                          }
+                          @if (
+                            canCreateErpUser() && !row.erpAccountCreated && row.status === 'active'
+                          ) {
+                            <button
+                              type="button"
+                              (click)="rowActions.closeMenu(); openErpAccount(row)"
+                              [disabled]="saving() || accountSaving()"
+                              [attr.aria-label]="'Create ERP user for ' + row.name"
+                            >
+                              Create ERP user
+                            </button>
+                          }
+                        </app-row-actions>
+                      }
+                    </div>
                   </td>
                 }
               </tr>

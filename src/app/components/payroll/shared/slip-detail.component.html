@@ -1,0 +1,91 @@
+@let row = slip();
+
+<div class="payroll-slip">
+  <div class="payroll-slip-meta">
+    <strong>{{ row.employeeName }}</strong>
+    <span>{{ row.employeeCode }} · {{ row.structureName }}</span>
+    <span>Pay month {{ row.month + '-01T00:00:00Z' | date: 'MMMM yyyy' : 'UTC' }}</span>
+  </div>
+
+  <div class="payroll-slip-columns">
+    <section class="payroll-slip-panel" aria-label="Earnings">
+      <h3>Earnings</h3>
+      <div class="payroll-slip-table-head" aria-hidden="true">
+        <span>Component</span><span>Amount (₹)</span>
+      </div>
+      <dl>
+        @for (line of earnings(); track $index) {
+          <div>
+            <dt>{{ line.label }}</dt>
+            <dd>{{ money(line.amountMinor) }}</dd>
+          </div>
+        }
+      </dl>
+      <dl class="payroll-slip-subtotal">
+        <div>
+          <dt>Gross salary</dt>
+          <dd>{{ money(row.grossMinor) }}</dd>
+        </div>
+      </dl>
+    </section>
+    <section class="payroll-slip-panel" aria-label="Deductions">
+      <h3>Deductions</h3>
+      <div class="payroll-slip-table-head" aria-hidden="true">
+        <span>Component</span><span>Amount (₹)</span>
+      </div>
+      <dl>
+        @for (line of deductions(); track $index) {
+          <div>
+            <dt>
+              {{
+                !showAttendance() && line.kind === 'unpaid' ? 'Unpaid time adjustment' : line.label
+              }}
+            </dt>
+            <dd>{{ money(line.amountMinor) }}</dd>
+          </div>
+        } @empty {
+          <div>
+            <dt>No deductions</dt>
+            <dd>{{ money(0) }}</dd>
+          </div>
+        }
+      </dl>
+      <dl class="payroll-slip-subtotal">
+        <div>
+          <dt>Total deductions</dt>
+          <dd>{{ money(row.deductionsMinor) }}</dd>
+        </div>
+      </dl>
+    </section>
+  </div>
+
+  <section class="payroll-slip-net" aria-label="Net pay">
+    <div>
+      <h3>Net pay</h3>
+      <strong>{{ money(row.netMinor) }}</strong>
+    </div>
+    <p><strong>Amount in words</strong> {{ netInWords() }}</p>
+  </section>
+
+  @if (showAttendance()) {
+    <section class="payroll-slip-attendance">
+      <h3>Attendance</h3>
+      <dl>
+        @for (item of attendance(); track item.label) {
+          <div>
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.count }}</dd>
+          </div>
+        }
+      </dl>
+      @if (row.attendance.missingDates.length) {
+        <p class="notice error">Missing attendance: {{ row.attendance.missingDates.join(', ') }}</p>
+      }
+      @if (row.attendance.conflictingDates.length) {
+        <p class="notice error">
+          Attendance and leave overlap: {{ row.attendance.conflictingDates.join(', ') }}
+        </p>
+      }
+    </section>
+  }
+</div>

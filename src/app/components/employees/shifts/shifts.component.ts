@@ -15,10 +15,7 @@ import { validateEmployeeForm } from '../shared/employee-editor.component';
 export class ShiftsComponent extends MasterEditor<'shifts'> {
   protected readonly resource = 'shifts' as const;
   protected readonly form = new FormGroup({
-    code: new FormControl('', {
-      nonNullable: true,
-      validators: [Validators.required, Validators.maxLength(30)],
-    }),
+    code: new FormControl('', { nonNullable: true }),
     name: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(120)],

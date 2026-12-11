@@ -1,0 +1,135 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+
+.date-field {
+  position: relative;
+}
+
+.date-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding-inline-end: 2.75rem;
+}
+
+.date-field input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+:host.ng-invalid.ng-touched .date-field input {
+  border-color: var(--danger);
+}
+
+.date-trigger {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  width: 2.55rem;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-contrast);
+  cursor: pointer;
+}
+
+.date-trigger svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.date-trigger:hover:not(:disabled),
+.date-nav:hover:not(:disabled),
+.date-cell:hover:not(:disabled) {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.date-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(20rem, calc(100vw - 12px));
+  max-height: calc(100dvh - 12px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-menu);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 12px 36px rgb(16 27 45 / 20%);
+}
+
+.date-panel-header,
+.date-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.date-panel-header select {
+  width: auto;
+  min-width: 4.65rem;
+}
+
+.date-nav,
+.date-cell {
+  min-height: var(--control-height);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.date-nav {
+  min-width: 2rem;
+  font-size: 1.4rem;
+}
+.date-cell:disabled,
+.date-trigger:disabled {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.date-cell.today {
+  border-color: var(--border-strong);
+}
+
+.date-cell[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.date-cell[aria-pressed='true']:hover {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.date-grid,
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin-block: var(--space-2);
+}
+
+.month-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.date-weekday {
+  text-align: center;
+  padding-block: var(--space-1);
+  color: var(--muted-contrast);
+  font-size: var(--font-sm);
+}
+
+.date-footer {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}

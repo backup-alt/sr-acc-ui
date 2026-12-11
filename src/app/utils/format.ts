@@ -36,6 +36,9 @@ export function formatDateTime(value: string | Date | null | undefined): string 
   });
 }
 
+const workforceDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+export const workforceTodayIso = () => workforceDate.format(new Date());
+
 export function todayIsoDate(offsetDays = 0): string {
   const now = new Date();
   if (offsetDays) {
@@ -64,12 +67,18 @@ export function currentMonthInput(): string {
   return `${y}-${m}`;
 }
 
-export function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>): void {
+export function downloadCsv(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number>>,
+): void {
   const escape = (cell: string | number) => {
     const str = String(cell ?? '');
     return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
   };
-  const csv = [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+  const csv = [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join(
+    '\n',
+  );
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

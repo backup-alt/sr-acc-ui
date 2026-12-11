@@ -1,0 +1,138 @@
+@use '../shared/payroll-page';
+
+.structure-editor,
+.structure-components {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.structure-intro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: end;
+  justify-content: space-between;
+
+  p {
+    margin: 0 0 var(--space-2);
+    color: var(--muted-contrast);
+  }
+}
+
+.structure-name {
+  display: grid;
+  gap: var(--space-1);
+  flex: 1 1 20rem;
+  max-width: 35rem;
+}
+
+.structure-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.structure-group {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.structure-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-1);
+}
+
+.structure-components {
+  gap: var(--space-2);
+}
+
+.structure-fields-heading,
+.structure-component {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) var(--small-control-height);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.structure-fields-heading {
+  color: var(--muted-contrast);
+  font-size: 0.8125rem;
+}
+
+.structure-component {
+  input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  input[type='number'] {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.structure-remove {
+  width: var(--small-control-height);
+  padding: 0;
+  font-size: 1.1rem;
+}
+
+.structure-summary {
+  dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: var(--space-3);
+    margin: var(--space-2) 0 0;
+  }
+
+  dt {
+    color: var(--muted-contrast);
+    font-size: 0.875rem;
+  }
+  dd {
+    margin: var(--space-half) 0 0;
+    overflow-wrap: anywhere;
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    font-size: 1.15rem;
+  }
+}
+
+.structure-summary-net {
+  border-radius: var(--radius-control);
+  background: var(--accent-tint);
+  padding: var(--space-2) var(--space-3);
+  dd {
+    color: var(--accent);
+  }
+}
+
+.structure-amount-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-3) 0 0;
+  color: var(--muted-contrast);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 780px) {
+  .structure-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .structure-summary dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .structure-summary-net {
+    grid-column: 1 / -1;
+  }
+}

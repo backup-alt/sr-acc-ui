@@ -1,10 +1,14 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import type { UserInput } from '../../interface/access';
 import type {
   AttendanceEdit,
   AttendanceInput,
   AttendanceList,
   AttendanceRow,
+  BulkAttendanceInput,
+  BulkAttendancePreview,
+  BulkAttendanceResult,
   EmployeeMaster,
   LeaveAllocation,
   LeaveBalance,
@@ -26,9 +30,14 @@ export class EmployeesApiService {
 
   saveMaster<M extends EmployeeMaster>(resource: M, body: MasterInputs[M], id?: string) {
     const url = `${this.base}/${resource}`;
+    const payload = 'code' in body && !body.code ? { ...body, code: undefined } : body;
     return id
-      ? this.http.put<MasterRecord<M>>(`${url}/${id}`, body)
-      : this.http.post<MasterRecord<M>>(url, body);
+      ? this.http.put<MasterRecord<M>>(`${url}/${id}`, payload)
+      : this.http.post<MasterRecord<M>>(url, payload);
+  }
+
+  createErpUser(employeeId: string, input: Omit<UserInput, 'name'>) {
+    return this.http.post<{ _id: string }>(`${this.base}/directory/${employeeId}/erp-user`, input);
   }
 
   attendance(month: string, employeeId: string) {
@@ -39,6 +48,16 @@ export class EmployeesApiService {
 
   createAttendance(body: AttendanceInput) {
     return this.http.post<AttendanceRow>(`${this.base}/attendance`, body);
+  }
+
+  bulkAttendancePreview(date: string) {
+    return this.http.get<BulkAttendancePreview>(`${this.base}/attendance/bulk`, {
+      params: { date },
+    });
+  }
+
+  createBulkAttendance(body: BulkAttendanceInput) {
+    return this.http.post<BulkAttendanceResult>(`${this.base}/attendance/bulk`, body);
   }
 
   updateAttendance(id: string, body: AttendanceEdit) {
